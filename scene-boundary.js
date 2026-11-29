@@ -55,7 +55,7 @@
 // 阻断原则：必要目标缺失/重复/锚点歧义 → plan.ok=false，一个字都不改；场记引导"未启用/缺失"不再是硬阻断
 // （362：直接正文或已有模块不要求先开场记），只给 warning 与具体预览。
 
-export const SCENE_BOUNDARY_VERSION = '1.1.1';
+export const SCENE_BOUNDARY_VERSION = '1.1.2';
 
 /* ========================================================================
  * 小工具
@@ -334,6 +334,7 @@ const KNOWN_IDS = {
     'ms4rztexqnqltpdttq',                           // 🌙思维链2·KIMI(名字里的"别碰"不是本任务边界，链要联动)
     'mscydepkyosisewgyc',                           // 🌙尾部·KIMI(必开)
     'mqpxwfsgtpqjyb7lthh',                          // 😺思维链·Gmn
+    '70fe59ba-a53c-44fb-94d0-cac9cfcde54d',        // 😺思维链·Gmn(大思考)
     'mour003wapke1xacky6',                          // 😺尾部1·Gmn3.1(择1)
     'c5729e6b-e731-4ebc-aec0-9087e6aa4d11',        // 😺尾部2·Gmn4/3.8(择1)
   ],

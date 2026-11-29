@@ -8,24 +8,24 @@ import { getLocalVariable, getGlobalVariable, setLocalVariable } from "../../../
 import { toggleDrawer } from "../../../utils.js";
 import { yaml } from "../../../../lib.js";
 import { stTagMountSettings, setTagBoundaryProvider } from "./tag-fixer.js?b=v1.46.368";
-import { buildScenePlan, buildEffectiveScenePlan, normalizeSceneConfig, createSceneRuntime, makeOmitTagRegex } from './scene-boundary.js?b=v1.1.1';
+import { buildScenePlan, buildEffectiveScenePlan, normalizeSceneConfig, createSceneRuntime, makeOmitTagRegex } from './scene-boundary.js?b=v1.1.2';
 import { mountSceneBoundaryUI } from './scene-boundary-ui.js?b=v1.1.0';
 import { RegexProvider, runRegexScript } from '../../regex/engine.js';
 import { mountApiPoolCard } from "./api-pool.js?b=v1.46.327";
 import { injectRouteProbe, inspectResponse as inspectRouteResponse } from "./route-monitor.js";
 import { createRerollGuard } from "./reroll-guard.js"; // v1.37.54 截断→重roll 状态判定
-import { nsfwInit, buildInjection as nsfwBuildInjection, nsfwParse, nsfwApply, nsfwMountToMessage, nsfwReattachAll, nsfwChatId, nsfwList, nsfwEnsure, nsfwRemove, nsfwStaticText, nsfwApplyStatic, nsfwMarkMentions, nsfwAllFields, nsfwAddCustomField, nsfwDeleteCustomField, nsfwUpdateCustomField, nsfwSetFieldOverride, nsfwGetChar, nsfwFillDemo, nsfwDumpText, nsfwSaveSnap, nsfwRebuildFromChat, nsfwWrapBlocks, nsfwStripBlocks, nsfwPickForRequest, nsfwBuildSend, nsfwMountSender, nsfwShowSnapshot, nsfwStartObserver, nsfwStopObserver, nsfwClearSendOnce, nsfwInstallFormatterHook, nsfwChipsRender, nsfwRefreshSendUi, nsfwSetAutoSend, nsfwSetGuide, nsfwRewriteRequest, nsfwStripHistory, nsfwSetStat, nsfwSetStats, nsfwProfilesFromText, nsfwEditFloor, nsfwCompleteLatest, nsfwGuideSyncFromPreset, nsfwGuideAllows, NSFW_DEFAULT_RULES } from "./nsfw-panel.js?b=v1.46.389"; // ★W290 NSFW 状态栏
+import { nsfwInit, buildInjection as nsfwBuildInjection, nsfwParse, nsfwApply, nsfwMountToMessage, nsfwReattachAll, nsfwChatId, nsfwList, nsfwEnsure, nsfwRemove, nsfwStaticText, nsfwApplyStatic, nsfwMarkMentions, nsfwAllFields, nsfwAddCustomField, nsfwDeleteCustomField, nsfwUpdateCustomField, nsfwSetFieldOverride, nsfwGetChar, nsfwFillDemo, nsfwDumpText, nsfwSaveSnap, nsfwRebuildFromChat, nsfwWrapBlocks, nsfwStripBlocks, nsfwPickForRequest, nsfwBuildSend, nsfwMountSender, nsfwShowSnapshot, nsfwStartObserver, nsfwStopObserver, nsfwClearSendOnce, nsfwInstallFormatterHook, nsfwChipsRender, nsfwRefreshSendUi, nsfwSetAutoSend, nsfwSetGuide, nsfwRewriteRequest, nsfwStripHistory, nsfwSetStat, nsfwSetStats, nsfwProfilesFromText, nsfwEditFloor, nsfwCompleteLatest, nsfwGuideSyncFromPreset, nsfwGuideAllows, NSFW_DEFAULT_RULES } from "./nsfw-panel.js?b=v1.46.417"; // ★W290 NSFW 状态栏
 import { oai_settings } from "../../../openai.js"; // Cline cline-pass 前缀检测用
 import { createCustomModelManager } from './custom-models.js?b=v1.0.4';
 import { createSchemeSwitcher } from './scheme-api.js?b=v1.0.0';
 import { createSelfUpdater } from './self-update.js?b=v1.0.0';
 import { createControlCenter } from './control-center.js?b=v1.3.22';
-import { createPresetControls } from './preset-controls.js?b=v1.4.35';
+import { createPresetControls } from './preset-controls.js?b=v1.4.36';
 import { createCompanion, COMPANION_DEFAULTS } from './companion.js?b=v1.3.4';
 import { applyConsoleHomeDefaults, HOME_ACTION_FAVORITES, HOME_SCHEME_IDS } from './console-home-defaults.js?b=v1.0.2';
 import { getChatCompletionPreset } from '../../../openai.js';
-import { ID as YW_PRESET_ID } from './preset-control-defs.js?b=v1.4.35';
-import { placeAfter, syncLinkedSetting, resolveChainFamily, planChainInjectionLink, selectStrictPromptScenario, resolveNsfwPresetLink, nsfwLinkSignature, shouldApplyNsfwLink, clearNsfwLinkState, applyNsfwDefaults, applyNsfwLink, applyNsfwMaster, planNsfwMasterAction, NSFW_PROMPT_ID, NSFW_PROMPT_ALIAS_ID } from './console-linked-controls.js?b=v1.0.3';
+import { ID as YW_PRESET_ID } from './preset-control-defs.js?b=v1.4.36';
+import { placeAfter, syncLinkedSetting, resolveChainFamily, planChainInjectionLink, selectStrictPromptScenario, resolveNsfwPresetLink, nsfwLinkSignature, shouldApplyNsfwLink, clearNsfwLinkState, applyNsfwDefaults, applyNsfwLink, applyNsfwMaster, planNsfwMasterAction, NSFW_PROMPT_ID, NSFW_PROMPT_ALIAS_ID } from './console-linked-controls.js?b=v1.0.4';
 
 
 // SWIPE 常量本地兜底：ST 1.15.0 才引入（1.13 无 SWIPE_DIRECTION/SWIPE_SOURCE），
@@ -381,7 +381,7 @@ function ywEnsureSwipesFallback(message) {
 /* ★W279b（2026-10-29 · 作者口令"推送记得升版本"）：1.46.147 → **1.46.148**（随 W279a 戳补救一起推；自更新触发靠本号 + manifest 成对升） */
 /* ★W288（2026-11-04 · 作者报「完整生成后又自己重来，横幅挂着 这次没生成出内容」）：1.46.148 → **1.46.149**
    （修 800ms 失败检查不取消 ⇒ 新一代开始后被旧定时器误判；见下方 __genSeq 注释） */
-const PLUGIN_VERSION = '1.46.416'; // 与 manifest.json version 同步（提前声明到文件顶部：下方加载日志要引用它；原先声明在 ~1942 行会触发 TDZ 报错导致插件整体加载失败）
+const PLUGIN_VERSION = '1.46.417'; // 与 manifest.json version 同步（提前声明到文件顶部：下方加载日志要引用它；原先声明在 ~1942 行会触发 TDZ 报错导致插件整体加载失败）
 console.log("[余温工具箱] v" + PLUGIN_VERSION + " 已加载（中/英/韩；兼容 ST 1.13 起（1.13.0 / 1.13.5 / 1.14.0 / …/ 1.19 逐档实证可加载，见 W142）× 旧WebView；标签修复拆分 tag-fixer.js）");
 const extensionName = "kimi_reasoning_injector";
 const defaultSettings = {
@@ -5967,7 +5967,15 @@ function inlineInsStart() {
            我们就把 + 补回原位 ⇒ 屏幕上永远看不到"少一颗 +"、别的图标也不会挪窝。
            （实测：改前"缺 +"至少跨 2 帧、旁边的垃圾桶横移 16px；改后 0 个采样点缺 +、横移 0px。）
            80ms 那趟去抖**保留**当安全网（幂等、便宜；真被绕过时的兜底）。 */
-        inlineInsObserver = new MutationObserver(() => {
+        inlineInsObserver = new MutationObserver(records => {
+            const list = document.getElementById(INLINE_INS_LIST_ID);
+            if (!list) return;
+            const needsMount = records.some(record => {
+                if (!list.contains(record.target) && !record.target.contains(list)) return false;
+                // 本轮自己补的加号已经到位。宿主移除加号或换行时仍须同步补挂。
+                return record.removedNodes.length || Array.from(record.addedNodes).some(node => !node.classList?.contains(INLINE_INS_BTN));
+            });
+            if (!needsMount) return;
             try { inlineInsMountAll(); } catch (e) { /* 单趟失败不拖垮观察器 */ }
             inlineInsSchedule();
         });
@@ -9561,7 +9569,8 @@ function reasoningTimerTick() {
                 span.style.cssText = 'opacity:.85;font-size:.9em;margin-left:6px;white-space:nowrap';
                 if (title?.parentElement) title.parentElement.appendChild(span);
             }
-            span.textContent = done || String(t('thinkingLive')).replace('{s}', fmtThinkingTime(Date.now() - startMs, true));
+            const label = done || String(t('thinkingLive')).replace('{s}', fmtThinkingTime(Date.now() - startMs, true));
+            if (span.textContent !== label) span.textContent = label;
         });
     } catch (e) { /* 静默 */ }
 }
@@ -12401,7 +12410,7 @@ ${(settings.clinePriority && settings.clinePriority.length ? settings.clinePrior
    ★同时升工具箱 PLUGIN_VERSION（1.46.27 → 1.46.28）：用户的自更新是拿**远端 manifest 的版本号**比本机 ——
      只升商店号、不升工具箱号，用户端就**不会**自动更新（作者今天当场踩到过）。 */
 /* ★W279b：v2.2.117 → **v2.2.118**（本波 preset-store.js 内容变了 [BUILD 对齐]，戳跟着走防旧缓存；与商店 VERSION/BUILD 成对） */
-const storeBuild = 'v2.2.127';
+const storeBuild = 'v2.2.128';
             import('./preset-store.js?b=' + storeBuild)
                 .then(smod => {
                     if (!panelScope.alive()) return;

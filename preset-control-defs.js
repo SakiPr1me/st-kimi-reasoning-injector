@@ -6,7 +6,7 @@
      本文件里的 enabled 一律不写死。
    ========================================================================== */
 
-export const PRESET_CONTROLS_VERSION = '1.4.35';
+export const PRESET_CONTROLS_VERSION = '1.4.36';
 export const CHARACTER_ID = 100001;
 export const LENGTH_PROMPT_ID = 'e54f6cda-5eee-421c-921f-1bb405f9e968';
 export const LENGTH_PROMPT_NAME = '🔢字数要求';
@@ -165,6 +165,7 @@ export const ID = Object.freeze({
   chainDs: '85698c23-7a1b-4ef2-b2d4-1dbe5aad9fab',
   chainKimi: 'mscxwkta7e2ycqrq07x',
   chainGmn: 'mqpxwfsgtpqjyb7lthh',
+  chainGmnBig: '70fe59ba-a53c-44fb-94d0-cac9cfcde54d',
   dsTail1: 'mskolkngax5zzw2v1gs',
   dsTail2: 'mshivz1toreo156c28',
   kimiTail: 'mscydepkyosisewgyc',
@@ -461,9 +462,9 @@ const SECTION_DEFS = [
         ['ds2', 'Deepseek思维链2', [ID.chainDs, ID.dsTail2]],
         ['kimi', 'KIMI思维链', [ID.chainKimi, ID.kimiTail]],
         ['gmn1', 'Gemini 3.1P', [ID.chainGmn, ID.gmnTail1]],
-        ['gmn2', 'Gemini 4A/4C/3.8F', [ID.chainGmn, ID.gmnTail2]],
+        ['gmn2', 'Gemini 4A/4C/3.8F', [ID.chainGmnBig, ID.gmnTail2]],
       ], [
-        ID.chainDs, ID.chainKimi, ID.chainGmn,
+        ID.chainDs, ID.chainKimi, ID.chainGmn, ID.chainGmnBig,
         ID.dsTail1, ID.dsTail2, ID.kimiTail, ID.gmnTail1, ID.gmnTail2,
       ], { optionLayout: Object.freeze([
         { type: 'option', value: 'ds1', width: 6 },
@@ -690,6 +691,7 @@ export const PROMPT_NAMES = Object.freeze({
   [ID.chainDs]: '🐋思维链·DS',
   [ID.chainKimi]: '🌙思维链1·KIMI',
   [ID.chainGmn]: '😺思维链·Gmn',
+  [ID.chainGmnBig]: '😺思维链·Gmn(大思考)',
   [ID.dsTail1]: '🐋尾部1·DS(择1)',
   [ID.dsTail2]: '🐋尾部2·DS(择1)',
   [ID.kimiTail]: '🌙尾部·KIMI(必开)',

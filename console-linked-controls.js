@@ -11,7 +11,7 @@
  *   · 准确名兜底：不在本文件重写，一律交给 preset-controls 的 resolvePromptId（341 起）。
  *   本文件只做纯逻辑：不碰 DOM / 不碰真实设置 / 不碰聊天 / 不猜缺项。
  */
-export const CONSOLE_LINKED_CONTROLS_VERSION = '1.0.3';
+export const CONSOLE_LINKED_CONTROLS_VERSION = '1.0.4';
 export const NSFW_PROMPT_ID = '9c36b49e-b1e1-4a52-a6e4-54517fccbf68';
 export const NSFW_PROMPT_ALIAS_ID = 'ywp-4c10fb25';
 export const NSFW_PROMPT_NAME = '🍑NSFW状态快照';
@@ -183,6 +183,7 @@ export const CHAIN_HEADS = Object.freeze([
     { key: 'chainKimi2', id: 'ms4rztexqnqltpdttq', family: 'kimi' },
     { key: 'chainDs', id: '85698c23-7a1b-4ef2-b2d4-1dbe5aad9fab', family: 'ds' },
     { key: 'chainGmn', id: 'mqpxwfsgtpqjyb7lthh', family: 'gmn' },
+    { key: 'chainGmnBig', id: '70fe59ba-a53c-44fb-94d0-cac9cfcde54d', family: 'gmn' },
 ].map(head => Object.freeze(head)));
 
 /* 判族。输入 { prompts, scenario, resolvePromptId, characterId? }：

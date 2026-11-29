@@ -3205,3 +3205,12 @@ body[data-theme-mode="dark"] .yws-ptag.yws-st-off, .dark .yws-ptag.yws-st-off { 
     outline: 2px solid var(--yws-accent-line);
     outline-offset: 1px;
 }
+
+.yws-range-help { position: relative; }
+.yws-range-help summary { cursor: pointer; list-style: none; text-align: center; border-radius: 50%; border: 1px solid var(--yws-line); width: 24px; }
+.yws-range-help[open] { flex-basis: 100%; }
+@media (min-width: 769px) {
+    .yws-range-step { height: max(220px, calc(100dvh - 208px)); box-sizing: border-box; display: flex; flex-direction: column; }
+    .yws-range-body { flex: 1 1 auto; min-height: 0; overflow: auto; }
+    .yws-range-step > .yws-wfoot { position: static; flex: 0 0 auto; margin-top: var(--yws-s2); }
+}

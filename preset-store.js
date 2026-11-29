@@ -160,7 +160,7 @@ const EXT = 'preset_store';
    （VERSION/BUILD 两处 + index.js 的 storeBuild = 三处成对；主 Agent 接手 index.js 那一位）。 */
 /* ★★feedback12（2026-11-13 · 作者纠正）：更新对象是官方**补丁包**（真实 kind = ywp-entry / ywp-patch），
    不是整份 ywp-preset。2.2.121 → **2.2.122**（VERSION/BUILD 两处 + index.js storeBuild 成对）。 */
-const VERSION = '2.2.127';
+const VERSION = '2.2.128';
 // ★P12（2026-09-20）默认后端从本地假后端切到**已部署的 Cloudflare Pages 真后端** + 加"测试隔离覆盖口子"
 //   （见下面 STORE_API 的注释）→ 与 index.js 的 storeBuild 一起升到 v1.7.0
 // ★§21（2026-09-21 · 商店交互 v3）：卡片收紧+标题用主题引用色+更新日期 / 顶栏只剩 4 颗统一样式 /
@@ -262,7 +262,7 @@ const VERSION = '2.2.127';
    `syncCommentCount` 两处字面必须逐字相同）；② 整份预设卡底排四颗统一外形 + 收紧（CSS 一条 (0,3,0) 规则 +
    手机档给「缝入」补 32 热区）。 */
 /* ★W279a（2026-10-29 · 收口补救）：BUILD 从 v2.2.87 追平（W211 起多波只升 VERSION/storeBuild 漏了 BUILD；纯显示对齐，逻辑零改动）；★W279b 随发版升 v2.2.118 */
-const BUILD = 'v2.2.127';
+const BUILD = 'v2.2.128';
 const API_ID = 'openai';
 /** ★后端地址就这一处（P12 已切真后端）。两层含义：
  *  ① **默认值 = 作者部署的 Cloudflare Pages 后端**（★★2026-10-09 切换后 = **`https://ywp-store-b.pages.dev`（备胎/D1）**；旧默认 `https://ywp-store-sakiprime.pages.dev` = 数据源，留档不删）：
@@ -3098,6 +3098,7 @@ function paint(m) {
     refreshDefInk(m.el);
     /* ★W193（作者报：正则区每点一次就跳回最上面）—— 原来只存还**第一个** .yws-plist 的滚动；
        部分上传里正则区是**第二个**列表 ⇒ 它的滚动位置没人管，重绘就回顶。改为**按序号逐个**存还。 */
+    const keepRangeScroll = $('.yws-range-body', m.el)?.scrollTop ?? 0;
     const keepPlists = (() => { const out = []; $$('.yws-plist', m.el).forEach(e => out.push(e.scrollTop)); return out; })();
     /* ★P2-5（audit-p12）：整块 「innerHTML」 重建还会甩掉两样东西 ——
        ① 条目详情弹窗（挂在 body 的 `#yws-dlg-host`）的**内层滚动**（`mountWizDialog()` 每次都重写宿主 innerHTML）
@@ -3134,6 +3135,8 @@ function paint(m) {
             ) + '</div>' +
         '</div>';
     m.el.innerHTML = html;
+    const rangeBody = $('.yws-range-body', m.el);
+    if (rangeBody && keepRangeScroll) rangeBody.scrollTop = keepRangeScroll;
     if (keepPlists.length) { const els = $$('.yws-plist', m.el); keepPlists.forEach((v, i) => { if (els[i] && v) els[i].scrollTop = v; }); }   // ★W193：逐个还
     /* ★★W（AR2）：这里原来还有一次 「syncTitleChip()」（把「已连上」那颗胶囊插到「🛒 条目商店」标题旁）——
        那颗胶囊**整个删掉**了，所以这个调用点也一并删（★留着就是 `ReferenceError`：函数已经不存在）。 */
@@ -8604,8 +8607,6 @@ function previewRows(pack, mine) {
             if (d.total) tags.push({ t: '改变', cls: 'yws-tag-patch' });
             if (typeof cur.enabled === 'boolean' && want !== null && cur.enabled !== want) {
                 tags.push({ t: want ? '打开了' : '关闭了', cls: want ? 'yws-tag-on' : 'yws-tag-off' });
-            } else if (cur.enabled === false) {
-                tags.push({ t: '仍关闭', cls: 'yws-tag-off', note: '这条已存在，按此补丁缝入后仍关闭。' });
             } else if (cur.enabled === null) {
                 tags.push({ t: '未列入顺序', cls: 'yws-tag-off', note: '这条已存在，但未列入此预设的提示词顺序。' });
             }
@@ -8717,7 +8718,6 @@ function previewRows(pack, mine) {
                 if (rxRenamed) out.push(T_RENAMED(rxRenamed, nm));
                 if (dims.o.body) out.push({ t: '改变', cls: clsOf('改变') });
                 if (dims.o.sw) out.push({ t: (rxWantOn ? '打开了' : '关闭了'), cls: clsOf(rxWantOn ? '打开了' : '关闭了') });
-                if (!dims.o.sw && rxMineOn === false) out.push({ t: '仍关闭', cls: clsOf('关闭了') });
                 if (!out.length) out.push({ t: '一致', cls: clsOf('一致') });
                 return out;
             })();
@@ -9125,7 +9125,7 @@ function protectedPreviewRows(plan, previous) {
             : review?.kind === 'restore' ? [{ t:'可选补回', cls:'yws-tag-new' }]
                 : tagsFromKernel(it, { wasName:current?.name, name });
         if (review?.kind === 'collision' || review?.kind === 'conflict') tags.push({ t:'需核对', cls:'yws-tag-patch', note:review.reason });
-        if (!it.enabledDiff && next?.enabled === false) tags.push({ t:current ? '仍关闭' : '默认关闭', cls:'yws-tag-off' });
+        if (!current && next?.enabled === false) tags.push({ t:'默认关闭', cls:'yws-tag-off' });
         if (!it.enabledDiff && next?.enabled === null) tags.push({ t:'未列入顺序', cls:'yws-tag-off' });
         const d = changeBlocks(current?.text, next?.text, 6);
         const pairs = !next ? [{ mine:current?.text || '', next:'（若确认，将从新预设移除）' }]
@@ -10664,7 +10664,11 @@ function rowsVsBase(pack, w) {
     /* 我挑的这批里**出现过的名字**（用来排除"旧版那条其实就是新增的另一条"） */
     const pickedNames = new Set(picked.map(e => PM.normalizeName(String(e.name || ''))));
     const pickedTexts = new Set(picked.map(e => PM.normalizeText(String(e.text || ''))).filter(t => t && t.trim()));
+    const byRound = [];
+    const previousRound = [];
     for (const e of picked) {
+        const label = publishedEntryLabel(w, e, true);
+        const bucket = label === '上版无同名条目' || label.startsWith('本轮改了') ? byRound : previousRound;
         let old = byId.get(String(e.identifier)) || byName.get(PM.normalizeName(e.name)) || null;
         /* ★W259 第二档：按正文认（改名场景）—— 只在按名字找不到时才走 */
         let renamedFrom = '';
@@ -10678,7 +10682,7 @@ function rowsVsBase(pack, w) {
             }
         }
         if (!old) {
-            out.push({
+            bucket.push({
                 key: 'b:n:' + e.name, name: e.name, tags: [{ t: '新增', cls: 'yws-tag-new' }], tag: '新增', cls: 'yws-tag-new',
                 stat: '官方旧版里没有这条',
                 pairs: [{ mine: '（官方旧版里没有这一条 → 新增）', next: e.text }], more: 0,
@@ -10694,15 +10698,15 @@ function rowsVsBase(pack, w) {
         const d = changeBlocks(old.text, e.text, 6);
         /* ★W259：改名 / 改开关也算"有变化"，不能因为正文一字不差就整条跳过（以前就是被 continue 掉） */
         if (!d.total && !renTag.length && !swTag.length) continue;    // 真的什么都没变 → 不占地方
-        const tags = renTag.concat(swTag.length ? swTag : (d.total ? [{ t: '改写', cls: 'yws-tag-patch' }] : []));
-        out.push({
+        const tags = renTag.concat(d.total ? [{ t:'改写', cls:'yws-tag-patch' }] : [], swTag);
+        bucket.push({
             key: 'b:u:' + e.name, name: e.name, tags,
             tag: tags.length ? tags[0].t : '', cls: tags.length ? tags[0].cls : '',   // 老形状兼容
             stat: d.total ? ('有 ' + numOf(d.total) + ' 处跟官方旧版不一样') : '',
             pairs: d.total ? d.blocks : [], more: d.total ? d.more : 0,
         });
     }
-    return out;
+    return byRound.concat(previousRound);
 }
 /** 整份预设包里"你这份有、新那份没有"的条目（会在预览里多出一行「删除」） */
 function extraDeleted(pack, mine, rows) {
@@ -11076,8 +11080,8 @@ function viewUpload() {
     /* ★C15/C18：第一步 —— 范围（横排）+ 预设下拉（横排）+ 条目列表 + 右下角「下一步」。
        能横排的都横排；两句解释文字按 C16 删掉。 */
     const step1 = '' +
-        '<div class="yws-wstep"><b>① 选范围</b>' +
-            (S.editId ? editBanner(w) : (S.resubFrom ? resubBanner(w) : '')) +
+        '<div class="yws-wstep yws-range-step"><div class="yws-range-body"><b>① 选范围</b>' +
+            (S.resubFrom ? resubBanner(w) : '') +
             /* ★W（评审 D6）：底稿被静默换过 → 这一步顶上如实说（不再"只在那个下拉里露个名字"） */
             srcFallbackHtml(w) +
             '<div class="yws-wrow yws-wrow-tight">' + scopeRow(w) +
@@ -11098,6 +11102,7 @@ function viewUpload() {
                             const dup = baseItems().some(it => String(baseLocalNameOf(String(it.ver || '')) || '') === n);
                             return '<option value="' + esc(n) + '"' + (n === w.srcName ? ' selected' : '') + '>' + esc(dup ? (n + '（我的）') : n) + '</option>';
                         }).join('') + '</select></label>' +
+                    (w.scope === 'part' ? '<details class="yws-range-help"' + (w.baseCloudState === 'failed' ? ' open' : '') + '><summary aria-label="官方旧版与云端基准说明">?</summary><div>' + baseHintHtml(w) + baseCloudNoteHtml(w) + '</div></details>' : '') +
                     /* ★R9-i：正则那一档不填「官方旧版」（正则没有"新旧版逐处挑"那套基线；包是 mode:'new' 整条带过去） */
                     (w.scope === 'regex' ? '' :
                     /* ★W9（作者第五批反馈）：下拉第一项的**字面照抄作者原话** ——
@@ -11121,9 +11126,7 @@ function viewUpload() {
                  「这一步在小剧场档意味着什么 + 下面那一步要填什么」（复用既有 .yws-wrow + .yws-dim，
                  零新增样式）。★字面**不含**「挑好条目 / 挑好点右边」那两串（r6 探针按它们断言「这类提示已删」）。 */
             (isTextScope(w.scope) ? '<div class="yws-wrow yws-wrow-tight"><span class="yws-dim">' + (w.scope === 'wish' ? '许愿 / 交流这一档不从预设里挑东西 —— 只用「标题 + 正文」两样（写下你的愿望或想说的话）。点「下一步」去填。' : '小剧场不从预设里挑东西 —— 这一档只用「标题 + 正文」两样。点「下一步」去填。') + '</span></div>' : '') +
-            (isTextScope(w.scope) ? '' : baseHintHtml(w)) +       // ★W22（W2b）+★W86：纯文本档没有「官方旧版」这回事
             /* ★★E1（plan §6.3【修正-查漏 6-5】）：云端那组"没有/空/拿不到"时的一句灰字 —— 不弹错、不阻断 */
-            (isTextScope(w.scope) ? '' : baseCloudNoteHtml(w)) +  // ★W22（W2b）+★W86：同上（纯文本档不参与基准库）
             /* ★W22（W2b）：小剧场档**没有条目 / 正则要挑**（作者口径 = 只有「标题 + 正文」）⇒ 两份列表都不渲染。 */
             (w.scope === 'full' || isTextScope(w.scope) ? '' : (w.scope === 'regex' ? regexPicker(w) : entryPicker(w))) +
             /* ★★W（AR4 ③ / §AV ④）：双向都对不上的那几条 —— 人话 + 手动指定（绝不静默丢到末尾） */
@@ -11134,7 +11137,7 @@ function viewUpload() {
                `case 'edit-cancel'`（行为 = 退出编辑/重新提交态、**留在向导里**按普通新上传走，勾选与文字都留着）
                ⇒ 名字按这个行为写：编辑态 `取消编辑`、重新提交态 `取消重新提交`（改前两颗都只写「取消」——
                用户以为"取消上传"，其实人还停在向导里）。 */
-            '<div class="yws-wrow yws-wfoot">' +
+            '</div><div class="yws-wrow yws-wfoot">' +
                 (S.editId ? '<button class="yws-btn" data-act="edit-cancel" title="退出「编辑并更新」，改成一次普通的新上传 —— 你已经挑好的条目、填好的文字都留着">取消编辑</button><span class="yws-dim yws-wftx">提交后覆盖原来那张卡（编号不变）</span>' : '') +
                 (S.resubFrom ? '<button class="yws-btn" data-act="edit-cancel" title="不按「重新提交」走了，改成一次普通的新上传 —— 你已经挑好的条目、填好的文字都留着">取消重新提交</button><span class="yws-dim yws-wftx">提交后是一张<b>新卡</b>（进待审）</span>' : '') +
                 '<button class="yws-btn yws-primary yws-last" data-act="w-next">下一步</button></div>' +
@@ -12194,7 +12197,10 @@ function buildPayload() {
            `S.w.base` = 第一步选的「官方旧版」；`w.afterPick` = 用户手动指定的"插在哪条后面"。 */
         const place = placeOf(e, S.w, S.w.base, (w.afterPick || {})[String(e.identifier)] ? { name: (w.afterPick || {})[String(e.identifier)] } : null);
         if (old && PM.normalizeText(old.text) !== PM.normalizeText(e.text)) {
-            return { mode: 'patch', entry: Object.assign({ name: e.name }, oldName ? { wasName: oldName } : {}), base: old.text, next: e.text, place };
+            const entry = { name:e.name };
+            if (oldName) entry.wasName = oldName;
+            if (typeof e.enabled === 'boolean') entry.enabled = e.enabled;
+            return { mode:'patch', entry, base:old.text, next:e.text, place };
         }
         // ★修 ①：新增条目按 §4.1 原样搬**源条目的 8 个真实字段**（stFields 与缝入写盘共用同一份口径）
         // ★★D2：第二个实参 = **顺序表里的真实开关**（e.enabled；幽灵进不来、这里不会是 null）——

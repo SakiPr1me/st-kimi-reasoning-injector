@@ -39,7 +39,7 @@ import {
   TOOLBOX_FLAG_RAND_NAME,
   TOOLBOX_FLAG_RESET_STYLE,
   TOOLBOX_FLAG_KEYS,
-} from './preset-control-defs.js?b=v1.4.35';
+} from './preset-control-defs.js?b=v1.4.36';
 import { readEditableLengthRule, replaceLengthRule } from './preset-length.js?b=v1.0.1';
 import { readStyleTags, openStyleTagsDialog } from './preset-style-tags.js?b=v1.0.1';
 import {

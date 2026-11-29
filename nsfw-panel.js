@@ -1077,6 +1077,10 @@ export function nsfwWrapBlocks(text) {
     s = s.split('</nsfw>').join('</div>');
     return s;
 }
+function inlineSnapshotName(value) {
+    return String(value || '').split(/[|｜]/, 1)[0].trim();
+}
+
 export function nsfwParse(text) {
     const src = nsfwWrapBlocks(String(text || ''));
     const chars = {};
@@ -1093,7 +1097,7 @@ export function nsfwParse(text) {
         /* ★W334：作者新格式 —— 名字是块内第一行 `name 角色名 = 夏茵`，先抽出来（不当字段、也不让行首推断误认成 "name"） */
         let body0 = String(m[2] || '');
         const nmLine = /^[ \t]*name(?:[ \t]*[一-龥]+)?[ \t]*[=:：][ \t]*(.+)$/mi.exec(body0);
-        const nmInline = nmLine ? String(nmLine[1] || '').trim() : '';
+        const nmInline = nmLine ? inlineSnapshotName(nmLine[1]) : '';
         if (nmLine) body0 = body0.replace(nmLine[0], '');
         let name = (attrOf(attrs, 'data-name') || attrOf(attrs, 'name') || nmInline).trim();
         /* ★W318：<nsfw> 没写 name ⇒ 从第一行「角色名 字段 = 值」里认 */
@@ -1323,6 +1327,33 @@ export function nsfwRebuildFromChat(chatId, chat) {
     try {
         const { all, bucket, key } = nsfwBucket(chatId);
         const next = rebuildBucket(bucket, chat);
+        const aliases = new Map();
+        const seen = new Set();
+        for (const message of bucket.order.some(n => inlineSnapshotName(n) !== n) && Array.isArray(chat) ? chat : []) {
+            if (!message || message.is_system) continue;
+            for (const block of nsfwTextBlocks(String(message.mes || ''))) {
+                const match = /^[ 	]*name(?:[ 	]*[一-龥]+)?[ 	]*[=:：][ 	]*(.+)$/mi.exec(block.body);
+                if (match && block.name === inlineSnapshotName(match[1])) seen.add(match[1].trim());
+            }
+        }
+        for (const old of bucket.order) {
+            const clean = inlineSnapshotName(old);
+            if (seen.has(old) && old !== clean && !next.chars[old] && next.chars[clean]) aliases.set(old, clean);
+        }
+        if (aliases.size) {
+            const edits = [];
+            const chatKey = String(chatId || 'default');
+            const overrides = [...(readSendStore(SEND_ONCE_KEY)[chatKey] || []), ...(readSendStore(SEND_OFF_KEY)[chatKey] || [])];
+            for (const key of [SEND_KEY, SEND_ONCE_KEY, SEND_OFF_KEY]) {
+                for (const old of readSendStore(key)[String(chatId || 'default')] || []) {
+                    if (!aliases.has(old)) continue;
+                    edits.push({ key, name: old, on: false });
+                    if (key === SEND_KEY || !overrides.includes(aliases.get(old))) edits.push({ key, name: aliases.get(old), on: true });
+                }
+            }
+            if (edits.length && !updateSendStores(chatId, edits).ok) return bucket.order.slice();
+            if (aliases.has(next.pin)) next.pin = aliases.get(next.pin);
+        }
         if (rebuildSemantic(bucket) === rebuildSemantic(next)) return next.order.slice();
         all[key] = next;
         writeAll(all);
@@ -3170,7 +3201,7 @@ function nsfwTextBlocks(text) {
         const body = src.slice(openEnd, cm.index);
         const line = /^[ \t]*name(?:[ \t]*[\u4e00-\u9fa5]+)?[ \t]*[=:：][ \t]*(.+)$/mi.exec(body);
         const old = /^[ \t]*([^\s=:：]{1,12})[ \t]+\S+[ \t]*=/m.exec(body);
-        const name = String(attrVal(m[0], 'data-name') || attrVal(m[0], 'name') || (line && line[1]) || (old && old[1] !== 'name' ? old[1] : '') || '').trim();
+        const name = String(attrVal(m[0], 'data-name') || attrVal(m[0], 'name') || (line && inlineSnapshotName(line[1])) || (old && old[1] !== 'name' ? old[1] : '') || '').trim();
         out.push({ name, kind: desc ? 'd' : 'm', openStart: m.index, openEnd, closeIdx: cm.index, closeEnd: cm.index + cm[0].length, body });
         re.lastIndex = cm.index + cm[0].length;
     }
