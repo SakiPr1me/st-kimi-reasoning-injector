@@ -102,7 +102,7 @@ const EXT = 'preset_updater';
    读数 / 假证 / 未验项见 waveW124-合二为一与两版命名-日间.md §修订；台账 §XXVIII） */
 /* ★★feedback11（2026-11-13 · 商店官方更新提醒）：5.3.57 → **5.3.58** ——
    只在商店会话里捕获 card rev/fp 快照并随 `sp.stitched()` 第三参回传；与 index.js 的 updaterBuild 成对升。 */
-const VERSION = '5.3.64';   // 更新器模块版本（随工具箱一起发布）
+const VERSION = '5.3.65';   // 更新器模块版本（随工具箱一起发布）
 /** 构建戳：每次改完把这个号加一 —— 界面上会显示出来，方便确认"刷新后看到的是不是新版"
  *  ★2026-09-21 这一轮（R9 · 五份评审交叉批次，台账 §S 的 6 条更新器项）：**死路/静默失败 + 紧凑度**
  *    · **S1-2 ★**：5 处 `window.confirm` **全部收敛到酒馆原生 `Popup.show.confirm`**（`askYesX` / `askYes`）——
@@ -187,7 +187,7 @@ const VERSION = '5.3.64';   // 更新器模块版本（随工具箱一起发布�
      正文顶上说明 · **删掉「按原顺序全收」**（用途已被②整份覆盖，避免语义重叠的按钮）。
      判据仍全走既有 `source:'custom'` + `customText` 通路 ⇒ **内核改动继续为 0**；与 index.js 的 updaterBuild 成对升） */
 /* ★W279a（2026-10-29 · 收口补救）：BUILD 从 v5.3.43 追平 VERSION=5.3.54（W256~W263 四波只升 VERSION 漏了 BUILD；纯显示对齐，逻辑零改动） */
-const BUILD = 'v5.3.64';
+const BUILD = 'v5.3.65';
 const API_ID = 'openai';                       // 对话补全预设（用户只使用对话补全）
 
 // ---------------------------------------------------------------- 设置
@@ -2540,13 +2540,13 @@ function statusLabels(it) {
        谁都不许再自己拼。这里只负责把内核给的 `dim` 映射成本页的 CSS 类；
        **文案逐字不变**（改了名字 / 改了内容 / 改了开关 / 两边一样 / 新版新增 / 只有我有），老断言零影响。
        ★顺序也由内核给（名字 → 内容 → 开关，W108/R22 裁定），这里不再自己排。 */
-    if (it.patchState === 'untouched') return [{ text: '补丁未涉及 · 原样保留', cls: 'ywpu-st-same' }];
+    if (it.patchState === 'untouched') return [{ text: '未涉及', cls: 'ywpu-st-same' }];
     const tags = PM.changeTags(it);
     for (const t of tags) {
         if (t.dim === 'name') { out.push({ text: '改了名字', cls: 'ywpu-st-renamed' }); continue; }
         if (t.dim === 'switch') { out.push({ text: '改了开关', cls: 'ywpu-st-switch' }); continue; }
         if (t.text === '改了内容') { out.push({ text: '改了内容', cls: 'ywpu-st-both' }); continue; }
-        if (t.text === '两边一样') { out.push({ text: '两边一样', cls: 'ywpu-st-same' }); continue; }
+        if (t.text === '两边一样') { out.push({ text: it.patchState === 'included' ? '一致' : '两边一样', cls: 'ywpu-st-same' }); continue; }
         if (t.text === '新版新增') { out.push({ text: '新版新增', cls: 'ywpu-st-onlyNext' }); continue; }
         out.push({ text: '只有我有', cls: 'ywpu-st-onlyMine' });
     }
@@ -2560,7 +2560,7 @@ function patchSummary() {
     const missing = [...(S.store.report.unresolved || []), ...(S.store.report.regex?.unresolved || [])].map(x => esc(x.name || x.op || '未命名'));
     const kept = items.filter(it => it.patchState === 'untouched').length;
     const review = items.filter(it => it.patchReview && PM.needsChoice(it)).length + (S.regexItems || []).filter(it => it.patchReview).length;
-    return '<div class="ywpu-note">补丁未涉及 ' + kept + ' 条，原样保留。' + (review ? '另有 ' + review + ' 条需要逐条选择，一键选择会跳过；未选时保留你的现状。' : '') + (missing.length ? ' 未能定位，已跳过：' + missing.join('、') + '。' : '') + '</div>';
+    return '<div class="ywpu-note">未涉及 ' + kept + ' 条。' + (review ? '另有 ' + review + ' 条需要逐条选择，一键选择会跳过；未选时保留你的现状。' : '') + (missing.length ? ' 未能定位，已跳过：' + missing.join('、') + '。' : '') + '</div>';
 }
 function statusMeta(it) {
     const badges = statusLabels(it);
@@ -6257,7 +6257,7 @@ function itemHtml(it) {
     /* ★W100-丙：三个维度可以**同时**挂章（改了内容 / 改了名字 / 改了开关 各一枚）——
        复用现成的 `.ywpu-badge`（不新造样式）；`sameRow` 与「我已选择」两档一字未动。 */
     const badgeHtml = sameRow
-        ? '<span class="ywpu-badge ywpu-st-same">' + (it.patchState === 'untouched' ? '补丁未涉及 · 原样保留' : it.patchState === 'included' ? '与补丁一致' : '两边一样') + '</span>'
+        ? '<span class="ywpu-badge ywpu-st-same">' + (it.patchState === 'untouched' ? '未涉及' : it.patchState === 'included' ? '一致' : '两边一样') + '</span>'
         : (decided
             ? '<span class="ywpu-badge ywpu-st-chosen" title="这一条你已经选过了；想改回来，展开后在下面重新点">我已选择</span>'
             : (meta.badges || [{ text: meta.badge, cls: meta.cls }]).map(b => `<span class="ywpu-badge ${b.cls}" title="${esc(meta.why)}">${b.text}</span>`).join(''));
@@ -6269,7 +6269,7 @@ function itemHtml(it) {
     <div class="ywpu-item-head" title="${canExpand ? '点一下展开/收起；按住不动（长按）再上下拖 = 换它在结果里的位置' : '按住不动（长按）再上下拖 = 换它在结果里的位置（这一条没有可展开的内容）'}">
         <span class="ywpu-caret">${canExpand ? (expanded ? '▾' : '▸') : ''}</span>
         <span class="ywpu-mark" title="${pending ? '还没处理' : (noNeed ? '无需做选择' : '我已选择')}">${pending ? '○' : '✓'}</span>
-        ${sameRow && closed && !it.patchState ? '' : badgeHtml}${badgeClosed}${badgePend}${it.patchReview ? '<span class="ywpu-badge ywpu-st-both">需逐条选 · ' + esc(it.patchReview.reason || '未选保留现状') + '</span>' : ''}
+        ${sameRow && closed && !it.patchState ? '' : badgeHtml}${badgeClosed}${badgePend}
         <span class="ywpu-item-name">${esc(nm)}</span>
         ${metric.join('')}
         <!-- ★B13（R6-e）：拖动「入口不再是这块」（M2：不展开、长按条目本体就能拖）—— 这里只留一个"能拖"的提示图形。
@@ -6445,7 +6445,7 @@ function renderEffect(it, dec) {
     }
     const hasDiff = !!(it.diff && (it.diff.add || it.diff.del));
     if (!hasDiff) {
-        return `<div class="ywpu-effect">${dims}<div class="ywpu-doc"><div class="ywpu-doc-head">原文（${it.patchState === 'untouched' ? '补丁未涉及 · 原样保留' : '两边一样'}）</div>${plainLines(it.mine.text)}</div>${backRow()}</div>`;
+        return `<div class="ywpu-effect">${dims}<div class="ywpu-doc"><div class="ywpu-doc-head">原文（${it.patchState === 'untouched' ? '未涉及' : it.patchState === 'included' ? '一致' : '两边一样'}）</div>${plainLines(it.mine.text)}</div>${backRow()}</div>`;
     }
     const blocks = blocksOf(it);
     const pg = decideProgress(it, dec);

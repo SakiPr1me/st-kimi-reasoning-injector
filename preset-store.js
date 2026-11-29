@@ -160,7 +160,7 @@ const EXT = 'preset_store';
    （VERSION/BUILD 两处 + index.js 的 storeBuild = 三处成对；主 Agent 接手 index.js 那一位）。 */
 /* ★★feedback12（2026-11-13 · 作者纠正）：更新对象是官方**补丁包**（真实 kind = ywp-entry / ywp-patch），
    不是整份 ywp-preset。2.2.121 → **2.2.122**（VERSION/BUILD 两处 + index.js storeBuild 成对）。 */
-const VERSION = '2.2.126';
+const VERSION = '2.2.127';
 // ★P12（2026-09-20）默认后端从本地假后端切到**已部署的 Cloudflare Pages 真后端** + 加"测试隔离覆盖口子"
 //   （见下面 STORE_API 的注释）→ 与 index.js 的 storeBuild 一起升到 v1.7.0
 // ★§21（2026-09-21 · 商店交互 v3）：卡片收紧+标题用主题引用色+更新日期 / 顶栏只剩 4 颗统一样式 /
@@ -262,7 +262,7 @@ const VERSION = '2.2.126';
    `syncCommentCount` 两处字面必须逐字相同）；② 整份预设卡底排四颗统一外形 + 收紧（CSS 一条 (0,3,0) 规则 +
    手机档给「缝入」补 32 热区）。 */
 /* ★W279a（2026-10-29 · 收口补救）：BUILD 从 v2.2.87 追平（W211 起多波只升 VERSION/storeBuild 漏了 BUILD；纯显示对齐，逻辑零改动）；★W279b 随发版升 v2.2.118 */
-const BUILD = 'v2.2.126';
+const BUILD = 'v2.2.127';
 const API_ID = 'openai';
 /** ★后端地址就这一处（P12 已切真后端）。两层含义：
  *  ① **默认值 = 作者部署的 Cloudflare Pages 后端**（★★2026-10-09 切换后 = **`https://ywp-store-b.pages.dev`（备胎/D1）**；旧默认 `https://ywp-store-sakiprime.pages.dev` = 数据源，留档不删）：
@@ -8475,7 +8475,7 @@ function rowTagsHtml(r) {
 function previewRowBodyHtml(row) {
     const pairs = row.pairs || [];
     const tags = Array.isArray(row.tags) ? row.tags : [];
-    if (pairs.length || !tags.length || tags.every(tag => tag.t === '一致' || tag.t === '已与补丁一致')) {
+    if (pairs.length || !tags.length || tags.every(tag => tag.t === '一致')) {
         return diffPairsHtml(pairs, row.more);
     }
     const detail = tags.map(tag => tag.note || tag.t).join(' · ');
@@ -9130,7 +9130,7 @@ function protectedPreviewRows(plan, previous) {
         const d = changeBlocks(current?.text, next?.text, 6);
         const pairs = !next ? [{ mine:current?.text || '', next:'（若确认，将从新预设移除）' }]
             : !current ? [{ mine:'（你这份里没有这条）', next:next.text }] : d.blocks;
-        if (!tags.length) tags.push({ t:'已与补丁一致', cls:'yws-tag-same' });
+        if (!tags.length) tags.push({ t:'一致', cls:'yws-tag-same' });
         result.push({ key:'patch:' + (next?.identifier || current?.identifier), name, tags, pairs, more:d.more, stat:review?.reason || '' });
     }
     const unlisted = new Set(result.map(row => PM.normalizeName(row.name)));
