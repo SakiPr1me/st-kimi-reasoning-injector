@@ -1,4 +1,4 @@
-// scene-boundary.js — 场记替换核心（SCENE_BOUNDARY_VERSION 1.1.0，362 修订语义 + 自动分界）
+// scene-boundary.js — 场记替换核心（SCENE_BOUNDARY_VERSION 1.1.1，362 修订语义 + 自动分界）
 // 纯核心模块：无 DOM、无宿主依赖、不 import 其它插件文件；所有原件（预设 prompts / order / regex_scripts）
 // 只读，零 mutation；运行时改动一律发生在"克隆后的副本 / 本轮临时集合条目"上，
 // 绝不写 oai_settings、绝不 setLocalVariable、绝不写预设与正则原件。
@@ -55,7 +55,7 @@
 // 阻断原则：必要目标缺失/重复/锚点歧义 → plan.ok=false，一个字都不改；场记引导"未启用/缺失"不再是硬阻断
 // （362：直接正文或已有模块不要求先开场记），只给 warning 与具体预览。
 
-export const SCENE_BOUNDARY_VERSION = '1.1.0';
+export const SCENE_BOUNDARY_VERSION = '1.1.1';
 
 /* ========================================================================
  * 小工具
@@ -487,7 +487,7 @@ function applyWorldNeutralRewrite(world, addEdit, warnings) {
  * 362：结构模板匹配——/…/flags 包裹与空格轻改都认；语义改动不识别（具体预览，绝不误用）。
  * @returns {string[]} regexTargets（errors 非空时调用方不应采用）
  */
-function collectRegexTargets(regexScripts, boundaryTags, errors, changes) {
+function collectRegexTargets(regexScripts, boundaryTags, errors, changes, { allowDisabledFold = false } = {}) {
   const scripts = Array.isArray(regexScripts) ? regexScripts : [];
   const regexTargets = [];
   const wantWraps = [
@@ -508,6 +508,7 @@ function collectRegexTargets(regexScripts, boundaryTags, errors, changes) {
     }
     const active = hits.filter(s => !s.disabled);
     if (active.length === 0) {
+      if (allowDisabledFold && w.markdownOnly) continue;
       errors.push(`正则脚本「${w.name}」同结构 find 有 ${hits.length} 条但全部停用（必要目标未启用），拒绝执行`);
       continue;
     }
@@ -863,9 +864,9 @@ export function buildScenePlan(input) {
   }
 
   // ---------- 10. 正则目标（两条思考剥离/折叠）——必要目标：缺失/停用/重复/模式不符 → 拒 plan ----------
-  // 否则会出现"提示词换了但正则不换"的半套状态（误吞真场记/漏剥泄漏），已批准必须硬阻断。
+  // 直接正文可保留已经关掉的显示折叠。发送历史时的边界仍必须能正确匹配。
   const boundaryTags = isContentMode ? ['scene', 'content'] : ['scene', tag];
-  const regexTargets = collectRegexTargets(inp.regexScripts, boundaryTags, errors, changes);
+  const regexTargets = collectRegexTargets(inp.regexScripts, boundaryTags, errors, changes, { allowDisabledFold: isContentMode });
   if (errors.length > 0) {
     return planFail();
   }

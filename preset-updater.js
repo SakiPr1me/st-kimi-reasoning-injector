@@ -10,7 +10,7 @@
 import { extension_settings } from '../../../extensions.js';
 import { eventSource, event_types, saveSettingsDebounced } from '../../../../script.js';
 import { Popup, POPUP_RESULT } from '../../../popup.js';   // ★S1-2：危险动作的确认走酒馆原生弹窗（与商店同一个入口）
-import * as PM from './preset-merge.js';
+import * as PM from './preset-merge.js?b=v1.46.415';
 /* ★M02（2026-11-11 隔离质量批）：另存新名的"宿主同口径清洗 + 防撞名 + 保存后复核"收在一个纯逻辑模块里；
    本文件只负责把它接到原有流程（不改变正常覆盖当前预设那条路）。 */
 import * as PS from './preset-save.js?b=v1.0.0';
@@ -102,7 +102,7 @@ const EXT = 'preset_updater';
    读数 / 假证 / 未验项见 waveW124-合二为一与两版命名-日间.md §修订；台账 §XXVIII） */
 /* ★★feedback11（2026-11-13 · 商店官方更新提醒）：5.3.57 → **5.3.58** ——
    只在商店会话里捕获 card rev/fp 快照并随 `sp.stitched()` 第三参回传；与 index.js 的 updaterBuild 成对升。 */
-const VERSION = '5.3.62';   // 更新器模块版本（随工具箱一起发布）
+const VERSION = '5.3.64';   // 更新器模块版本（随工具箱一起发布）
 /** 构建戳：每次改完把这个号加一 —— 界面上会显示出来，方便确认"刷新后看到的是不是新版"
  *  ★2026-09-21 这一轮（R9 · 五份评审交叉批次，台账 §S 的 6 条更新器项）：**死路/静默失败 + 紧凑度**
  *    · **S1-2 ★**：5 处 `window.confirm` **全部收敛到酒馆原生 `Popup.show.confirm`**（`askYesX` / `askYes`）——
@@ -187,7 +187,7 @@ const VERSION = '5.3.62';   // 更新器模块版本（随工具箱一起发布�
      正文顶上说明 · **删掉「按原顺序全收」**（用途已被②整份覆盖，避免语义重叠的按钮）。
      判据仍全走既有 `source:'custom'` + `customText` 通路 ⇒ **内核改动继续为 0**；与 index.js 的 updaterBuild 成对升） */
 /* ★W279a（2026-10-29 · 收口补救）：BUILD 从 v5.3.43 追平 VERSION=5.3.54（W256~W263 四波只升 VERSION 漏了 BUILD；纯显示对齐，逻辑零改动） */
-const BUILD = 'v5.3.61';
+const BUILD = 'v5.3.64';
 const API_ID = 'openai';                       // 对话补全预设（用户只使用对话补全）
 
 // ---------------------------------------------------------------- 设置
@@ -1233,6 +1233,7 @@ function registerUpdaterCloudPortal() {
             version: VERSION, build: BUILD,
             // ★P7（§15）：商店点「到更新器里挑」调它 —— 商店只挑包 + 挑缝进哪一份，缝这个动作在**这里**做
             openStore: openStorePack,
+            previewStore: previewStorePack,
             // ★M11（跨批契约）：商店上传预览点「进详细缝入界面（伪）」调它 —— 全按钮 inert、绝不写盘
             openStorePseudo,
             // ★F2（跨批契约）：商店「一键更新全部有更新的卡」调它 —— 只打开，让用户逐条挑
@@ -1827,12 +1828,12 @@ function rebaseStoreNext() {
 }
 /* ==== store-rebase-core:end ==== */
 
-function runAnalyze(preserve = false) {
+function runAnalyze(preserve = false, notify = true) {
     try {
         if (rebaseStoreNext()) preserve = false;
         const keep = preserve ? { ...S.decisions } : null;
         const keepRx = preserve ? { ...S.regexDecisions } : null;
-        const an = PM.analyze({ mine: S.mine, next: S.next, base: S.base || undefined, unpairKeys: S.unpair });
+        const an = PM.analyze({ mine: S.mine, next: S.next, base: S.base || undefined, unpairKeys: S.unpair, patchReport: S.nextFrom === 'store' && S.store?.kind !== 'ywp-preset' ? S.store?.report : undefined });
         S.analysis = an;
         S.posMap = null;
         /* ★W94（F3 修 C · 真缺陷）：「隐藏条目」（不在顺序表里 ⇒ 对比列表看不到）被这次对比**改了/丢了/加了**时，
@@ -1844,7 +1845,7 @@ function runAnalyze(preserve = false) {
         // **不替用户做选择**：需要处理的条目一律留空（source=null），顶部显示"还剩几条要处理"
         for (const it of an.items) {
             const kept = keep && keep[it.key];
-            if (kept && kept.source) S.decisions[it.key] = kept;
+            if (kept && (kept.source || (it.patchReview && (kept.enabled != null || kept.name != null)))) S.decisions[it.key] = kept;
             else if (!PM.needsChoice(it)) S.decisions[it.key] = PM.fallbackDecision(it);
             else S.decisions[it.key] = { source: null };
         }
@@ -1913,12 +1914,14 @@ function runAnalyze(preserve = false) {
         renderAll();
         const st = an.stats;
         const rxN = (S.regexItems || []).length;
-        toast('success', `对比完成：共 ${st.total} 条 · 需要你选 ${st.needDecide} 条`
+        if (notify) toast('success', `对比完成：共 ${st.total} 条 · 需要你选 ${st.needDecide} 条`
             + (rxN ? ` · 另有 ${rxN} 条正则${(!preserve && st.needDecide === 0 && S.scopeRx !== false) ? '（已展开，就在下面）' : ''}` : '')
             + ` · ${st.threeWay ? '三方对比' : '两方对比'}`);
+        return true;
     } catch (e) {
         toast('error', e.message);
         console.warn('[预设更新器] 对比失败', e);
+        return false;
     }
 }
 
@@ -1927,7 +1930,8 @@ function runAnalyze(preserve = false) {
  *  · 有 → 逐条决策按内核的兜底值预填（"默认不覆盖你已有的"，用户随时能改） */
 function analyzeRegexesIntoState(keepRx) {
     try {
-        const an = PM.analyzeRegexes({ mine: S.mine, next: S.next, base: S.regexBase || S.base || null });
+        const an = PM.analyzeRegexes({ mine: S.mine, next: S.next, base: S.regexBase || S.base || null,
+            protectLocal: S.nextFrom === 'store' && !!S.store?.report });
         S.regexItems = an.items.length ? an.items : null;
         S.regexStats = an.stats;
         S.regexNotice = an.notice || [];
@@ -2536,6 +2540,7 @@ function statusLabels(it) {
        谁都不许再自己拼。这里只负责把内核给的 `dim` 映射成本页的 CSS 类；
        **文案逐字不变**（改了名字 / 改了内容 / 改了开关 / 两边一样 / 新版新增 / 只有我有），老断言零影响。
        ★顺序也由内核给（名字 → 内容 → 开关，W108/R22 裁定），这里不再自己排。 */
+    if (it.patchState === 'untouched') return [{ text: '补丁未涉及 · 原样保留', cls: 'ywpu-st-same' }];
     const tags = PM.changeTags(it);
     for (const t of tags) {
         if (t.dim === 'name') { out.push({ text: '改了名字', cls: 'ywpu-st-renamed' }); continue; }
@@ -2549,6 +2554,14 @@ function statusLabels(it) {
 }
 /** 兼容壳：`badge` / `cls` = **第一枚**徽标（顺序页与条目面板那两处照旧只挂一枚 ——
  *  那两处的状态列是固定宽度的三列版式，多挂会把版式挤歪）；`badges` = 全部（条目行逐枚画）。 */
+function patchSummary() {
+    const items = S.analysis?.items || [];
+    if (S.nextFrom !== 'store' || !S.store?.report || S.store.kind === 'ywp-preset') return '';
+    const missing = [...(S.store.report.unresolved || []), ...(S.store.report.regex?.unresolved || [])].map(x => esc(x.name || x.op || '未命名'));
+    const kept = items.filter(it => it.patchState === 'untouched').length;
+    const review = items.filter(it => it.patchReview && PM.needsChoice(it)).length + (S.regexItems || []).filter(it => it.patchReview).length;
+    return '<div class="ywpu-note">补丁未涉及 ' + kept + ' 条，原样保留。' + (review ? '另有 ' + review + ' 条需要逐条选择，一键选择会跳过；未选时保留你的现状。' : '') + (missing.length ? ' 未能定位，已跳过：' + missing.join('、') + '。' : '') + '</div>';
+}
 function statusMeta(it) {
     const badges = statusLabels(it);
     const first = badges[0] || { text: '两边一样', cls: 'ywpu-st-same' };
@@ -3953,7 +3966,7 @@ function bulkDecisions(items, decisions, side) {
     const s = side === 'next' ? 'next' : 'mine';
     const out = {};
     for (const it of (items || [])) {
-        if (!it || !PM.needsChoice(it)) continue;
+        if (!it || it.patchReview || !PM.needsChoice(it)) continue;
         /* ★W14 ①②（作者第 23 批原话："这些只有自己有的东西就不要勾选上，让用户自己选择"）：
            **「只有我有的」（mine 有、新版没有）这颗一键不碰它** —— 并且把上一次的残留选择
            （点过「保留只有我有 / 丢弃只有我有」留下的 source）**清洗回「还没选」**（作者点名：
@@ -4007,7 +4020,7 @@ function bulkDecisions(items, decisions, side) {
  *  @param {Object} decisions S.decisions
  *  @returns {'mine'|'next'|null} null = 没形成统一态（高亮不亮；这时点那一颗 = 按那一版定，**不是**取消） */
 function bulkSideModeOf(items, decisions) {
-    const arr = (items || []).filter(it => it && PM.needsChoice(it) && !(it.mine && !it.next));
+    const arr = (items || []).filter(it => it && !it.patchReview && PM.needsChoice(it) && !(it.mine && !it.next));
     if (!arr.length) return null;
     let mine = 0, next = 0;
     for (const it of arr) {
@@ -4031,7 +4044,7 @@ function bulkSideModeOf(items, decisions) {
  *  @param {Array} items S.analysis.items（真内核产物）
  *  @returns {Array} 只含"只有我有的"那些（别的类别一条都不进） */
 function mineOnlyItems(items) {
-    return (items || []).filter(it => it && it.mine && !it.next);
+    return (items || []).filter(it => it && !it.patchReview && it.mine && !it.next);
 }
 /** 「保留只有我有」/「丢弃只有我有」的取值规则（纯函数：只吃 items + 现有决策，返回新决策表；不碰 DOM、不碰 S）。
  *  @param {Array} items      S.analysis.items
@@ -4093,7 +4106,7 @@ function bulkRegexDecisions(items, decisions, side) {
     const mineOnlyRxKeys = [];                 // ★W14 ①：被排除的"只有我有的"（调用方据此清 regexTouched）
     out.__mineOnlyRxKeys = mineOnlyRxKeys;     // （挂在返回值上，不改这个函数的调用签名）
     for (const it of (items || [])) {
-        if (!it || !PM.regexNeedsChoice(it)) continue;
+        if (!it || it.patchReview || !PM.regexNeedsChoice(it)) continue;
         /* ★W14 ①（与条目侧同一条纪律，见 `bulkDecisions` 里那段）：**「只有我有的」正则一键不碰**，
            并且把残留选择清洗掉 —— 由调用方 `bulkRxApplyNow` 把它从 `S.regexTouched` 里摘掉、决策回内核兜底值
            （正则这边的"还没选"记在"你亲手点过"那份名单上，跟条目侧 `{source:null}` 是同一件事的两种记法）。 */
@@ -4116,7 +4129,7 @@ function bulkRegexDecisions(items, decisions, side) {
 /* ---- ★W14 ②③：正则侧的「保留只有我有 / 丢弃只有我有」（与条目侧同一套语义，走同一个渲染器）---- */
 /** 正则里"只有我有"的那批（内核给它们 `kind:'mineOnly'`）。 */
 function mineOnlyRxItems(items) {
-    return (items || []).filter(it => it && it.kind === 'mineOnly');
+    return (items || []).filter(it => it && !it.patchReview && it.kind === 'mineOnly');
 }
 /** 正则侧两颗按钮的取值规则。形状与条目侧不同（正则写 `use`），语义逐一对应：
  *  'keep' = 保留（`use:'mine'`，与行里那颗「保留」一字不差）/ 'drop' = 不要（`use:'next'`）/ null = 取消。
@@ -4170,7 +4183,7 @@ function mineOnlyRxModeOf(items, decisions, touched) {
  *  @param {Object} touched S.regexTouched（"你亲手点过"那份名单）
  *  @returns {'mine'|'next'|null} null = 没形成统一态（高亮不亮；这时点那一颗 = 按那一版定，**不是**取消） */
 function bulkRxModeOf(items, decisions, touched) {
-    const arr = (items || []).filter(it => it && PM.regexNeedsChoice(it) && it.kind !== 'mineOnly');
+    const arr = (items || []).filter(it => it && !it.patchReview && PM.regexNeedsChoice(it) && it.kind !== 'mineOnly');
     if (!arr.length) return null;
     let mine = 0, next = 0;
     for (const it of arr) {
@@ -4204,6 +4217,7 @@ function defaultRegexDecisions(items) {
  *  ★"再点一次同一颗"只是回到"还没选"，**不是**还原到你点之前的样子（`defaultDecisions`）——
  *    所以这一层确认框是**必需的**：不可撤销的动作不能悄悄的做。 */
 function bulkLossOf(items, decisions) {
+    items = (items || []).filter(it => !it.patchReview);
     const dflt = defaultDecisions(items);
     let picked = 0, edited = 0;
     for (const it of (items || [])) {
@@ -4235,10 +4249,11 @@ function bulkApply(side) {
     if (!an || !(an.items || []).length) { toast('warning', '先点「开始对比」跑出结果再用这颗按钮'); return; }
     const s = side === 'next' ? 'next' : 'mine';
     if (sideModeAllNow(s)) {                                 // ★再点同一颗 = 取消全选（回到默认态，**两摊一起**）
-        S.decisions = defaultDecisions(an.items);            // 这一步已经把"只有我有的"一起清回"还没选"了
+        S.decisions = { ...S.decisions, ...defaultDecisions(an.items.filter(it => !it.patchReview)) };            // 这一步已经把"只有我有的"一起清回"还没选"了
         S.keepVisible = {};
-        S.regexDecisions = defaultRegexDecisions(S.regexItems || []);   // ★W103：正则那摊也回"还没选"
-        S.regexTouched = {};
+        const protectedRx = new Set((S.regexItems || []).filter(it => it.patchReview).map(it => it.key));
+        S.regexDecisions = Object.fromEntries(Object.entries(S.regexDecisions || {}).filter(([key]) => protectedRx.has(key)));   // ★W103：正则那摊也回"还没选"
+        S.regexTouched = Object.fromEntries(Object.entries(S.regexTouched || {}).filter(([key]) => protectedRx.has(key)));
         S.regexPos = null;
         renderResult(); renderFoot();
         toast('info', '已全部取消选择：条目与正则每条都回到「还没选」，按钮的高亮也灭了'
@@ -4319,8 +4334,8 @@ function sideModeAllNow(s) {
        时整支恒 false ⇒ ① 那两颗"一键"**点了永远不亮**（用户看不出点没点上）；
        ② 再点同一颗**取消不掉**（第二下变成又按一遍）—— 两条都与条目包上的手感不一致（作者要的"统一控制"）。
        ★"有一摊要选就那一摊必须统一"的老口径一个字没动；两摊都没要选的 ⇒ 照旧 false（不许误亮高亮）。 */
-    const itemsNeed = items.some(it => it && PM.needsChoice(it) && !(it.mine && !it.next));
-    const rxNeeds = rxs.some(it => it && PM.regexNeedsChoice(it) && it.kind !== 'mineOnly');
+    const itemsNeed = items.some(it => it && !it.patchReview && PM.needsChoice(it) && !(it.mine && !it.next));
+    const rxNeeds = rxs.some(it => it && !it.patchReview && PM.regexNeedsChoice(it) && it.kind !== 'mineOnly');
     if (!itemsNeed && !rxNeeds) return false;
     if (itemsNeed && bulkSideModeOf(items, S.decisions) !== s) return false;
     if (!rxNeeds) return true;
@@ -4423,6 +4438,7 @@ function mineOnlyApply(mode) {
  *    （`S.regexTouched`，Wave G ④ 记的那一份）；
  *  · `moved`  = 你手选过「插在哪一条正则后面」（`S.regexPlace`）—— 一键按新版会把它清掉（那条已经不在原地）。 */
 function bulkRxLossOf(items, decisions, touched, place) {
+    items = (items || []).filter(it => !it.patchReview);
     const dflt = defaultRegexDecisions(items);
     let picked = 0, moved = 0;
     for (const it of (items || [])) {
@@ -5052,9 +5068,12 @@ function regexBoxHtml(state, PMx, escFn, F) {
     };
     const rowHtml = (it) => {
         const bs = regexBadgesOf(it);
+        if (it.patchReview) bs.push({ text:'需逐条选', cls:'ywpu-st-both' });
         const one = it.next ? it.next.script : (it.mine ? it.mine.script : {});
         const d = (state.regexDecisions || {})[it.key] || {};
         const pg = progressOf(it, d);
+        const closed = state.store && !it.disabledDiff && one.disabled === true && d.enabled !== true;
+        const badgeClosed = closed ? '<span class="ywpu-badge ywpu-st-same">' + (it.mine && it.next ? '仍关闭' : '未开启') + '</span>' : '';
         /* ★W101-乙⑥：更改内容那一块现在**只在真有"内容"差异时**才画（名字/开关那两行已经
            从 `regexDiffHtml()` 里剔掉了 —— 它们各自有自己的选择块）。
            `data-decided` = `use` 这一维有没有选过（没选过 ⇒ 两组一样亮，与条目侧 `.ywpu-patch[data-decided="0"]` 同一个口径）。 */
@@ -5116,7 +5135,7 @@ function regexBoxHtml(state, PMx, escFn, F) {
     <div class="ywpu-rxhead2" data-rxtgl="1" title="点一下展开/收起：展开才看这条改了哪里（查找 / 替换那些具体内容）">
         <span class="ywpu-caret">${rowOpen ? '▾' : '▸'}</span>
         ${bs.map(x => `<span class="ywpu-badge ${x.cls}" title="${escFn((PMx.STATUS_LABEL || {})[it.status] || '')}">${escFn(x.text)}</span>`).join('')}
-        <span class="ywpu-rxname">${escFn(it.label || '')}</span>
+        ${badgeClosed}<span class="ywpu-rxname">${escFn(it.label || '')}</span>
         ${posTag}
         ${it.placePending && !ovr ? '<span class="ywpu-of ywpu-of-pend">位置待定</span>' : ''}
         ${ovr ? '<span class="ywpu-of ywpu-of-set" title="你自己选了插在哪条后面">位置已选</span>' : ''}
@@ -5668,7 +5687,7 @@ function renderList() {
        条目侧那根条**两种状态都在**（收起态 = 这一摊只有它；展开态 = 它当列表头，下面直接就是行）。
        同一根条、同一句 `预设条目 N 条 · 需要你选 M 条`、同一个点击动作（`scopeToggle('items')` ⇒
        与顶部那颗「预设条目」开关**同一个状态键**，双向同步）。★W107 的口径照旧：条里只有一个 caret + 一句话。 */
-    const itemBar = () => scopeBarHtml('items', ((S.analysis || {}).items || []).length, scopeNeedCount('items'), S.scopeItems !== false);
+    const itemBar = () => scopeBarHtml('items', ((S.analysis || {}).items || []).length, scopeNeedCount('items'), S.scopeItems !== false) + patchSummary();
     if (S.scopeItems === false) {
         /* ★W103-丙/丁 的形态（收起 = 只露这一根条，不是白屏）；★W110-B 起这根条**在展开态也不撤**。 */
         host.innerHTML = itemBar();
@@ -5687,7 +5706,7 @@ function renderList() {
         const n = an.items.length;
         const rxNeed = (S.regexItems || []).filter(it => PM.regexNeedsChoice(it)).length;
         host.innerHTML = itemBar() + `<div class="ywpu-empty ywpu-allsame">
-            <span class="ywpu-note">这个包一条条目都没改：<b>${n}</b> 条都是「两边一样」，不需要你逐条看${rxNeed ? '；要你挑的在下面的「正则」那块里' : ''}。</span>
+            <span class="ywpu-note">${an.items.some(it => it.patchState) ? '没有需要选择的预设条目' : `这个包一条条目都没改：<b>${n}</b> 条都是「两边一样」，不需要你逐条看`}${rxNeed ? '；要你挑的在下面的「正则」那块里' : ''}。</span>
             <button class="ywpu-btn ywpu-mini" id="ywpu-show-items" title="只是先收起来（内容一条都没删）：点一下就铺开全部 ${n} 条，跟以前一模一样">▸ 展开看全部 ${n} 条</button>
         </div>`;
         bindScopeBar(host, 'items');
@@ -6233,10 +6252,12 @@ function itemHtml(it) {
        ★W14 ⑥：文案改「我已选择」，且**位置不变**（那一处位移是 `○→✓` 两个字宽不同造成的，修在 CSS 的 `.ywpu-mark`）。 */
     const sameRow = noNeed && sameContent && !it.enabledDiff;
     const decided = !noNeed && PM.itemDecided(it, dec);
+    const closed = S.store && !it.enabledDiff && (it.next || it.mine)?.enabled === false && !enabledOf(it, dec);
+    const badgeClosed = closed ? '<span class="ywpu-badge ywpu-st-same">' + (it.mine && it.next ? '仍关闭' : '未开启') + '</span>' : '';
     /* ★W100-丙：三个维度可以**同时**挂章（改了内容 / 改了名字 / 改了开关 各一枚）——
        复用现成的 `.ywpu-badge`（不新造样式）；`sameRow` 与「我已选择」两档一字未动。 */
     const badgeHtml = sameRow
-        ? '<span class="ywpu-badge ywpu-st-same">两边一样</span>'
+        ? '<span class="ywpu-badge ywpu-st-same">' + (it.patchState === 'untouched' ? '补丁未涉及 · 原样保留' : it.patchState === 'included' ? '与补丁一致' : '两边一样') + '</span>'
         : (decided
             ? '<span class="ywpu-badge ywpu-st-chosen" title="这一条你已经选过了；想改回来，展开后在下面重新点">我已选择</span>'
             : (meta.badges || [{ text: meta.badge, cls: meta.cls }]).map(b => `<span class="ywpu-badge ${b.cls}" title="${esc(meta.why)}">${b.text}</span>`).join(''));
@@ -6247,8 +6268,8 @@ function itemHtml(it) {
 <div class="${cls}${pend ? ' ywpu-pendrow' : ''}" data-key="${esc(it.key)}" data-ident="${esc(mergedIdentOfItem(it))}">
     <div class="ywpu-item-head" title="${canExpand ? '点一下展开/收起；按住不动（长按）再上下拖 = 换它在结果里的位置' : '按住不动（长按）再上下拖 = 换它在结果里的位置（这一条没有可展开的内容）'}">
         <span class="ywpu-caret">${canExpand ? (expanded ? '▾' : '▸') : ''}</span>
-        <span class="ywpu-mark" title="${pending ? '还没处理' : '处理过了'}">${pending ? '○' : '✓'}</span>
-        ${badgeHtml}${badgePend}
+        <span class="ywpu-mark" title="${pending ? '还没处理' : (noNeed ? '无需做选择' : '我已选择')}">${pending ? '○' : '✓'}</span>
+        ${sameRow && closed && !it.patchState ? '' : badgeHtml}${badgeClosed}${badgePend}${it.patchReview ? '<span class="ywpu-badge ywpu-st-both">需逐条选 · ' + esc(it.patchReview.reason || '未选保留现状') + '</span>' : ''}
         <span class="ywpu-item-name">${esc(nm)}</span>
         ${metric.join('')}
         <!-- ★B13（R6-e）：拖动「入口不再是这块」（M2：不展开、长按条目本体就能拖）—— 这里只留一个"能拖"的提示图形。
@@ -6424,7 +6445,7 @@ function renderEffect(it, dec) {
     }
     const hasDiff = !!(it.diff && (it.diff.add || it.diff.del));
     if (!hasDiff) {
-        return `<div class="ywpu-effect">${dims}<div class="ywpu-doc"><div class="ywpu-doc-head">原文（两边一样）</div>${plainLines(it.mine.text)}</div>${backRow()}</div>`;
+        return `<div class="ywpu-effect">${dims}<div class="ywpu-doc"><div class="ywpu-doc-head">原文（${it.patchState === 'untouched' ? '补丁未涉及 · 原样保留' : '两边一样'}）</div>${plainLines(it.mine.text)}</div>${backRow()}</div>`;
     }
     const blocks = blocksOf(it);
     const pg = decideProgress(it, dec);
@@ -7053,7 +7074,7 @@ function renderOrderIfOpen() { if (S.view === 'order') renderOrderView(); }
 /** 总览页那一行"开关现在是什么状态"（用户明确开/关优先，其次看新版/我的） */
 function enabledOf(it, d) {
     if (typeof d.enabled === 'boolean') return d.enabled;
-    if (d.enabled === 'mine' && it.mine) return it.mine.enabled !== false;
+    if ((d.enabled === 'mine' || (it.patchReview && !d.enabled)) && it.mine) return it.mine.enabled !== false;
     if (it.next) return it.next.enabled !== false;
     return it.mine ? it.mine.enabled !== false : true;
 }
@@ -7470,6 +7491,8 @@ function renderOrderView() {
      *  逐处挑过的选择 + 手改过的文字），而且"再点一次"只是回到"还没选"、**不是还原** ⇒
      *  真会丢东西（勾中的那几条里有人工痕迹）时**先弹一次确认**；干干净净的照旧一点就动（不添麻烦）。 */
     function bulkUseSide(act, keys) {
+        keys = keys.filter(k => !an.items.find(it => it.key === k)?.patchReview);
+        if (!keys.length) { toast('info', '这些条目需要逐条选择。'); return; }
         const allAlready = keys.every(k => (S.decisions[k] || {}).source === act);
         const lab = act === 'mine' ? '我的' : '新版';
         const dirty = keys.filter(k => {
@@ -8184,7 +8207,8 @@ async function askPendingAnyway(verb) {
     const p = pendingForWrite();
     return await askYes('还有 ' + p.total + ' 条没处理完', [
         '还有 ' + p.total + ' 条没处理完' + (p.half ? '（其中 ' + p.half + ' 条只挑到一半）' : '') + '。',
-        p.plain ? '没选的那些按老规矩兜底：跟新版（只有我有的那几条保留下来）。' : '',
+        (S.analysis.items.some(it => it.patchReview) || (S.regexItems || []).some(it => it.patchReview)) ? '需要逐条选择的条目：未选会保留你的现状，原先缺少的条目也不会加回。' : '',
+        p.plain ? '其余没选的条目按老规矩兜底：跟新版（只有我有的那几条保留下来）。' : '',
         p.half ? ('那 ' + p.half + ' 条只挑到一半的：**你挑过的地方保留**，没点的 ' + p.halfLeft + ' 处按新版写进去。') : '',
     ], { ok: '继续' + verb, cancel: '回去挑' });
 }
@@ -8502,6 +8526,11 @@ function notifyStoreStitched(name, storeContext, mergedReport) {
     if (!ctx) return;
     const rxSkip = (mergedReport && mergedReport.regex && Array.isArray(mergedReport.regex.safetySkipped))
         ? mergedReport.regex.safetySkipped : [];
+    const pending = mergedReport?.patchPending || [];
+    if (pending.length) {
+        toast('warning', '预设已保存，' + pending.length + ' 项尚未选择，已保持你原来的设置。本次补丁提醒会保留。', { timeOut:18000 });
+        return;
+    }
     if (storeReportIncomplete(ctx.report) || storeReportIncomplete(mergedReport)) {
         const what = rxSkip.length
             ? ('有 ' + rxSkip.length + ' 条正则安全性检查没过、默认没缝进去（' + rxSkip.slice(0, 3).map(String).join('、') + (rxSkip.length > 3 ? '…' : '') + '）')
@@ -8517,7 +8546,8 @@ function notifyStoreStitched(name, storeContext, mergedReport) {
         const sp = (typeof window !== 'undefined') ? window.__ywStoreApi : null;
         /* ★★feedback11：第三参 = **这次会话打开对比时那一版的不可变快照**（cardRev/cardFp）。
            商店拿它当"真缝进去的是第几版"的唯一证据；老商店不认第三参也无害（多一个对象参数）。 */
-        const snap = { rev: Math.max(0, Number(ctx.cardRev) || 0), fp: String(ctx.cardFp || '') };
+        const kept = new Set([...(mergedReport?.patchKept || []), ...(mergedReport?.regex?.declined || [])]).size;
+        const snap = { rev: Math.max(0, Number(ctx.cardRev) || 0), fp: String(ctx.cardFp || ''), kept };
         if (sp && typeof sp.stitched === 'function') sp.stitched(ctx.cardId, name, snap);
         else console.warn('[预设更新器] 商店模块没加载起来 → 这次没回商店记账（预设已写好，不影响）');
     } catch (e) { console.warn('[预设更新器] 回商店记账失败（预设已写好，不影响）', e); }
@@ -9242,12 +9272,12 @@ function lockLitNow() {
 function recomputeWithBase(input) {
     const o = input || {};
     const mine = o.mine || S.mine, next = o.next || S.next;
-    const an = PM.analyze({ mine, next, base: o.base || undefined, unpairKeys: S.unpair });
+    const an = PM.analyze({ mine, next, base: o.base || undefined, unpairKeys: S.unpair, patchReport: S.nextFrom === 'store' && S.store?.kind !== 'ywp-preset' ? S.store?.report : undefined });
     const decisions = {};
     const keep = o.preserve ? (o.decisions || S.decisions || {}) : null;
     for (const it of an.items) {
         const kept = keep && keep[it.key];
-        if (kept && kept.source) decisions[it.key] = kept;
+        if (kept && (kept.source || (it.patchReview && (kept.enabled != null || kept.name != null)))) decisions[it.key] = kept;
         else if (!PM.needsChoice(it)) decisions[it.key] = PM.fallbackDecision(it);
         else decisions[it.key] = { source: null };
     }
@@ -9853,7 +9883,7 @@ function openPatchPage({ pack, match, mismatch, fileName, name }) {
     let use = pack;
     let normDefaulted = [];
     try {
-        const norm = storePackToPatch({ ...pack, kind: 'ywp-patch' }, S.mine);
+        const norm = storePackToPatch({ ...pack, kind: 'ywp-patch' }, S.mine, { protectLocal:true });
         if (norm && norm.patch) {
             use = { ...pack, ...norm.patch, from: pack.from, to: pack.to, baseFingerprint: pack.baseFingerprint, ops: norm.patch.ops };
             normDefaulted = Array.isArray(norm.defaulted) ? norm.defaulted : [];
@@ -9867,7 +9897,7 @@ function openPatchPage({ pack, match, mismatch, fileName, name }) {
     const ops = (use.ops || []).filter(o => o && typeof o === 'object');
     if (!ops.length) { toast('info', '这个包里没有要改的地方'); return false; }
     let preview = null;
-    try { preview = PM.applyPatch({ preset: S.mine, patch: { ...use, ops }, decisions: {} }); }
+    try { preview = PM.applyPatch({ preset: S.mine, patch: { ...use, ops }, decisions: {}, identityOnly:true }); }
     catch (e) { toast('error', '这个更新应用不了：' + (e?.message || e)); console.warn('[预设更新器] 更新包干跑失败', e, use); return false; }
     S.patch = {
         fileName: String(fileName || ''), pack: { ...use, ops },
@@ -9886,8 +9916,7 @@ function openPatchPage({ pack, match, mismatch, fileName, name }) {
     }
     S.storeNextSource = null;
     S.store = null;                       // ★P7：P1 文件路 / P6 云端路 = 自己的会话（别把"来自商店"那套带进来）
-    // 默认全选（跟官方）——"你也改过"的那几条仍然默认用新的，但会被显眼标出来
-    for (const op of ops) S.patch.decisions[op.key] = 'next';
+    for (const op of ops) S.patch.decisions[op.key] = op.review || op.blockedReason ? 'mine' : 'next';
     openPatchWindow();
     return { ok: true, report: preview.report };
 }
@@ -10016,7 +10045,7 @@ function patchPickAnchor(key, name) {
     if (!nm) { op.place = {}; toast('info', '已还原成"按内核自己判"'); }
     else { op.place = { after: nm }; toast('success', '位置改好了：这条会插在 ' + nm + '后面'); }
     try {
-        const preview = PM.applyPatch({ preset: S.mine, patch: P.pack, decisions: {} });
+        const preview = PM.applyPatch({ preset: S.mine, patch: P.pack, decisions: {}, identityOnly:true });
         P.report = preview.report;
         const rec = (P.report.ops || []).find(x => String(x.key) === String(key));
         console.info('[预设更新器] 手动指定位置（更新包路）', { 条目: op.name, 插在谁后面: nm || '（还原）', 判据: rec ? rec.how : '', 置信: rec ? rec.conf : null });
@@ -10062,7 +10091,8 @@ function patchRowHtml(op) {
     const pb = patchBlocksOf(key);
     const prog = pb ? PM.pickProgress(pb.blocks, pick.choices) : null;
     const notes = [];
-    if (un) notes.push('<span class="ywpu-ptag ywpu-ptag-warn">没找到这条</span>' + esc(un.why));
+    if (un) notes.push('<span class="ywpu-ptag ywpu-ptag-warn">未应用</span>' + esc(un.why));
+    if (op.review) notes.push('<span class="ywpu-ptag ywpu-ptag-warn">待确认</span>' + esc(op.review.reason));
     if (pend) notes.push('<span class="ywpu-ptag ywpu-ptag-warn">位置待定</span>内核没认出该插在谁后面（' + esc(low.how) + '）—— 会在下面自己选一条，或者照它说的先放末尾');
     else if (low) notes.push('<span class="ywpu-ptag ywpu-ptag-warn">位置不太确定</span>' + esc(low.how) + '（置信 ' + low.conf + '）');
     if (same) notes.push('<span class="ywpu-ptag ywpu-ptag-warn">你已有一条同名</span>会照常新增一条，你自己删一个');
@@ -10092,7 +10122,7 @@ function patchRowHtml(op) {
            </div>`
         : '';
     return `<div class="ywpu-prow${on ? '' : ' ywpu-offrow'}${c ? ' ywpu-prow-conf' : ''}" data-opkey="${esc(key)}">
-        <input type="checkbox" class="ywpu-ocheck" data-pact="toggle" data-opkey="${esc(key)}" ${on ? 'checked' : ''} title="不想要这一条就取消勾选">
+        <input type="checkbox" ${op.blockedReason ? 'disabled' : ''} class="ywpu-ocheck" data-pact="toggle" data-opkey="${esc(key)}" ${on ? 'checked' : ''} title="不想要这一条就取消勾选">
         <span class="ywpu-ptag ywpu-ptag-${esc(op.op)}">${esc(patchTagOf(op))}</span>
         <span class="ywpu-prow-name">${esc(op.name || '(未命名)')}</span>
         ${c ? '<span class="ywpu-ptag ywpu-ptag-conf">你也改过</span>' : ''}
@@ -10147,7 +10177,7 @@ function renderPatchWindow() {
     ${notes.length ? `<div class="ywpu-row"><span class="ywpu-note">${notes.join('<br>')}</span></div>` : ''}
     <div class="ywpu-row">
         <span class="ywpu-flex">
-            <button class="ywpu-btn ywpu-mini" id="ywpu-patch-all">全选（${ops.length}）</button>
+            <button class="ywpu-btn ywpu-mini" id="ywpu-patch-all">全选无需单独确认的条目</button>
             <button class="ywpu-btn ywpu-mini" id="ywpu-patch-none">全不选</button>
         </span>
         <span class="ywpu-note">已选 <b>${nOn}</b> / ${ops.length} 条</span>
@@ -10162,7 +10192,7 @@ function renderPatchWindow() {
     </span>
 </div>`;
     $el('#ywpu-patch-close').addEventListener('click', () => closePatchWindow());
-    $el('#ywpu-patch-all').addEventListener('click', () => { for (const o of ops) S.patch.decisions[String(o.key)] = 'next'; renderPatchWindow(); });
+    $el('#ywpu-patch-all').addEventListener('click', () => { for (const o of ops) if (!o.review && !o.blockedReason) S.patch.decisions[String(o.key)] = 'next'; renderPatchWindow(); });
     $el('#ywpu-patch-none').addEventListener('click', () => { for (const o of ops) S.patch.decisions[String(o.key)] = 'mine'; renderPatchWindow(); });
     $el('#ywpu-patch-name').addEventListener('input', function () { S.patch.name = this.value; });
     $el('#ywpu-patch-apply').addEventListener('click', () => applyPatchAndSave());
@@ -10246,7 +10276,7 @@ async function applyPatchAndSaveInner() {
         : '';
     try {
         S.busy = true;
-        const { preset, report } = PM.applyPatch({ preset: S.mine, patch: P.pack, decisions: P.decisions });
+        const { preset, report } = PM.applyPatch({ preset: S.mine, patch: P.pack, decisions: P.decisions, identityOnly:true });
         const u = (report.unresolved || []).length;
         // ★S1-2：window.confirm → 酒馆原生弹窗；取消补一句 toast
         const okGo = await askYes('应用更新包', [
@@ -10401,7 +10431,122 @@ function cloudPickMine(hintName) {
  *    就当成 **update（改你那条）** 进对比页 —— 你在那儿可以选 用我的 / 用新版 / 保存为两版 / 逐处挑；
  *    不再"凭空多插一条同名"（ST 里两条同名会被**各注入一次**，是坑），要两条就点「保存为两版」。
  *  @returns {{patch:object, sameName:Array}} */
-function storePackToPatch(pack, mine) {
+function protectedPromptOps(pack, mine, snapshotForAdd) {
+    const entries = PM.indexPreset(mine).entries;
+    const ops = [];
+    const defaulted = [];
+    const plannedAdds = new Map();
+    const normalized = PM.normalizeName;
+    const sameText = (left, right) => PM.normalizeText(String(left ?? '')) === PM.normalizeText(String(right ?? ''));
+    const sameField = (left, right) => JSON.stringify(left) === JSON.stringify(right);
+    const rows = pack.kind === 'ywp-patch' ? (pack.ops || []) : (pack.entries || []);
+
+    for (const [index, row] of rows.entries()) {
+        if (!row || typeof row !== 'object') continue;
+        const entry = row.entry || {};
+        const mode = pack.kind === 'ywp-patch' ? row.op : ({ patch:'update', remove:'remove', switch:'switch' }[row.mode] || 'add');
+        if (!['add','update','remove','switch'].includes(mode)) {
+            // Regex operations in older exported files may be mixed into ops.
+            if (pack.kind === 'ywp-patch') ops.push(row);
+            continue;
+        }
+        const name = String(entry.name || row.name || '');
+        const oldName = String(row.wasName || entry.wasName || name);
+        const nameKey = normalized(name);
+        const oldKey = normalized(oldName);
+        const id = String(row.identifier || entry.identifier || '');
+        const key = String(row.key || ('patch:' + mode + ':' + index));
+        const oldText = typeof row.base === 'string' ? row.base : null;
+        const newText = typeof row.next === 'string' ? row.next : (typeof entry.content === 'string' ? entry.content : null);
+        const enabled = typeof row.enabled === 'boolean' && mode === 'switch' ? row.enabled
+            : (typeof entry.enabled === 'boolean' ? entry.enabled : (typeof row.enabled === 'boolean' ? row.enabled : null));
+        const tagged = (kind, reason) => ({ kind, reason });
+        const blocked = reason => ({ op: mode, key, name, blockedReason: reason });
+        const idHits = id ? entries.filter(item => String(item.identifier) === id) : [];
+        const byName = entries.filter(item => {
+            const itemName = normalized(item.name);
+            return itemName && (itemName === oldKey || itemName === nameKey);
+        });
+        let target = idHits.length === 1 ? idHits[0] : null;
+        if (!target && !id && byName.length) {
+            // Exact legacy old name plus old or current package text, when unique. A soft match can only be reviewed.
+            const byOld = byName.filter(item => normalized(item.name) === oldKey);
+            const exact = (byOld.length ? byOld : byName).filter(item =>
+                (oldText !== null && sameText(item.text, oldText)) || (newText !== null && sameText(item.text, newText)));
+            if (exact.length === 1) target = exact[0];
+            else if (mode !== 'add' && byName.length === 1) target = byName[0];
+        }
+        // Refuse duplicate internal identifiers even when the legacy name comparison picked one row.
+        if (target && entries.filter(item => item.identifier === target.identifier).length !== 1) target = null;
+        if (idHits.length > 1 || (mode !== 'add' && !target && byName.length > 0)) {
+            ops.push(blocked('找到同名或同编号的条目，但无法确认是哪一条。保留你的预设。'));
+            continue;
+        }
+
+        if (!target) {
+            const plannedKey = id || nameKey;
+            const previousAdd = mode === 'switch' && plannedAdds.get(plannedKey);
+            if (previousAdd && enabled !== null) {
+                previousAdd.enabled = enabled;
+                previousAdd.entry.enabled = enabled;
+                continue;
+            }
+            if (mode === 'remove' || !nameKey || newText === null || (mode !== 'add' && !newText.trim())) {
+                ops.push(blocked(mode === 'remove' ? '没找到要删除的条目，预设保持原样。' : '找不到要改的条目，包里也没有完整内容可以补回。'));
+                continue;
+            }
+            const sameNamed = byName.length > 0;
+            const sameBody = mode === 'add' && newText.trim()
+                && entries.some(item => sameText(item.text, newText));
+            const review = mode !== 'add'
+                ? tagged('restore', '这条在你这份里不存在。可以保持现状，或选择从补丁补回。')
+                : (sameNamed || sameBody ? tagged('collision', '你有同名或同正文的条目，原条目保留。这条可以单独加进来。') : null);
+            const on = enabled ?? (mode === 'add');
+            const snap = snapshotForAdd({ ...entry, ...(row.fields || {}) }, name, newText, on);
+            snap.entry.enabled = on;
+            const add = { op:'add', key, name, entry:snap.entry, enabled:on, place:row.place || {}, ...(review ? { review } : {}) };
+            if (snap.defaulted.length && mode !== 'add') defaulted.push({ name, fields:snap.defaulted });
+            ops.push(add);
+            if (plannedKey && !plannedAdds.has(plannedKey)) plannedAdds.set(plannedKey, add);
+            continue;
+        }
+
+        const targetId = String(target.identifier);
+        const authorRename = oldKey !== nameKey;
+        const finalName = authorRename ? name : target.name;
+        const context = { key, name:finalName, targetId, place:row.place || {}, wasName:target.name };
+        if (mode === 'remove') {
+            ops.push({ ...context, op:'remove', base:oldText,
+                review:tagged('remove','补丁要求移除这条。确认后才从结果里删除。') });
+            continue;
+        }
+        const authorTextChanged = newText !== null && (oldText === null || !sameText(newText, oldText));
+        const incomingText = authorTextChanged ? newText : target.text;
+        const localTextDiffers = !sameText(target.text, incomingText);
+        const localChanged = localTextDiffers && (oldText === null || !sameText(target.text, oldText));
+        const competingRename = authorRename && normalized(target.name) !== oldKey && normalized(target.name) !== nameKey;
+        const fields = {};
+        const requested = row.fields || (mode === 'add' ? entry : {});
+        for (const field of PM.PATCH_PROMPT_FIELDS) {
+            if (!Object.hasOwn(requested, field)) continue;
+            if (typeof requested[field] !== typeof target.prompt[field] && target.prompt[field] === undefined && mode === 'add') continue;
+            if (!sameField(requested[field], target.prompt[field])) fields[field] = requested[field];
+        }
+        const switchDiff = enabled !== null && target.enabled !== null && enabled !== target.enabled;
+        const review = localChanged || competingRename || Object.keys(fields).length || switchDiff
+            ? tagged('conflict','本机内容或设置与补丁不同，需核对。未选择时保留本机现状。') : null;
+        if (mode !== 'switch') {
+            ops.push({ ...context, op:'update', base:oldText, next:incomingText, fields, ...(review ? { review } : {}) });
+        }
+        if ((mode === 'switch' || switchDiff) && enabled !== null) {
+            ops.push({ ...context, key:mode === 'switch' ? key : key + '#switch', op:'switch', enabled,
+                review:review || tagged('conflict','补丁要求调整开关。未选择时保留原开关。') });
+        }
+    }
+    return { ops, defaulted };
+}
+
+function storePackToPatch(pack, mine, { protectLocal = false } = {}) {
     const kind = String((pack && pack.kind) || '');
     const have = new Set();
     /* ★W197：同名条目的**正文**也留一份（规范名 → 原文）—— "同名 add 转 update"时，
@@ -10758,13 +10903,15 @@ function storePackToPatch(pack, mine) {
             : (typeof e.enabled === 'boolean' ? e.enabled : true);
         return [{ op: 'add', key, name: nm, entry: (e.entry && typeof e.entry === 'object') ? e.entry : { name: nm, content: '' }, enabled: en, place: e.place || {} }];
     };
+    const protectedPlan = protectLocal ? protectedPromptOps(pack, mine, entrySnapshotForAdd) : null;
+    if (protectedPlan) defaultedAdds.push(...protectedPlan.defaulted);
     if (kind === 'ywp-patch') {
         /* ★★W230：这一支同样要补 `switch` —— 与 `conv()` 里那条注释同一个理由（开关差异不进补丁
            ⇒ 内容一样时界面显示"没有可缝的"，开关那件事永远做不到）。
            ★★累计补丁（2026-11-13）：update 缺目标 + 包里有完整 next ⇒ 补成 add；
              remove / switch 缺目标**保持原样**（内核记 unresolved，绝不能当成功）。 */
         const planned = new Set();
-        const ops = (Array.isArray(pack.ops) ? pack.ops : []).flatMap((op0, i) => {
+        const ops = protectedPlan?.ops || (Array.isArray(pack.ops) ? pack.ops : []).flatMap((op0, i) => {
             if (!op0 || typeof op0 !== 'object') return [op0];
             let op = op0;
             if (op.op === 'update') {
@@ -10828,7 +10975,7 @@ function storePackToPatch(pack, mine) {
     const list = Array.isArray(pack.entries) ? pack.entries : [];
     /* ★★W230：`conv` 现在**可能同时产两条 op**（内容改了 + 开关也改了 ⇒ update + switch），
        所以这里必须 flatMap（改前是 map，会把数组当成一条 op 塞进 ops ⇒ 整条链当场不可用）。 */
-    const ops = list.flatMap(conv).filter(Boolean);
+    const ops = protectedPlan?.ops || list.flatMap(conv).filter(Boolean);
     // ★R8：`scope:"regex"` 的店包（与 single / multi / full 并列的新一类）→ 翻成 regexOps。
     //   一条正则 = 一个完整对象（13 字段一个不许少），所以这里**整条搬**、只挑 mode。
     //   包格式（写在 r8-kernel-status.md 里，两端一致）：{ kind:'ywp-entry', scope:'regex', entries:[],
@@ -10969,12 +11116,12 @@ function storePackToNext(pack, mine) {
         if (!PM.isValidPreset(pack.preset)) throw new Error('这份整份预设读不出来（缺 prompts / prompt_order）');
         return { next: PM.clonePreset(pack.preset), report: null, how: '整份预设直接当新版', anchors: null };
     }
-    const { patch, sameName, defaulted } = storePackToPatch(pack, mine);
+    const { patch, sameName, defaulted } = storePackToPatch(pack, mine, { protectLocal:true });
     const hasRegex = Array.isArray(patch.regexOps) && patch.regexOps.length;
     const hasRegexInput = String(pack.kind || '') === 'ywp-entry'
         && Array.isArray(pack.regexes) && pack.regexes.some((r, i) => !!regexOpOf(r, i));
     if (!Array.isArray(patch.ops) || (!patch.ops.length && !hasRegex && !hasRegexInput)) throw new Error('这个包里没有能缝进来的条目');
-    const r = PM.applyPatch({ preset: mine, patch, decisions: {} });     // 纯函数：跑一遍 = 把包全应用上
+    const r = PM.applyPatch({ preset: mine, patch, decisions: {}, identityOnly:true });     // 纯函数：跑一遍 = 把包全应用上
     if (sameName.length) r.report.storeSameName = sameName;              // 同名那几条给页顶提示用（不静默）
     /* ★★累计补丁：漏缝后按新增补进来的条目，如果包里只带了名字/正文，其余字段是按酒馆默认补的
        —— 在页顶如实说（不冒充"作者原样带的完整快照"），用户可进对比核对。 */
@@ -10988,6 +11135,12 @@ function storePackToNext(pack, mine) {
     //   没有 regexOps 时留 null（= 两方对比，一律按"不覆盖你已有的"兜底）。
     if (hasRegex) r.regexBase = PM.regexBaseFromOps(PM.getRegexList(mine), patch.regexOps);
     return { next: r.preset, report: r.report, anchors, regexBase: r.regexBase || null, how: '内核 applyPatch 把包应用到你的预设上（' + patch.ops.length + (hasRegex ? ' 步 + ' + patch.regexOps.length + ' 条正则' : ' 步') + '）' };
+}
+
+function previewStorePack(pack, mine) {
+    if (!pack || (pack.kind !== 'ywp-entry' && pack.kind !== 'ywp-patch') || !PM.isValidPreset(mine)) return null;
+    const built = storePackToNext(pack,mine);
+    return { report:built.report, items:PM.analyze({mine,next:built.next,patchReport:built.report}).items };
 }
 
 /** 商店路的默认新预设名（跟商店老的默认名同一个口径：原名 +（商店 今天）） */
@@ -11031,9 +11184,7 @@ function openStorePack(opt) {
         const same = JSON.stringify(built.next) === JSON.stringify(mine.preset);
         const rep = built.report;
         if (same && storeReportIncomplete(rep)) {
-            toast('warning', '这个包还有内容没能应用，更新提醒会保留。请核对缺失的条目或正则后再缝入。');
             console.warn('[预设更新器] 没有生成差异，但包内仍有未应用内容', rep);
-            return false;
         }
         if (same) console.info('[预设更新器] 包内容和你这份一致（没有可改的）→ 仍可进入核对，但保存成功后才记账');
         // 这次会话 = "从商店来的"：头部写来源、生成时绝不覆盖同名、写盘后回商店记账
@@ -11074,16 +11225,17 @@ function openStorePack(opt) {
         S.lock = null;
         lockRun({ declaredVer: String(o.baseVersion || card.baseVersion || pack.baseVersion || ''), who: '这张卡', cloud: true });
         openWindow();
-        runAnalyze();                                   // 复用更新器**现成**的对比（一栏正文+上下两组底色 / 三颗按钮 / 顺序页…）
-        const n = rep ? (rep.summary.update + rep.summary.add + rep.summary.remove + rep.summary.switch) : built.next.prompts.length;
-        const bad = rep ? (rep.unresolved.length + ((rep.regex && Array.isArray(rep.regex.unresolved)) ? rep.regex.unresolved.length : 0)) : 0;
-        if (same) {
-            /* ★342 review 窄修：一致时不要再说"共 N 处要你看"（N 常为 0，与"已包含"打架）。 */
-            toast('info', '「' + title + '」和你这份内容一致：没有要改的地方。打开对比只是核对；保存成功后才记为已处理。', { timeOut: 14000 });
+        if (!runAnalyze(false, false)) return false;
+        const itemCount = S.analysis?.items.filter(it => PM.needsChoice(it)).length || 0;
+        const regexCount = (S.regexItems || []).filter(it => PM.regexNeedsChoice(it)).length;
+        const bad = storeReportIncomplete(rep);
+        if (bad) {
+            toast('warning', '「' + title + '」有内容未能应用，请查看页顶提示。更新提醒会保留。');
+        } else if (same || (!itemCount && !regexCount)) {
+            toast('info', '「' + title + '」没有需要选择的条目或正则。尚未保存。', { timeOut: 14000 });
         } else {
-            toast('success', '「' + title + '」已经拼成一份新版了（' + built.how + '）：共 ' + n + ' 处要你看'
-                + (bad ? ' · 有 ' + bad + ' 条在你这份里没找到（跳过）' : '')
-                + (preview ? ' —— ★这是**预览（伪缝入）**：随便看，按钮都不会写盘' : ' —— 在下面挑完点「生成新预设」= 另存新名，你手上这份一个字不动'));
+            toast('success', '「' + title + '」有 ' + itemCount + ' 条预设条目、' + regexCount + ' 条正则待核对'
+                + (preview ? '（预览，不会保存）' : '。完成选择后可生成新预设。'));
         }
         console.info('[预设更新器] 商店的包已拼成临时新版（不落盘）', {
             卡片: title, 包种类: pack.kind, 缝进: mine.name, 怎么拼的: built.how, 预览: preview || undefined,

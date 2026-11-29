@@ -934,7 +934,7 @@ export function orderDiff(mineIdx, nextIdx, pairs = []) {
  * 跨版本配对：按 key（名字+第几次出现）配对；剩余用 identifier 兜底。
  * @returns {{matched:Array<{mine,next,key}>, onlyMine:Array, onlyNext:Array, notice:string[]}}
  */
-export function matchPresets(mineIdx, nextIdx, { unpairKeys = [] } = {}) {
+export function matchPresets(mineIdx, nextIdx, { unpairKeys = [], identityOnly = false } = {}) {
     const notice = [];
     const matched = [];
     const usedNext = new Set();
@@ -942,6 +942,7 @@ export function matchPresets(mineIdx, nextIdx, { unpairKeys = [] } = {}) {
 
     for (const me of mineIdx.entries) {
         let ne = nextIdx.byKey.get(me.key);
+        if (identityOnly && ne && String(ne.identifier) !== String(me.identifier)) ne = null;
         if (ne && usedNext.has(ne.key)) ne = null;
         if (!ne && me.identifier) {
             // 兜底：identifier 相同也算同一条（作者原地改过、名字被微调的情况）
@@ -950,6 +951,12 @@ export function matchPresets(mineIdx, nextIdx, { unpairKeys = [] } = {}) {
         }
         if (ne && unpair.has(me.key)) { ne = null; }   // 用户手动拆开过
         if (ne) { usedNext.add(ne.key); matched.push({ mine: me, next: ne, key: me.key, renamed: false }); }
+    }
+
+    if (identityOnly) {
+        const matchedMine = new Set(matched.map(pair => pair.mine));
+        return { matched, onlyMine: mineIdx.entries.filter(entry => !matchedMine.has(entry)),
+            onlyNext: nextIdx.entries.filter(entry => !usedNext.has(entry.key)), similarHints: [] };
     }
 
     // ② 内容配对：作者重做预设会连内部 id 一起换掉，只剩正文能对上
@@ -1142,7 +1149,7 @@ const SKIP_PARAM_KEYS = new Set(['prompts', 'prompt_order']);
  * 完整对比：条目 + 顺序 + 开关 + 全局参数。
  * @param {{mine:object, next:object, base?:object}} presets
  */
-export function analyze({ mine, next, base, unpairKeys = [] }) {
+export function analyze({ mine, next, base, unpairKeys = [], patchReport = null }) {
     if (!isValidPreset(mine)) throw new Error('"我的预设"不是有效的对话补全预设（缺 prompts / prompt_order）');
     if (!isValidPreset(next)) throw new Error('"新版预设"不是有效的对话补全预设（缺 prompts / prompt_order）');
     const baseOk = isValidPreset(base);
@@ -1154,7 +1161,7 @@ export function analyze({ mine, next, base, unpairKeys = [] }) {
     // 两边的提示都要带上！只收 next 侧会漏掉"我这边顺序表有已删条目残留"这类提醒（真 BUG）
     const notice = [...mineIdx.notice, ...nextIdx.notice, ...(baseIdx ? baseIdx.notice : [])]
         .filter((v, i, arr) => arr.indexOf(v) === i);
-    const mp = matchPresets(mineIdx, nextIdx, { unpairKeys });
+    const mp = matchPresets(mineIdx, nextIdx, { unpairKeys, identityOnly: !!patchReport });
     const { matched, onlyMine, onlyNext } = mp;
     for (const t of (mp.similarHints || [])) notice.push('「' + t.mine + '」和「' + t.next + '」内容 ' + Math.round(t.similarity * 100) + '% 相同但名字不同，可能是同一条；相似度不够没敢自动配，你可以在条目里用「不是同一条」/ 手动取舍');
 
@@ -1180,7 +1187,9 @@ export function analyze({ mine, next, base, unpairKeys = [] }) {
         // 注意：入参必须是 indexPreset 产出的**条目对象**（带 text/role/pos/depth），
         // 不能直接把条目对象喂给 entryFingerprint——那个函数认的是原始 prompt 的 content，
         // 喂错会两边都取到空串 → mineChanged 永远 false → 差异行数/「看差异」全部消失。
-        const mineChanged = entryFp(p.mine) !== entryFp(p.next);
+        const patchFieldsChanged = !!patchReport && PATCH_PROMPT_FIELDS.some(k => JSON.stringify(p.mine.prompt[k]) !== JSON.stringify(p.next.prompt[k]));
+        const mineChanged = entryFp(p.mine) !== entryFp(p.next) || patchFieldsChanged;
+        if (patchFieldsChanged && status === STATUS.SAME) status = STATUS.BOTH_CHANGED;
         const enabledDiff = !!(p.mine.enabled !== null && p.next.enabled !== null && p.mine.enabled !== p.next.enabled);
         const mineEmpty = isEmptyEntry(p.mine.text);
         const nextEmpty = isEmptyEntry(p.next.text);
@@ -1219,6 +1228,16 @@ export function analyze({ mine, next, base, unpairKeys = [] }) {
             renamed: false, renamedKind: null, similarity: null, nameChanged: false,
             mineEmpty: false, nextEmpty: isEmptyEntry(ne.text), emptyRelated: false, diff: null,
         });
+    }
+
+    if (patchReport) {
+        const touched = new Set(patchReport.promptTouched || []);
+        const review = new Map((patchReport.promptReview || []).map(entry => [entry.id, entry]));
+        for (const item of items) {
+            const id = String(item.next?.identifier ?? item.mine?.identifier ?? '');
+            item.patchState = touched.has(id) ? 'included' : 'untouched';
+            item.patchReview = review.get(id);
+        }
     }
 
     // 全局参数差异
@@ -1297,6 +1316,7 @@ export function needsChoice(item) {
 /** 未经用户选择的条目在合成时的兜底：跟新版（骨架就是新版，等于不动）
  *  UI 会在没选完时拦住生成，所以这里只是"万一"的安全值。 */
 export function fallbackDecision(item) {
+    if (item?.patchReview) return { source: 'mine', enabled: 'mine', name: 'mine' };
     if (item && item.mine && !item.next) return { source: 'mine', enabled: 'mine' };
     return { source: 'next', enabled: 'next' };
 }
@@ -1720,7 +1740,7 @@ function regexPlaceOf(entry, listEntries, indexInAuthor) {
  *          有 base 才能区分"作者改的"与"你改的"；没有一律算"两边不同，判断不了谁改的"。
  * @returns {{items:Array, stats:object, notice:string[], mineIdx:object, nextIdx:object, baseIdx:object|null}}
  */
-export function analyzeRegexes({ mine, next, base = null, safety = null } = {}) {
+export function analyzeRegexes({ mine, next, base = null, safety = null, protectLocal = false } = {}) {
     const safetyOpts = safety || {};
     const mineIdx = indexRegexScripts(getRegexList(mine));
     const nextIdx = indexRegexScripts(getRegexList(next));
@@ -1800,6 +1820,14 @@ export function analyzeRegexes({ mine, next, base = null, safety = null } = {}) 
             label: regexLabel(n.script),
             safety: safetyOf(n.script), mineSafety: null,
         });
+    }
+    if (protectLocal) {
+        for (const item of items) {
+            if (!regexNeedsChoice(item)) continue;
+            if (!item.mine || !item.next || item.disabledDiff || item.nameChanged || item.status !== STATUS.AUTHOR_ONLY_CHANGED) {
+                item.patchReview = { reason:'需要逐条核对，未选时保留现状。' };
+            }
+        }
     }
     if (onlyMine.length) notice.push('有 ' + onlyMine.length + ' 条正则只有我有（新版没有）——**默认一条都不删**，要删得你自己点');
     if (onlyNext.length) notice.push('有 ' + onlyNext.length + ' 条正则是新版新增的');
@@ -1942,12 +1970,16 @@ export function mergeRegexes({ mine, next, base = null, items = null, decisions 
     const an = Array.isArray(items) ? { items, stats: null, notice: [] } : analyzeRegexes({ mine, next, base });
     const list = Array.isArray(an.items) ? an.items : [];
     const report = {
-        added: [], replaced: [], keptMine: [], bothKept: [], removed: [], pendingRemove: [],
+        added: [], declined: [], replaced: [], keptMine: [], bothKept: [], removed: [], pendingRemove: [],
         disabledTaken: [], disabledKept: [], conflicts: [], placePending: [], safety: [], safetySkipped: [], warnings: [],
         summary: { same: 0, add: 0, update: 0, keep: 0, both: 0, remove: 0, switch: 0, pending: 0, skippedUnsafe: 0 },
     };
     const decOf = (it) => {
         const d = decisions ? decisions[it.key] : null;
+        if (it.patchReview) {
+            const use = it.status === STATUS.SAME && it.disabledDiff && d?.enabled === 'next' ? 'next' : 'mine';
+            return { ...d, use:d?.use || use, enabled:d?.enabled ?? 'mine', name:d?.name ?? 'mine' };
+        }
         if (d && (d.use || d.enabled !== undefined)) return d;
         return fallbackRegexDecision(it);
     };
@@ -1973,6 +2005,11 @@ export function mergeRegexes({ mine, next, base = null, items = null, decisions 
         const userSaidBoth = !!(decisions && decisions[it.key] && decisions[it.key].use === 'both');
         if (danger) report.safety.push({ key: it.key, name: it.label, risk: it.safety.risk, reasons: it.safety.reasons, ms: it.safety.ms });
         if (!m) {                                                        // 新版新增
+            if (decisions?.[it.key]?.use === 'mine') {
+                report.declined.push(it.label);
+                continue;
+            }
+            if (it.patchReview && !userSaidNext && !userSaidBoth && !danger) continue;
             if (danger && !userSaidNext && !userSaidBoth) {              // ★安全（评审 ③）：危险的**默认不缝**
                 report.safetySkipped.push(it.label);
                 report.summary.skippedUnsafe++;
@@ -1987,7 +2024,10 @@ export function mergeRegexes({ mine, next, base = null, items = null, decisions 
         const useMine = (d.use === 'mine');
         let mainIdx = -1;                                               // ★W99-甲：刚推进去的那条"主结果"（名字那一维改它）
         if (useMine) {
-            out.push({ ...m });                                          // ★默认不覆盖你已有的
+            const copy = { ...m };
+            if (d.enabled === 'next') copy.disabled = n.disabled;
+            if (typeof d.enabled === 'boolean') copy.disabled = !d.enabled;
+            out.push(copy);                                              // 正文与开关分别按选择
             mainIdx = out.length - 1;
             report.keptMine.push(it.label);
             report.summary.keep++;
@@ -2134,7 +2174,7 @@ export function regexPackOps({ mine, next } = {}) {
  *     但**要不要真删你那份**由用户在对比页点（台账 P3-3）。
  * @returns {{list:Array, report:object}}
  */
-export function applyRegexOps({ list, ops, decisions = {}, defaultUse = 'next' } = {}) {
+export function applyRegexOps({ list, ops, decisions = {}, defaultUse = 'next', identityOnly = false } = {}) {
     const out = (Array.isArray(list) ? list : []).map(r => ({ ...normalizeRegexScript(r) }));
     const report = { ops: [], lowConf: [], conflicts: [], unresolved: [], pendingRemove: [], removed: [], warnings: [], summary: { add: 0, update: 0, switch: 0, remove: 0, kept: 0, custom: 0, dupSkip: 0 } };
     /* ★"你已经有这一条了"的判据（台账 §GH ⒟ / 诊断报告 §4.2）：**开跑前**那份清单的内容指纹（除 id）。
@@ -2156,6 +2196,16 @@ export function applyRegexOps({ list, ops, decisions = {}, defaultUse = 'next' }
     /** 定位那一条要改的正则：id → 名字（多条挑最像）→ findRegex */
     const locate = (op) => {
         const idx = idxOf();
+        if (identityOnly) {
+            const ids = [op.base?.id, op.next?.id, op.reg?.id].filter(Boolean).map(String);
+            const byId = idx.entries.filter(entry => ids.includes(String(entry.script.id)));
+            if (byId.length) return byId.length === 1 ? { entry:byId[0], how:'按唯一正则编号', conf:100 } : null;
+            if (op.ambiguous) return null;
+            const names = [op.name, op.wasName].map(normalizeName).filter(Boolean);
+            const byName = idx.entries.filter(entry => names.includes(normalizeName(entry.name)));
+            if (byName.length !== 1 || (ids.length && (!op.base || regexBodySig(byName[0].script) !== regexBodySig(op.base)))) return null;
+            return { entry:byName[0], how:'按已核对的正则名称和旧稿', conf:90 };
+        }
         const wantNames = [op.name, op.wasName].map(normalizeName).filter(Boolean);
         for (const nm of wantNames) {
             const hits = idx.byName.get(nm) || [];
@@ -2221,7 +2271,7 @@ export function applyRegexOps({ list, ops, decisions = {}, defaultUse = 'next' }
                         report.summary.kept++;
                         rec.action = 'skipped';
                     } else if (pos >= 0) {
-                        out[pos] = nextScript;
+                        out[pos] = identityOnly ? { ...nextScript, id:cur.id } : nextScript;
                         report.summary.update++;
                     } else { rec.action = 'unresolved'; report.unresolved.push({ key, op: 'regex-update', name: rec.name, why: '定位到了但读不到那一条 → 没改' }); }
                 }
@@ -2472,9 +2522,26 @@ export function regexFieldDiff(mine, next) {
 export function buildMerged({ mine, next, items, decisions = {}, params = [], orderMode = 'next', orderOverride = null, extraEntries = [], regex = null, nextNameSuffix = '' }) {
     const merged = clonePreset(next);
     const report = { replaced: [], spliced: [], keptMine: [], addedFromMine: [], dropped: [], warnings: [], renamedBoth: [] };
+    const protectedByKey = new Map(items.filter(item => item.patchReview).map(item => [item.key,item]));
+    const protectedItems = [...protectedByKey.values()].filter(needsChoice);
+    const protectedRegex = (regex?.items || []).filter(item => item.patchReview && regexNeedsChoice(item));
+    if (protectedItems.length || protectedRegex.length) {
+        report.patchPending = [
+            ...protectedItems.filter(item => !itemDecided(item,decisions[item.key])).map(item => item.next?.name || item.mine?.name),
+            ...protectedRegex.filter(item => !regexItemDecided(item,regex.decisions?.[item.key])).map(item => item.label),
+        ];
+        report.patchKept = [
+            ...protectedItems.filter(item => itemDecided(item,decisions[item.key]) && ['source','enabled','name'].some(k => decisions[item.key]?.[k] === 'mine'))
+                .map(item => item.next?.name || item.mine?.name),
+            ...protectedRegex.filter(item => regexItemDecided(item,regex.decisions?.[item.key]) && ['use','enabled','name'].some(k => regex.decisions?.[item.key]?.[k] === 'mine'))
+                .map(item => item.label),
+        ];
+    }
 
     const decOf = (key) => {
         const d = decisions[key];
+        const protectedItem = protectedByKey.get(key);
+        if (protectedItem) return { ...d, source: d?.source || 'mine', enabled: d?.enabled ?? 'mine', name: d?.name ?? 'mine' };
         // ★v3.9：只有"开关不同"的条目，用户点完只写 enabled（没有 source）→ 这种也算"选过了"，
         //   不然会被当成没选而丢掉用户的开关选择（e2e ⑥ 抓到过）
         if (d && (d.source || (d.enabled !== undefined && d.enabled !== null))) return d;
@@ -2501,7 +2568,9 @@ export function buildMerged({ mine, next, items, decisions = {}, params = [], or
         if (targetIdx === undefined) { report.warnings.push('新版条目定位失败：' + it.next.name); continue; }
         const src = dec.source || 'next';
         if (src === 'mine' && it.mine) {
-            merged.prompts[targetIdx] = { ...merged.prompts[targetIdx], ...pickContentFields(it.mine.prompt) };
+            merged.prompts[targetIdx] = it.patchReview
+                ? { ...pickContentFields(it.mine.prompt), identifier: it.next.identifier }
+                : { ...merged.prompts[targetIdx], ...pickContentFields(it.mine.prompt) };
             report.keptMine.push(it.next.name);
         } else if (src === 'both' && it.mine) {
             // ★v3.9 用户改语义：「两版都保留」= 新版照旧留着 + **把你的版本另存成一条**（名字（旧版））紧跟其后，
@@ -2852,6 +2921,7 @@ export function buildMerged({ mine, next, items, decisions = {}, params = [], or
  *    用户点「用我的」时这两个设置**静默跟着新版走**（界面完全看不出，比"字段丢"更难查）。
  *    现在改成**黑名单**：除"身份键"（identifier）外**全部保留** —— ST 以后加字段也不会再漏。
  *  ★同时全部 deepClone：免得动到用户的 prompt 对象（`injection_trigger` 这类数组以前是共享的）。 */
+export const PATCH_PROMPT_FIELDS = ['role', 'system_prompt', 'injection_position', 'injection_depth', 'injection_order', 'injection_trigger', 'forbid_overrides', 'marker'];
 const PROMPT_IDENTITY_KEYS = new Set(['identifier']);
 function pickContentFields(prompt) {
     const out = {};
@@ -3483,7 +3553,7 @@ export function topFieldsOnlyIn(mine, next) {
  * @returns {{preset:object, report:object}}
  *   report = { ops, lowConf, conflicts, sameName, unresolved, warnings, baseCheck, summary, stats }
  */
-export function applyPatch({ preset, patch, decisions = {} } = {}) {
+export function applyPatch({ preset, patch, decisions = {}, identityOnly = false } = {}) {
     if (!isValidPreset(preset)) throw new Error('这份预设不是有效的对话补全预设（缺 prompts / prompt_order）');
     if (!patch || typeof patch !== 'object' || patch.kind !== 'ywp-patch' || !Array.isArray(patch.ops)) {
         throw new Error('这个文件不是更新包（要 kind="ywp-patch"）');
@@ -3497,6 +3567,8 @@ export function applyPatch({ preset, patch, decisions = {} } = {}) {
     };
     const tailAfter = new Map();      // 锚点 id → 这一锚点上"最后一条已插入"的 id（同一锚点多条 = 包内顺序，不逆序）
     const deferredRegexOps = [];      // 被混进 ops 的 regex-* op（正常走 patch.regexOps，这里只兜错写法）
+    const touched = new Set(), review = new Map();
+    if (identityOnly) report.promptReview = [];
 
     const useOf = (op, i) => {
         const d = (decisions && op.key !== undefined && decisions[op.key] !== undefined) ? decisions[op.key] : (decisions ? decisions[i] : undefined);
@@ -3532,6 +3604,10 @@ export function applyPatch({ preset, patch, decisions = {} } = {}) {
     };
     /** 找"这条 op 要改的那一条"（§5.2 的定位阶梯；找不到返回 null，**绝不乱改**） */
     const locate = (op, v) => {
+        if (identityOnly) {
+            const target = op.targetId && v.idx.entries.filter(entry => String(entry.identifier) === op.targetId);
+            return target?.length === 1 ? { entry: target[0], how: '按已核对的条目身份', conf: 100 } : null;
+        }
         const wantNames = [op.name, op.wasName].map(normalizeName).filter(Boolean);
         const base = typeof op.base === 'string' ? op.base : '';
         const baseHash = op.baseHash || (base ? textHash(base) : '');
@@ -3577,6 +3653,12 @@ export function applyPatch({ preset, patch, decisions = {} } = {}) {
         const key = String(op.key || (String(op.op || '?') + '@' + i));
         const dec = useOf(op, i);
         const rec = { key, op: String(op.op || ''), name: String(op.name || ''), use: dec.use, how: '', conf: null, action: 'applied' };
+        if (identityOnly && op.blockedReason) {
+            rec.action = 'unresolved';
+            report.unresolved.push({ key, op: rec.op, name: rec.name, why: op.blockedReason });
+            report.ops.push(rec);
+            continue;
+        }
         if (dec.use === 'mine') { rec.action = 'skipped'; report.summary.kept++; report.ops.push(rec); continue; }
         try {
             if (op.op === 'update') {
@@ -3587,6 +3669,7 @@ export function applyPatch({ preset, patch, decisions = {} } = {}) {
                     report.unresolved.push({ key, op: 'update', name: rec.name, why: '你这份里没找到这条（改过名字 / 删掉过？）' });
                 } else {
                     rec.how = loc.how; rec.conf = loc.conf;
+                    if (identityOnly) rec.identifier = String(loc.entry.identifier);
                     const p = promptOf(loc.entry.identifier);
                     const baseText = typeof op.base === 'string' ? op.base : '';
                     if (baseText && textHash(loc.entry.text) !== (op.baseHash || textHash(baseText))) {
@@ -3597,7 +3680,7 @@ export function applyPatch({ preset, patch, decisions = {} } = {}) {
                         setText(p, text);
                         if (op.name && normalizeName(p.name) !== normalizeName(op.name)) p.name = String(op.name);
                         if (op.fields && typeof op.fields === 'object') {
-                            for (const k of ['role', 'injection_position', 'injection_depth']) if (k in op.fields) p[k] = op.fields[k];
+                            for (const k of (identityOnly ? PATCH_PROMPT_FIELDS : ['role', 'injection_position', 'injection_depth'])) if (k in op.fields) p[k] = op.fields[k];
                         }
                     } else report.warnings.push('「' + rec.name + '」定位到了但读不到原文 → 没改');
                     report.summary.update++;
@@ -3611,6 +3694,7 @@ export function applyPatch({ preset, patch, decisions = {} } = {}) {
                 const r = resolveAnchor(op.place || {}, v.list, v.orderIds);
                 rec.how = r.how; rec.conf = r.conf;
                 const ident = allocId(op.entry && op.entry.identifier, op.name);
+                if (identityOnly) rec.identifier = ident;
                 const prompt = { ...(op.entry && typeof op.entry === 'object' ? op.entry : {}), identifier: ident };
                 if (!prompt.name) prompt.name = String(op.name || '');
                 out.prompts.push(prompt);
@@ -3641,6 +3725,7 @@ export function applyPatch({ preset, patch, decisions = {} } = {}) {
                     report.unresolved.push({ key, op: 'remove', name: rec.name, why: '你这份里没找到这条（已经删过 / 改过名字？）' });
                 } else {
                     rec.how = loc.how; rec.conf = loc.conf;
+                    if (identityOnly) rec.identifier = String(loc.entry.identifier);
                     const baseText = typeof op.base === 'string' ? op.base : '';
                     if (baseText && textHash(loc.entry.text) !== (op.baseHash || textHash(baseText))) {
                         report.conflicts.push({ key, op: 'remove', name: String(loc.entry.name), 你的: loc.entry.text, 官方旧文: baseText, 官方新文: '', kind: 'remove' });
@@ -3661,6 +3746,7 @@ export function applyPatch({ preset, patch, decisions = {} } = {}) {
                     report.unresolved.push({ key, op: 'switch', name: rec.name, why: '你这份里没找到这条（改过名字 / 删掉过？）' });
                 } else {
                     rec.how = loc.how; rec.conf = loc.conf;
+                    if (identityOnly) rec.identifier = String(loc.entry.identifier);
                     const ident = String(loc.entry.identifier);
                     const g = chatGroup();
                     const o = g && Array.isArray(g.order) ? g.order.find(x => String(x.identifier) === ident) : null;
@@ -3701,7 +3787,15 @@ export function applyPatch({ preset, patch, decisions = {} } = {}) {
         if (rec.conf !== null && rec.conf < 85) {
             report.lowConf.push({ key, op: rec.op, name: rec.name, conf: rec.conf, how: rec.how });
         }
+        if (rec.action === 'applied' && rec.identifier) {
+            touched.add(rec.identifier);
+            if (op.review) review.set(rec.identifier, { id: rec.identifier, key, name: rec.name, ...op.review });
+        }
         report.ops.push(rec);
+    }
+    if (identityOnly) {
+        report.promptTouched = Array.from(touched);
+        report.promptReview = Array.from(review.values());
     }
 
     // ★★★ R8 任务 A（第二路）：把包里"作者新版独有的顶层字段"补到用户缺的键上 ★★★
@@ -3716,12 +3810,12 @@ export function applyPatch({ preset, patch, decisions = {} } = {}) {
     const rxOps = [...(Array.isArray(patch.regexOps) ? patch.regexOps : []), ...deferredRegexOps];
     if (rxOps.length || Array.isArray(patch.regexOrder)) {
         try {
-            const r0 = applyRegexOps({ list: getRegexList(out), ops: rxOps, decisions: patch.regexDecisions || {} });
-            const ordered = Array.isArray(patch.regexOrder) && patch.regexOrder.length
+            const r0 = applyRegexOps({ list: getRegexList(out), ops: rxOps, decisions: patch.regexDecisions || {}, identityOnly });
+            const ordered = !identityOnly && Array.isArray(patch.regexOrder) && patch.regexOrder.length
                 ? applyRegexOrder(r0.list, patch.regexOrder) : r0.list;
             setRegexList(out, ordered);
             report.regex = r0.report;
-            report.regexOrderApplied = Array.isArray(patch.regexOrder) ? patch.regexOrder.length : 0;
+            report.regexOrderApplied = !identityOnly && Array.isArray(patch.regexOrder) ? patch.regexOrder.length : 0;
             for (const w of r0.report.warnings) report.warnings.push(w);
             if (report.regex.pendingRemove.length) {
                 report.warnings.push('有 ' + report.regex.pendingRemove.length + ' 条正则作者新版删掉了 → **先留着**（要不要删你自己点）：' + report.regex.pendingRemove.map(x => x.name).slice(0, 6).join('、'));

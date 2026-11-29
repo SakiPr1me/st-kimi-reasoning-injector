@@ -22,7 +22,7 @@ import { extension_settings } from '../../../extensions.js';
 import { saveSettingsDebounced } from '../../../../script.js';
 // ★P5 的人话确认用酒馆**原生弹窗**（async：不冻页面、不挡 toast）；取不到会自动退化成浏览器 confirm（见 askYes）
 import { Popup, POPUP_RESULT } from '../../../popup.js';
-import * as PM from './preset-merge.js';
+import * as PM from './preset-merge.js?b=v1.46.415';
 /* ★M02（2026-11-11 隔离质量批）：另存新名按宿主 sanitize-filename 规则查重 + 本页预留 + 保存后复核。
    纯逻辑模块，不读 DOM / 不发请求（见 preset-save.js 文件头的保护范围）。 */
 import * as PS from './preset-save.js?b=v1.0.0';
@@ -160,7 +160,7 @@ const EXT = 'preset_store';
    （VERSION/BUILD 两处 + index.js 的 storeBuild = 三处成对；主 Agent 接手 index.js 那一位）。 */
 /* ★★feedback12（2026-11-13 · 作者纠正）：更新对象是官方**补丁包**（真实 kind = ywp-entry / ywp-patch），
    不是整份 ywp-preset。2.2.121 → **2.2.122**（VERSION/BUILD 两处 + index.js storeBuild 成对）。 */
-const VERSION = '2.2.124';
+const VERSION = '2.2.126';
 // ★P12（2026-09-20）默认后端从本地假后端切到**已部署的 Cloudflare Pages 真后端** + 加"测试隔离覆盖口子"
 //   （见下面 STORE_API 的注释）→ 与 index.js 的 storeBuild 一起升到 v1.7.0
 // ★§21（2026-09-21 · 商店交互 v3）：卡片收紧+标题用主题引用色+更新日期 / 顶栏只剩 4 颗统一样式 /
@@ -262,7 +262,7 @@ const VERSION = '2.2.124';
    `syncCommentCount` 两处字面必须逐字相同）；② 整份预设卡底排四颗统一外形 + 收紧（CSS 一条 (0,3,0) 规则 +
    手机档给「缝入」补 32 热区）。 */
 /* ★W279a（2026-10-29 · 收口补救）：BUILD 从 v2.2.87 追平（W211 起多波只升 VERSION/storeBuild 漏了 BUILD；纯显示对齐，逻辑零改动）；★W279b 随发版升 v2.2.118 */
-const BUILD = 'v2.2.124';
+const BUILD = 'v2.2.126';
 const API_ID = 'openai';
 /** ★后端地址就这一处（P12 已切真后端）。两层含义：
  *  ① **默认值 = 作者部署的 Cloudflare Pages 后端**（★★2026-10-09 切换后 = **`https://ywp-store-b.pages.dev`（备胎/D1）**；旧默认 `https://ywp-store-sakiprime.pages.dev` = 数据源，留档不删）：
@@ -5765,7 +5765,8 @@ function sewnTagHtml(rec) {
     const nm = String(mdPlain((rec && rec.name) || '') || '').replace(/\s+/g, ' ').trim();
     /* 没记下预设名（老记账 / 缝的时候没选源）时**不编**：工具提示如实说这一格为什么没有名字 */
     const tip = nm ? ('已缝入：' + nm) : '已缝入（这次缝入没记下预设名）';
-    return '<span class="yws-by-t yws-sewn" title="' + esc(tip) + '">已缝入</span>';
+    const kept = Math.max(0,Number(rec.kept) || 0);
+    return '<span class="yws-by-t yws-sewn" title="' + esc(kept ? tip + '，沿用本机或跳过 ' + kept + ' 项' : tip) + '">' + (kept ? '已处理' : '已缝入') + '</span>';
 }
 /** ★★W88：简卡（许愿 / 小剧场）展开态里那句"离线缓存只留了前 N 字"的**唯一出口** ——
  *  文案与 `cardBodyHtml()` 的 play/wish 支**逐字相同**（改前写在那支里；本波简卡的全文改由卡片上沿承担，
@@ -8471,6 +8472,16 @@ function rowTagsHtml(r) {
     return '<span class="yws-tags">' + list.map(one).join('') + '</span>';
 }
 /** 包里每一条 → 一行预览（行尾折角；点整行摊开差异）。**纯只读**：不定位、不判定、不写任何东西 */
+function previewRowBodyHtml(row) {
+    const pairs = row.pairs || [];
+    const tags = Array.isArray(row.tags) ? row.tags : [];
+    if (pairs.length || !tags.length || tags.every(tag => tag.t === '一致' || tag.t === '已与补丁一致')) {
+        return diffPairsHtml(pairs, row.more);
+    }
+    const detail = tags.map(tag => tag.note || tag.t).join(' · ');
+    return '<div class="yws-diffbox"><div class="yws-verdict">' + esc(detail) + '</div></div>';
+}
+
 function previewRows(pack, mine) {
     const rows = [];
     const MAXB = 6;
@@ -8566,94 +8577,41 @@ function previewRows(pack, mine) {
     if (pack.kind === 'ywp-entry') {
         for (const e of (pack.entries || [])) {
             const nm = String((e.entry && e.entry.name) || e.name || '（未命名）');
-            /* ★W257：找"我手上那条" —— 名字/identifier → 包里带回来的旧名字（`wasName`）→ **按正文完全相同**（W261）。
-               `renamedFrom` 非空 = 这一条是**改了名的同一条**（不是新增）。 */
-            const wasNameIn = String((e.entry && e.entry.wasName) || e.wasName || '');
-            /* ★W261：正文按**这条实际会写进预设的正文**取（patch 用 next、new 用 entry.content），
-               与后面算差异用的是同一份，绝不让"认人"和"比内容"看到两个不同的正文。 */
-            const bodyForLookup = (e.mode === 'patch')
-                ? String(e.next || '')
-                : String((e.entry && e.entry.content) || e.next || '');
-            const found = findMineBy(nm, e.entry && e.entry.identifier, wasNameIn, bodyForLookup);
-            const cur = found.e;
-            const renamedFrom = found.renamedFrom;
-            const renTag = renamedFrom ? [T_RENAMED(renamedFrom, nm)] : [];   // 改名这枚标签（有才加）
-            if (e.mode === 'patch') {
-                const nextTxt = String(e.next || '');
-                if (!cur) {
-                    add({ key: 'p:' + nm, name: nm, tags: [{ t: '改变', cls: 'yws-tag-patch' }], stat: '你的预设里没有这条 —— 缝的时候会提示找不到位置',
-                        pairs: [{ mine: '（你的预设里没有这一条）', next: nextTxt }] });
-                } else {
-                    const d = changeBlocks(cur.text, nextTxt, MAXB);
-                    /* ★★W218（作者 2026-10-28 报："明明跟目前的预设相比**实质上没变化**（就是从本预设上传的），
-                       商店里展开预览写着「改变」，可我点开它又写着**内容无实质变化**"）——
-                       真因：这一支原来**无条件**标「改变」：
-                         · 上游 `buildPayload()` 在"跟官方旧版有差异"时一律把条目写成 `mode:'patch'`（带 base/next），
-                           而从自己预设上传时 base 与 next **往往逐字相同**；
-                         · 于是折行看到 mode==='patch' 就盖「改变」，而点开详情走的是**真内核**
-                           （`analyze()` → `STATUS.SAME`）⇒ 说"没实质变化"。两套尺子、两个结论。
-                       ⇒ 现在**折行也看差异块**（`d.total`）：有差异才是「改变」，没差异就按条目侧那一套继续判
-                         开关（打开了/关闭了）、再退「一致」—— 与详情页、与商店列表、与缝入侧同一把尺。
-                       ★"你的预设里没有这条"那一支（!cur）保持原样：那时确实无处可比，说「改变」不算错。
-                       ★★W257：这一支也补上「改名」标签（**可以和「改变」/「打开了」并存**）——
-                         作者原话："允许两个或多个标识在两个预览界面看到"。 */
-                    const enWantP = (e.entry && typeof e.entry.enabled === 'boolean') ? e.entry.enabled : null;
-                    const enMineP = (cur.enabled === null || cur.enabled === undefined) ? null : !!cur.enabled;
-                    const enDiffP = (enWantP !== null && enMineP !== null && enWantP !== enMineP);
-                    const swTagP = enDiffP ? [{ t: (enWantP ? '打开了' : '关闭了'), cls: (enWantP ? 'yws-tag-on' : 'yws-tag-off') }] : [];
-                    /* ★★W260：**多维并存**（作者："标签直接与缝入时的内部标签同步"）——
-                       缝入页是「改了名字 / 改了内容 / 改了开关」**逐枚并排**；这里同理：
-                       名字 + 内容 + 开关各一枚，不再用开关把内容顶掉。
-                       ★只有"什么都没变"才退灰色「一致」（且已改名时不额外挂「一致」—— 改名才是重点）。 */
-                    const bodyTagP = d.total ? [{ t: '改变', cls: 'yws-tag-patch' }] : [];
-                    const tagsP = renTag.concat(bodyTagP, swTagP);
-                    if (!tagsP.length) {
-                        add({ key: 'p:' + nm, name: nm, tags: [{ t: '一致', cls: 'yws-tag-same' }], stat: '', pairs: [] });
-                    } else if (!d.total) {
-                        add({ key: 'p:' + nm, name: nm, tags: tagsP, stat: '', pairs: [] });
-                    } else {
-                        add({ key: 'p:' + nm, name: nm, tags: tagsP,
-                            stat: '有 ' + numOf(d.total) + ' 处不一样',
-                            pairs: d.blocks, more: d.more });
-                    }
-                }
-            } else {
-                const nextTxt = String((e.entry && e.entry.content) || '');
-                /* ★W192（作者报：卡片预览里所有变化都显示"新增"，内容不同也显示新增）：
-                   这一支原来**无条件**标「新增」并把旧侧写成"你的预设里没有这一条"——哪怕你这份
-                   里明明有同名条目。按"我这份里到底有没有/一不一样"分成三种：没变 / 改这条 / 真新增。 */
-                if (!cur) {
-                    add({ key: 'n:' + nm, name: nm, tags: [{ t: '新增', cls: 'yws-tag-new' }],
-                        stat: '',
-                        pairs: [{ mine: '（你的预设里没有这一条 → 新增）', next: nextTxt }] });
-                } else {
-                    const d = changeBlocks(cur.text, nextTxt, MAXB);
-                    /* ★W206（作者报：`尾部2·Gmn3.8` 改了开关却显示「一致」）—— 条目这一支**只看正文**，
-                       开关（顺序表里的 enabled）从头到尾没参与判定。现在补上：正文一样时再看开关，
-                       开关不同就标「打开了 / 关闭了」（两者都变时以开关为主标签，红蓝差异照旧显示）。
-                       ★★W257：**只改名、内容一字没动**这一档（正是作者这次报的：`尾部2·Gmn4/3.8`）——
-                         以前 `findMine` 按名字找不到 ⇒ 落进上面的「新增」；现在先按 `wasName` 认出来，
-                         这里再判：正文 0 差异 + 开关没变 ⇒ 标签就是**「改名」**（不再给「一致」，
-                         因为"我手上那条叫另一个名字"这件事才是这条的重点）。 */
-                    const enWant = (e.entry && typeof e.entry.enabled === 'boolean') ? e.entry.enabled : null;
-                    const enMine = (cur.enabled === null || cur.enabled === undefined) ? null : !!cur.enabled;
-                    const enDiff = (enWant !== null && enMine !== null && enWant !== enMine);
-                    const swTag = enDiff ? [{ t: (enWant ? '打开了' : '关闭了'), cls: (enWant ? 'yws-tag-on' : 'yws-tag-off') }] : [];
-                    /* ★★W260：**多维并存**（名字 + 内容 + 开关各一枚，与缝入页同一序列同一条数）。
-                       ★"什么都没变"才退灰色「一致」（已改名时不额外挂「一致」）。 */
-                    const bodyTag = d.total ? [{ t: '改变', cls: 'yws-tag-patch' }] : [];
-                    const tagsN = renTag.concat(bodyTag, swTag);
-                    if (!tagsN.length) {
-                        /* ★W205（作者）：一字不差的条目也要有**灰色「一致」**标识（原来什么都不显示）。 */
-                        add({ key: 'n:' + nm, name: nm, tags: [{ t: '一致', cls: 'yws-tag-same' }], stat: '', pairs: [] });
-                    } else if (!d.total) {
-                        add({ key: 'n:' + nm, name: nm, tags: tagsN, stat: '', pairs: [] });
-                    } else {
-                        add({ key: 'u:' + nm, name: nm, tags: tagsN,
-                            stat: '有 ' + numOf(d.total) + ' 处不一样', pairs: d.blocks, more: d.more });
-                    }
-                }
+            const wasName = String((e.entry && e.entry.wasName) || e.wasName || '');
+            const patch = e.mode === 'patch';
+            const remove = e.mode === 'remove';
+            const nextTxt = String(patch ? (e.next ?? '') : (e.entry?.content ?? e.next ?? ''));
+            const { e: cur, renamedFrom } = findMineBy(nm, e.entry?.identifier, wasName, remove ? '' : nextTxt);
+            if (remove) {
+                add({ key: 'r:' + nm, name: nm, tag: '删除条目', cls: 'yws-tag-old',
+                    stat: mine && !cur ? '预设里未找到对应条目，详细缝入时会再核对' : '',
+                    pairs: cur ? [{ mine: cur.text, next: '（这条将从预设移除）' }] : [] });
+                continue;
             }
+            const key = (patch ? 'p:' : 'n:') + nm;
+            const want = typeof e.entry?.enabled === 'boolean' ? e.entry.enabled
+                : (typeof e.enabled === 'boolean' ? e.enabled : null);
+            if (!cur) {
+                const tags = [{ t: patch ? '补丁条目' : '新增', cls: patch ? 'yws-tag-patch' : 'yws-tag-new' }];
+                if (!patch && want === false) tags.push({ t: '默认关闭', cls: 'yws-tag-off' });
+                add({ key, name: nm, tags,
+                    stat: patch && mine ? '未找到对应条目，详细缝入时会再核对' : '',
+                    pairs: [{ mine: '（未找到对应条目）', next: nextTxt }] });
+                continue;
+            }
+            const d = changeBlocks(cur.text, nextTxt, MAXB);
+            const tags = renamedFrom ? [T_RENAMED(renamedFrom, nm)] : [];
+            if (d.total) tags.push({ t: '改变', cls: 'yws-tag-patch' });
+            if (typeof cur.enabled === 'boolean' && want !== null && cur.enabled !== want) {
+                tags.push({ t: want ? '打开了' : '关闭了', cls: want ? 'yws-tag-on' : 'yws-tag-off' });
+            } else if (cur.enabled === false) {
+                tags.push({ t: '仍关闭', cls: 'yws-tag-off', note: '这条已存在，按此补丁缝入后仍关闭。' });
+            } else if (cur.enabled === null) {
+                tags.push({ t: '未列入顺序', cls: 'yws-tag-off', note: '这条已存在，但未列入此预设的提示词顺序。' });
+            }
+            if (!tags.length) tags.push({ t: '一致', cls: 'yws-tag-same' });
+            add({ key: !patch && d.total ? 'u:' + nm : key, name: nm, tags, pairs: d.blocks, more: d.more,
+                stat: d.total ? '有 ' + numOf(d.total) + ' 处不一样' : '' });
         }
     /* ★R9-i：`scope:"regex"` 的包 —— 一条正则一行（红=你手上有没有这条 / 蓝=这条带来的查找替换）。
        以前这里落到 `entries: []` 上 → 预览永远说"没有任何变化"（对正则包是假话）。
@@ -8716,7 +8674,7 @@ function previewRows(pack, mine) {
                 try { return PM.regexBodySig(a) === PM.regexBodySig(b); } catch (e) { return false; }
             };
             /* 开关：包里这条"应不应该跑" vs 我本地这条"现在跑不跑" */
-            const rxWantOn = !(reg.disabled === true);
+            const rxWantOn = r.mode === 'switch' && typeof r.enabled === 'boolean' ? r.enabled : reg.disabled !== true;
             const rxMineOn = old ? !(old.disabled === true) : null;
             const rxSwitchDiff = !!old && (rxMineOn !== rxWantOn);
             const mode = String(r.mode || 'new');
@@ -8750,11 +8708,16 @@ function previewRows(pack, mine) {
             /* ★★W260：**逐维并排**（名字 → 内容 → 开关，与缝入页 W108/R22 同序） */
             const rxTags = (function () {
                 if (dims.removed) return [{ t: '删这条', cls: clsOf('删这条') }];
-                if (dims.added) return [{ t: '新增', cls: clsOf('新增') }];
+                if (dims.added) {
+                    const tags = [{ t: '新增', cls: clsOf('新增') }];
+                    if (!rxWantOn) tags.push({ t: '默认关闭', cls: clsOf('关闭了') });
+                    return tags;
+                }
                 const out = [];
                 if (rxRenamed) out.push(T_RENAMED(rxRenamed, nm));
                 if (dims.o.body) out.push({ t: '改变', cls: clsOf('改变') });
                 if (dims.o.sw) out.push({ t: (rxWantOn ? '打开了' : '关闭了'), cls: clsOf(rxWantOn ? '打开了' : '关闭了') });
+                if (!dims.o.sw && rxMineOn === false) out.push({ t: '仍关闭', cls: clsOf('关闭了') });
                 if (!out.length) out.push({ t: '一致', cls: clsOf('一致') });
                 return out;
             })();
@@ -8762,7 +8725,7 @@ function previewRows(pack, mine) {
                 key: 'rx:' + nm, name: nm, tags: rxTags,
                 /* ★W204（作者：这些说明大可不必）—— 正则行只留标签本身，后面不缀解释句。 */
                 stat: '',
-                pairs: [{ mine: old ? String(old.findRegex || '') : '（你手上没有这条正则）', next: String(reg.findRegex || '') },
+                pairs: old && !dims.o.body && !dims.removed ? [] : [{ mine: old ? String(old.findRegex || '') : '（你手上没有这条正则）', next: String(reg.findRegex || '') },
                     { mine: old ? String(old.replaceString || '（空 = 删掉匹配到的部分）') : '（无）', next: String(reg.replaceString || '（空 = 删掉匹配到的部分）') }],
             });
         }
@@ -9037,7 +9000,7 @@ function cardBodyHtml(c) {
                         '<span class="yws-verdict">' + esc(r.stat) + '</span>' +
                         '<span class="yws-caret" aria-hidden="true"></span>' +
                     '</div>' +
-                    (open ? '<div class="yws-rowbody">' + diffPairsHtml(r.pairs, r.more) + '</div>' : '') +
+                    (open ? '<div class="yws-rowbody">' + previewRowBodyHtml(r) + '</div>' : '') +
                 '</div>';
             }).join('') + '</div>' : '<div class="yws-dim">这个包里没有条目。</div>');
     }
@@ -9150,13 +9113,48 @@ function toggleCard(id, opt) {
         });
 }
 /** 展开态里的预览行：**只算一次**（点开时算），之后重绘直接用缓存 */
+function protectedPreviewRows(plan, previous) {
+    const result = [];
+    for (const it of plan.items) {
+        if (it.patchState !== 'included') continue;
+        const current = it.mine;
+        const next = it.next;
+        const name = next?.name || current?.name || '（未命名）';
+        const review = it.patchReview;
+        const tags = !next ? [{ t:'待确认删除', cls:'yws-tag-old' }]
+            : review?.kind === 'restore' ? [{ t:'可选补回', cls:'yws-tag-new' }]
+                : tagsFromKernel(it, { wasName:current?.name, name });
+        if (review?.kind === 'collision' || review?.kind === 'conflict') tags.push({ t:'需核对', cls:'yws-tag-patch', note:review.reason });
+        if (!it.enabledDiff && next?.enabled === false) tags.push({ t:current ? '仍关闭' : '默认关闭', cls:'yws-tag-off' });
+        if (!it.enabledDiff && next?.enabled === null) tags.push({ t:'未列入顺序', cls:'yws-tag-off' });
+        const d = changeBlocks(current?.text, next?.text, 6);
+        const pairs = !next ? [{ mine:current?.text || '', next:'（若确认，将从新预设移除）' }]
+            : !current ? [{ mine:'（你这份里没有这条）', next:next.text }] : d.blocks;
+        if (!tags.length) tags.push({ t:'已与补丁一致', cls:'yws-tag-same' });
+        result.push({ key:'patch:' + (next?.identifier || current?.identifier), name, tags, pairs, more:d.more, stat:review?.reason || '' });
+    }
+    const unlisted = new Set(result.map(row => PM.normalizeName(row.name)));
+    for (const row of plan.report.unresolved || []) {
+        const name = row.name || '（未命名）';
+        result.push({ key:'blocked:' + row.key, name, tags:[{ t:'未应用', cls:'yws-tag-off', note:row.why }], pairs:[], stat:row.why });
+        unlisted.add(PM.normalizeName(name));
+    }
+    // Keep the original regex rows and rows omitted from the editor's active prompt order.
+    for (const row of previous) {
+        if (row.key.startsWith('rx:') || (!unlisted.has(PM.normalizeName(row.name)) && row.tags?.some(tag => tag.t === '未列入顺序'))) result.push(row);
+    }
+    return result;
+}
+
 function computeRows() {
     const cv = S.cardView;
     if (!cv || !cv.pack) return;
     const mine = mineIndex();
     cv.mineName = mine ? mine.name : '';
     try {
-        cv.rows = previewRows(cv.pack, mine);
+        const rows = previewRows(cv.pack, mine);
+        const plan = mine?.preset && window.__ywUpdaterCloud?.previewStore?.(cv.pack, mine.preset);
+        cv.rows = plan ? protectedPreviewRows(plan,rows) : rows;
         /* ★★W59（作者 2026-09-27 反馈 · 第 3 组）：**差异行改成"默认折叠、点开才展开"**。
            作者原话："点开条目卡片后，卡片下面那几条原来默认展开（让你看区别），现在改成默认折叠
            （用户点开才展开），**其他不变**"。
@@ -9469,11 +9467,12 @@ function afterStitched(cardId, name, snap) {
             rev: revNow,                       // ★T3：红点只比这一个数（revNow < 卡片现在的 rev = 有更新）
             verified: verified,                // ★feedback11：true 才代表"有打开对比时的快照"（官方提醒认它）
             hist: hist.slice(-20),             // ★T2：缝入流水（「更新记录」面板用它）
+            kept: Math.max(0, Number(snap?.kept) || 0),
         };
         saveSettings();
         /* ★feedback11：成功记账当场广播一次（首页把"官方更新"换成 done，不必等下一次 15 分钟轮询）。 */
         emitOfficialUpdate(true);
-        S.notes = ['已缝入：' + String(name || '')];
+        S.notes = [st[id].kept ? '已处理：' + String(name || '') + '（保留或跳过 ' + st[id].kept + ' 项）' : '已缝入：' + String(name || '')];
         S.lastSaved = String(name || '');        // 写盘在更新器里做，商店只记账（e2e 读它）
         api.sew(id).then(() => { if (card) card.sews = (card.sews || 0) + 1; }).catch(() => { /* 计数失败不重要 */ });
         S.view = 'main';
@@ -9648,6 +9647,7 @@ async function startEdit(id) {
            重新上传时用它跟"现在这条"比：内容变了就走 `patch`（= 改用户本地那条），
            不变就还是 `new`（读侧一字不差会跳过）。没有这一位 ⇒ 用户缝入时会**多出一条同名正则**。
            ★只存正则，不存整包（包太大、而且这里只需要它）；老卡包里没有正则 ⇒ 空数组。 */
+        publishedEntries: Array.isArray(pack.entries) && !(pack.ops || []).length ? pack.entries : null,
         rxBase: (Array.isArray(pack.regexes) ? pack.regexes : []),
         /* ★★E1：编辑一张已声明过基准的卡 ⇒ 把声明**照原样带回来**（不预填 = 这次更新会**静默丢掉**它）；
            `buildPayload` 里另有一道"这台后端支不支持"的闸（老后端不带，见 `baseVerOk()`）。 */
@@ -10304,7 +10304,7 @@ function previewHtml(w) {
                         '<span class="yws-verdict">' + esc(r.stat) + '</span>' +
                         '<span class="yws-caret" aria-hidden="true"></span>' +
                     '</div>' +
-                    (S.openRows['pv:' + r.key] ? '<div class="yws-rowbody">' + diffPairsHtml(r.pairs, r.more) + '</div>' : '') +
+                    (S.openRows['pv:' + r.key] ? '<div class="yws-rowbody">' + previewRowBodyHtml(r) + '</div>' : '') +
                 '</div>').join('') + '</div>' : '<div class="yws-verdict yws-same">挑的这几条跟官方旧版一字不差</div>') +
             '</div>';
     }
@@ -11702,6 +11702,23 @@ function entryPicker(w) {
  *  ★清理（终评 §6.4 第 4 条）：**「没动过」不再逐行渲染** —— 一屏 149 行每行挂一个"什么都没发生"
  *    （同样四个字重复 149 次、还把条目名往后挤），信息量是零：**没有标签的行就是"没动过"**。
  *   行首那句 `title`（"填了「官方旧版」就能看出…"）照旧 —— 判据一个字没改，只是**不画那颗重复的徽标**。 */
+function publishedEntryLabel(w, e, on) {
+    if (!S.editId || !Array.isArray(w.publishedEntries)) return '';
+    const rows = w.publishedEntries;
+    const name = PM.normalizeName(e.name);
+    const matches = rows.filter(r => r && r.entry && PM.normalizeName(r.entry.name) === name);
+    if (matches.length > 1 || (matches.length && (S.w.entries || []).filter(x => PM.normalizeName(x.name) === name).length > 1)) return '上版同名，需核对';
+    if (!matches.length) return on ? '上版无同名条目' : '';
+    if (!on) return '本轮移出包';
+    const old = matches[0];
+    const text = old.mode === 'patch' ? old.next : old.entry.content;
+    const changes = [];
+    if (typeof text === 'string' && PM.normalizeText(text) !== PM.normalizeText(e.text)) changes.push('正文');
+    if (typeof old.entry.enabled === 'boolean' && typeof e.enabled === 'boolean' && old.entry.enabled !== e.enabled) changes.push('开关');
+    const present = e.prompt && stFields(e.prompt,e.enabled);
+    if (present && PM.PATCH_PROMPT_FIELDS.some(key => Object.hasOwn(old.entry,key) && JSON.stringify(old.entry[key]) !== JSON.stringify(present[key]))) changes.push('设置');
+    return changes.length ? '本轮改了' + changes.join('、') : '上版已收录';
+}
 function changeTagOf(w, e) {
     const base = S.w.base;
     if (!base) return { t: '', cls: '', why: '填了「官方旧版」就能看出这条是新增/改写/没动过' };
@@ -11734,10 +11751,12 @@ function changeTagOf(w, e) {
 function pickListHtml(w) {
     const picked = new Set(w.picked);
     const shown = shownEntries(w);          // ★P1-1：与「全选」共用这一份口径（见 shownEntries 的注释）
-    if (!shown.length) return '<div class="yws-dim">没有匹配的条目</div>';
+    const issue = S.editId && Array.isArray(w.publishedEntries)
+        ? '<div class="yws-dim">新增、改写等对照官方旧版。右侧本轮标记对照上次发布的包。</div>' : '';
+    if (!shown.length) return issue + '<div class="yws-dim">没有匹配的条目</div>';
     /* ★W10：这条在**它来源的那份预设**里是不是被关着的（当前那份 = 实时读内存；别人那份 = 读它自己存的） */
     const off = offSetOf(w && w.srcName);
-    return shown.map(e => {
+    return issue + shown.map(e => {
         const on = picked.has(e.identifier);
         const tag = changeTagOf(w, e);
         /* ★W10：关着的那条**仍然列出来**（作者："仍然显示，只是不显眼"）—— 半透明 + 题目里说清楚为什么 */
@@ -11748,6 +11767,7 @@ function pickListHtml(w) {
             '<span class="yws-cb yws-mark" data-act="w-pick" data-id="' + esc(e.identifier) + '" role="checkbox" aria-checked="' + (on ? 'true' : 'false') + '" title="点这里 = 选中/取消（也可以按住上下拖，连着选一片）">' +
                 (on ? '☑' : '☐') + '<i class="yws-hot"></i></span>' +
             '<span class="yws-pname">' + esc(e.name) + '</span>' +
+            (S.editId && Array.isArray(w.publishedEntries) ? '<span class="yws-dim" data-published-entry>' + esc(publishedEntryLabel(w, e, on)) + '</span>' : '') +
             (tag.t ? '<span class="yws-ptag ' + tag.cls + '" title="' + esc(tag.why) + '">' + esc(tag.t) + '</span>' : '') +
             '<span class="yws-caret" aria-hidden="true"></span></div>';
     }).join('');
@@ -14339,7 +14359,7 @@ function reviewDiffHtml(it) {
                 '<span class="yws-verdict">' + esc(r.stat) + '</span>' +
             '</div>' +
             /* 展开 = 就是要看"怎么改的"，所以**差异块直接摊开**（不用再点一次） */
-            '<div class="yws-rowbody">' + diffPairsHtml(r.pairs, r.more) + '</div>' +
+            '<div class="yws-rowbody">' + previewRowBodyHtml(r) + '</div>' +
         '</div>').join('') + '</div>' : '<div class="yws-dim">这个包里没有条目。</div>';
     return '<div class="yws-rvdiff">' +
         '<div class="yws-diffstat">' + esc(kindName(pack.kind)) + '：' + esc(clip(String(pack.title || ''), 60)) + '</div>' +
@@ -15649,6 +15669,9 @@ function syncPickUi(m) {
     for (const row of $$('.yws-prow', m.el)) {
         const on = picked.has(row.getAttribute('data-id'));
         row.classList.toggle('yws-selrow', on);
+        const badge = $('[data-published-entry]', row);
+        const entry = badge && S.w.byId.get(row.getAttribute('data-id'));
+        if (entry) badge.textContent = publishedEntryLabel(S.wiz, entry, on);
         const mk = $('.yws-mark', row);
         if (mk) setMarkText(mk, on);
     }
