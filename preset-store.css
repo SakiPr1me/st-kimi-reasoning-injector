@@ -3206,11 +3206,48 @@ body[data-theme-mode="dark"] .yws-ptag.yws-st-off, .dark .yws-ptag.yws-st-off { 
     outline-offset: 1px;
 }
 
-.yws-range-help { position: relative; }
-.yws-range-help summary { cursor: pointer; list-style: none; text-align: center; border-radius: 50%; border: 1px solid var(--yws-line); width: 24px; }
-.yws-range-help[open] { flex-basis: 100%; }
-@media (min-width: 769px) {
-    .yws-range-step { height: max(220px, calc(100dvh - 208px)); box-sizing: border-box; display: flex; flex-direction: column; }
-    .yws-range-body { flex: 1 1 auto; min-height: 0; overflow: auto; }
-    .yws-range-step > .yws-wfoot { position: static; flex: 0 0 auto; margin-top: var(--yws-s2); }
+/* The native disclosure stays below the source field in flow, with its trigger in the first row. */
+.yws-wrow > .yws-source-picker {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    flex: 1 1 100%;
+    min-width: 0;
 }
+.yws-source-picker:has(.yws-range-help) {
+    grid-template-columns: minmax(0, 1fr) 30px;
+    column-gap: var(--yws-s2);
+}
+.yws-source-picker > .yws-picklab { grid-area: 1 / 1 / 2 / 2; min-width: 0; }
+.yws-wrow .yws-source-picker:has(.yws-range-help) > .yws-picklab > .yws-sel { flex: 1 1 auto; width: auto; }
+.yws-range-help { grid-area: 2 / 1 / 3 / -1; min-width: 0; }
+.yws-range-help summary {
+    position: absolute;
+    grid-area: 1 / 2 / 2 / 3;
+    inset: 0;
+    margin: auto;
+    width: 30px;
+    height: 30px;
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    list-style: none;
+    border-radius: 50%;
+    border: 1px solid var(--yws-line);
+}
+.yws-range-help summary::-webkit-details-marker { display: none; }
+.yws-range-help summary:focus-visible { outline: 2px solid var(--yws-accent-line); outline-offset: 1px; }
+
+/* The host scrolls the whole first step; the filters and footer keep their sticky edges. */
+:is(#kimi_reasoning_injector_settings, #kimi_reasoning_injector_card_float) .kimi-card[data-card="presetstore"]:has(.yws-range-step) {
+    overflow: clip;
+}
+.yws-range-step .yws-picks { overflow: visible; }
+.yws-range-step .yws-pickbar { border-radius: var(--yws-r-md) var(--yws-r-md) 0 0; }
+.yws-range-step .yws-pickbar ~ .yws-pickbar { position: static; }
+.yws-range-step .yws-plist {
+    max-height: none;
+    overflow: visible;
+    overscroll-behavior: auto;
+}
+.yws-range-step > .yws-wfoot { z-index: 3; }
