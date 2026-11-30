@@ -14,6 +14,7 @@ import { RegexProvider, runRegexScript } from '../../regex/engine.js';
 import { mountApiPoolCard } from "./api-pool.js?b=v1.46.327";
 import { injectRouteProbe, inspectResponse as inspectRouteResponse } from "./route-monitor.js";
 import { createRerollGuard } from "./reroll-guard.js"; // v1.37.54 截断→重roll 状态判定
+import { createVertexRegionRetry, isVertex429, vertexRetryRequest, vertexFixedRegion, VERTEX_RETRY_LOCATIONS, VERTEX_RETRY_AUTO, VERTEX_MULTI_REGION_HEADER } from "./vertex-region-retry.js?b=v1.46.423";
 import { nsfwInit, buildInjection as nsfwBuildInjection, nsfwParse, nsfwApply, nsfwMountToMessage, nsfwReattachAll, nsfwChatId, nsfwList, nsfwEnsure, nsfwRemove, nsfwStaticText, nsfwApplyStatic, nsfwMarkMentions, nsfwAllFields, nsfwAddCustomField, nsfwDeleteCustomField, nsfwUpdateCustomField, nsfwSetFieldOverride, nsfwGetChar, nsfwFillDemo, nsfwDumpText, nsfwSaveSnap, nsfwRebuildFromChat, nsfwWrapBlocks, nsfwStripBlocks, nsfwPickForRequest, nsfwBuildSend, nsfwMountSender, nsfwShowSnapshot, nsfwStartObserver, nsfwStopObserver, nsfwClearSendOnce, nsfwInstallFormatterHook, nsfwChipsRender, nsfwRefreshSendUi, nsfwSetAutoSend, nsfwSetGuide, nsfwRewriteRequest, nsfwStripHistory, nsfwSetStat, nsfwSetStats, nsfwProfilesFromText, nsfwEditFloor, nsfwCompleteLatest, nsfwGuideSyncFromPreset, nsfwGuideAllows, NSFW_DEFAULT_RULES } from "./nsfw-panel.js?b=v1.46.417"; // ★W290 NSFW 状态栏
 import { oai_settings } from "../../../openai.js"; // Cline cline-pass 前缀检测用
 import { createCustomModelManager } from './custom-models.js?b=v1.0.4';
@@ -381,7 +382,7 @@ function ywEnsureSwipesFallback(message) {
 /* ★W279b（2026-10-29 · 作者口令"推送记得升版本"）：1.46.147 → **1.46.148**（随 W279a 戳补救一起推；自更新触发靠本号 + manifest 成对升） */
 /* ★W288（2026-11-04 · 作者报「完整生成后又自己重来，横幅挂着 这次没生成出内容」）：1.46.148 → **1.46.149**
    （修 800ms 失败检查不取消 ⇒ 新一代开始后被旧定时器误判；见下方 __genSeq 注释） */
-const PLUGIN_VERSION = '1.46.420'; // 与 manifest.json version 同步（提前声明到文件顶部：下方加载日志要引用它；原先声明在 ~1942 行会触发 TDZ 报错导致插件整体加载失败）
+const PLUGIN_VERSION = '1.46.423'; // 与 manifest.json version 同步（提前声明到文件顶部：下方加载日志要引用它；原先声明在 ~1942 行会触发 TDZ 报错导致插件整体加载失败）
 console.log("[余温工具箱] v" + PLUGIN_VERSION + " 已加载（中/英/韩；兼容 ST 1.13 起（1.13.0 / 1.13.5 / 1.14.0 / …/ 1.19 逐档实证可加载，见 W142）× 旧WebView；标签修复拆分 tag-fixer.js）");
 const extensionName = "kimi_reasoning_injector";
 const defaultSettings = {
@@ -395,6 +396,8 @@ const defaultSettings = {
     rerollNewBranchGate: true,    // v1.37.66（§BA 通用门）：先确认"是不是还没判定过的新分支"再开判定（false=保险丝：完全回到旧行为，任何分支都判）
     rerollOnEnglishThinking: true,   // 原生思维链开头一段是英文（夺舍失败）→ 自动重roll（开新分支）
     rerollOnNoThinking: true,        // 无原生思维链直接出正文 → 自动重roll
+    vertexRegionEnabled: true,
+    vertexRegionMode: VERTEX_RETRY_AUTO,
     rerollOnEmpty: true,             // 空回复（断流/零token）→ 自动重roll
     rerollOnNoMutter: false,        // 生成结束全文没有截断标记（半截楼）→ 自动重roll（swipe新分支；默认关：手动停止易误判，知情后再开）
     rerollOnKeyword: true,          // 检测到指定关键词（如 CSAM）→ 停止 → 自动重roll（开新分支）
@@ -598,6 +601,9 @@ const UI = {
         rerollBodyMarker: "正文出现",
         rerollBodyMarkersHint: "只检测正文（不检测思维链）：正文一出现下面这些内容 → 立即停止并重roll开新分支。留空=关闭该功能。",
         rerollLimitLabel: "连续自动重roll上限：", rerollTimes: " 次", rerollMinTokensLabel: "阈值", rerollMinTokensHint: "",
+        vertexRegionLabel: "允许更改 Vertex 选区", vertexRegionAuto: "自动切换",
+        vertexRegionHint: "仅支持 Vertex 服务账号直连的 Gemini。自动遇到 429 才切区，手动选区从第一条起固定发送。us / eu 需要酒馆支持多区域地址。",
+        vertex429Attempt: "Vertex 区域改为 {region}，尝试中",
         rerollWarning: "注意：多个用英文逗号 , 分隔，不区分大小写；玩极端的内容时，容易出现英文思维链，英文思维链大概率道歉，但中文思维链也有道歉几率，只是比较低！你要多关注下手动截断。",
         foldHeightLabel: "思维链区域固定高度滚动", foldHeightHint: "给思维链区域加最大高度 + 滚动条（长思维链不再撑爆楼层；注入等效自定义 CSS）",
         showTpsLabel: "楼层显示生成速度（t/s）", showTpsHint: "在 token 数旁显示每秒 token 数（token 数 ÷ 生成耗时），和 AI 回复计时器同一数据源",
@@ -682,6 +688,9 @@ const UI = {
         rerollBodyMarker: "Reply body contains",
         rerollBodyMarkersHint: "Checks the reply body only, never the thinking chain: as soon as the body contains any of these → stop and reroll to a new branch. Leave empty to disable.",
         rerollLimitLabel: "Max consecutive auto rerolls: ", rerollTimes: " times", rerollMinTokensLabel: "Threshold", rerollMinTokensHint: "",
+        vertexRegionLabel: "Allow Vertex region override", vertexRegionAuto: "Automatic",
+        vertexRegionHint: "For supported Gemini on direct Vertex service accounts. Auto switches on a 429. A selected region stays fixed from the first request. us / eu require multi-region support.",
+        vertex429Attempt: "Trying Vertex region {region}",
         rerollWarning: "Note: separate multiple entries with English commas , ; case-insensitive. With extreme content, an English thinking chain appears easily and almost always means an apology — a Chinese thinking chain can still trigger one, just with lower odds! Keep an eye on manual stop / truncation.",
         foldHeightLabel: "Fixed-height scroll for reasoning", foldHeightHint: "Give the reasoning area a max-height + scrollbar (long CoT won't blow up the message; same as injecting custom CSS)",
         showTpsLabel: "Show generation speed (t/s) on messages", showTpsHint: "Shows tokens per second next to the token counter (tokens ÷ generation time), same data source as the AI reply timer",
@@ -763,6 +772,9 @@ const UI = {
         rerollBodyMarker: "본문 등장",
         rerollBodyMarkersHint: "본문만 검사하고 사고(thinking)는 검사하지 않습니다: 본문에 아래 내용이 나오면 즉시 중단하고 새 분기로 reroll. 비우면 비활성화.",
         rerollLimitLabel: "연속 자동 reroll 상한: ", rerollTimes: " 회", rerollMinTokensLabel: "임계값", rerollMinTokensHint: "",
+        vertexRegionLabel: "Vertex 리전 변경 허용", vertexRegionAuto: "자동 전환",
+        vertexRegionHint: "Vertex 서비스 계정으로 직접 연결하는 지원 Gemini에만 적용됩니다. 자동은 429에서만 전환하고, 수동 선택은 첫 요청부터 리전을 고정합니다. us / eu는 멀티 리전 지원이 필요합니다.",
+        vertex429Attempt: "Vertex 리전 {region} 재시도 중",
         rerollWarning: "참고: 영문 쉼표 , 로 구분, 대소문자 무시. 극단적인 내용에서는 영어 사고 사슬이 쉽게 나오며 사과 확률이 높지만, 중국어 사고 사슬도 낮은 확률로 사과할 수 있습니다! 수동 중단에도 주의하세요.",
         foldHeightLabel: "사고 영역 고정 높이 스크롤", foldHeightHint: "사고 영역에 최대 높이 + 스크롤바 추가 (긴 CoT가 메시지를 부풀리지 않음; 커스텀 CSS 주입과 동일)",
         showTpsLabel: "메시지에 생성 속도 표시 (t/s)", showTpsHint: "token 수 옆에 초당 token 수 표시 (token 수 ÷ 생성 시간), AI 응답 타이머와 같은 데이터 소스",
@@ -1030,6 +1042,13 @@ if (!extension_settings[extensionName]) {
     extension_settings[extensionName] = defaultSettings;
 }
 const settings = extension_settings[extensionName];
+if (typeof settings.vertexRegionEnabled !== 'boolean') {
+    settings.vertexRegionEnabled = settings.vertex429Fallback === '' ? false : defaultSettings.vertexRegionEnabled;
+}
+if (settings.vertexRegionMode !== VERTEX_RETRY_AUTO && !VERTEX_RETRY_LOCATIONS.includes(settings.vertexRegionMode)) {
+    // A pre-release choice only applied on retry. Changing it to a fixed region requires a new selection.
+    settings.vertexRegionMode = defaultSettings.vertexRegionMode;
+}
 for (const key of ['companion', 'controlCenter', 'presetControlHomePins', 'presetControlHomeFold', 'presetControlHomeDefaultsVersion', 'presetControlCommonHidden', 'presetControlShortcuts', 'presetControlLayouts', 'ywpcTheaterMemory']) {
     if (settings[key] === undefined) settings[key] = structuredClone(defaultSettings[key]);
 }
@@ -2596,6 +2615,20 @@ function applyRequestInjections(bodyObj) {
     return changed;
 }
 
+const vertexRegionRetry = createVertexRegionRetry();
+function vertexRegionPvpEnabled() {
+    return !!settings.rerollOnEmpty && !settings.rerollLockOn;
+}
+
+function vertexRegionChangeEnabled() {
+    return settings.enabled && vertexRegionPvpEnabled() && settings.vertexRegionEnabled;
+}
+
+function vertexRegionRetryAllowed() {
+    return vertexRegionChangeEnabled() && settings.vertexRegionMode === VERTEX_RETRY_AUTO
+        && !settings.rerollPaused && !manualStopClicked && !lastGenManuallyStopped;
+}
+
 const originalFetch = window.__kimiOrigFetch || window.fetch;
 window.__kimiOrigFetch = originalFetch;
 if (!window.__kimiFetchPatched) {
@@ -2603,6 +2636,7 @@ window.__kimiFetchPatched = true;
 window.fetch = async function(...args) {
     const [resource, config] = args;
     let routeProbeModel = ''; // 本次生成的模型名（响应侧路由解析用）
+    let vertexAttempt;
 
     // 诊断：确认拦截器在链上（若有其它插件覆盖 window.fetch 且不链式透传，本行不会出现）
     if (typeof resource === 'string' && resource.includes('/chat-completions/generate')) {
@@ -2613,9 +2647,37 @@ window.fetch = async function(...args) {
         try {
             const parsed = JSON.parse(config.body);
             if (parsed && typeof parsed === 'object') routeProbeModel = String(parsed.model || '');
-        } catch (e) { /* 请求体非 JSON（如 FormData），跳过模型捕获 */ }
+            const endpoint = new URL(resource, window.location.href);
+            if (endpoint.origin === window.location.origin && endpoint.pathname === '/api/backends/chat-completions/generate'
+                && isGenerating && !__genStartedDryRun && !streamGotToken && !config.signal?.aborted && vertexRegionChangeEnabled()) {
+                let region = vertexFixedRegion(parsed, settings.vertexRegionMode);
+                if (vertexRegionRetryAllowed()) {
+                    const scope = rerollScope();
+                    const request = vertexRetryRequest(parsed);
+                    region = vertexRegionRetry.take(request, scope);
+                    if (region) {
+                        lastRerollReason = t('vertex429Attempt').replace('{region}', region);
+                        notifyReroll('🔄 ' + lastRerollReason + ' · ' + autoRerollCount + '/' + settings.autoRerollLimit);
+                    } else if (request) {
+                        vertexAttempt = { request, scope };
+                    }
+                }
+                if (region && region !== parsed.vertexai_region) {
+                    args[1] = { ...config, body: JSON.stringify({ ...parsed, vertexai_region: region }) };
+                }
+            }
+        } catch (e) { /* 非生成 JSON 照常发送 */ }
     }
     const res = await originalFetch.apply(this, args);
+    if (vertexAttempt && !config.signal?.aborted && vertexRegionRetryAllowed() && !streamGotToken) {
+        const { scope, request } = vertexAttempt;
+        const multiReady = !['us', 'eu'].includes(request.fallback) || res.headers.get(VERTEX_MULTI_REGION_HEADER) === '1';
+        if (multiReady && await isVertex429(res)) {
+            const now = rerollScope();
+            if (now.seq === scope.seq && now.chat === scope.chat && now.chatKey === scope.chatKey
+                && vertexRegionRetryAllowed() && !config.signal?.aborted && !streamGotToken) vertexRegionRetry.record(request, scope);
+        }
+    }
     // API 池响应侧钩子：非 2xx 且含 limit 类关键词 → 触发切换流程（api-pool.js 注册）
     if (typeof window.__apiPoolOnResponse === 'function') {
         try { window.__apiPoolOnResponse(res); } catch (e) { /* 静默 */ }
@@ -3782,6 +3844,7 @@ async function triggerAutoSwipe(messageId, task = captureRerollTask()) {
         rerollFuseArm();
         updateRerollStatus();
         notifyReroll('🔄 自动重roll 连续 ' + autoRerollCount + '/' + settings.autoRerollLimit + rerollReasonSuffix(lastRerollReason));
+        if (vertexRegionRetryAllowed()) vertexRegionRetry.arm(task);
         let action;
         try { action = last.is_user ? Generate('regenerate') : doSwipe(task.id, task); }
         catch (e) { action = Promise.reject(e); }
@@ -4295,6 +4358,18 @@ function applyRerollLockUI() {
     /* ★W174-D 补：阈值输入已搬进重roll卡（inline）⇒ 同样受锁定 */
     const mtInput = document.getElementById(extensionName + '_reroll_mintokens');
     if (mtInput) mtInput.disabled = locked;
+    applyVertexRegionUI();
+}
+
+function applyVertexRegionUI() {
+    const available = vertexRegionPvpEnabled();
+    const checkbox = document.getElementById(extensionName + '_vertex_region_enabled');
+    if (checkbox) {
+        checkbox.disabled = !available;
+        checkbox.checked = available && settings.vertexRegionEnabled;
+    }
+    const select = document.getElementById(extensionName + '_vertex_region_mode');
+    if (select) select.disabled = !available || !settings.vertexRegionEnabled;
 }
 function toggleRerollLock() {
     try {
@@ -10229,8 +10304,10 @@ eventSource.on(event_types.GENERATION_STARTED, (type, opts, dryRun) => {
     dryRunSince = 0;
     console.log('[余温工具箱] GENERATION_STARTED');
     genStartAt = Date.now();        // 记录本次生成开始时间（流式检测只认本次生成的消息）
+    const fromAutoRoll = pendingSwipeConfirm >= 0;
     cancelRerollTasks();
     genStartSeq++;                  // v1.37.56：真实生成序号 +1（自动 swipe 用它判断"是否已有新生成在跑"）
+    vertexRegionRetry.onStart(rerollScope(), fromAutoRoll);
     captureGenerationOutput(type);
     abortCheckAt.clear();
     pendingSwipeConfirm = -1;    // 已进入真实生成 → 自动 swipe 确认成功（watchdog 不再兜底）
@@ -10568,6 +10645,7 @@ function clickOpensNewBranch(dir, el) {
 }
 
 function resetRerollBudget(resume = false) {
+    vertexRegionRetry.reset();
     const unpause = resume && settings.rerollPaused;
     if (unpause) settings.rerollPaused = false;
     autoRerollCount = 0;
@@ -10607,6 +10685,7 @@ document.addEventListener('click', (e) => {
 
 eventSource.on(event_types.CHAT_CHANGED, () => {
     cancelRerollTasks();
+    vertexRegionRetry.reset();
     generationOutput = null;
     genStartSeq++;
     lastGenManuallyStopped = false;
@@ -11934,6 +12013,19 @@ ${t('rerollEnglish')}
 <input id="${extensionName}_reroll_empty" type="checkbox" ${settings.rerollOnEmpty ? 'checked' : ''} ${settings.rerollLockOn ? 'disabled' : ''}/>
 ${t('rerollEmpty')}
 </label>
+<div style="margin:2px 0 6px 1.25em">
+    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+        <label class="checkbox_label" style="margin:0">
+            <input id="${extensionName}_vertex_region_enabled" type="checkbox"/>
+            ${t('vertexRegionLabel')}
+        </label>
+        <select id="${extensionName}_vertex_region_mode" aria-label="${t('vertexRegionLabel')}" class="text_pole" style="flex:1;min-width:0">
+            <option value="${VERTEX_RETRY_AUTO}" ${settings.vertexRegionMode === VERTEX_RETRY_AUTO ? 'selected' : ''}>${t('vertexRegionAuto')}</option>
+            ${VERTEX_RETRY_LOCATIONS.map(region => '<option value="' + region + '"' + (settings.vertexRegionMode === region ? ' selected' : '') + '>' + region + '</option>').join('')}
+        </select>
+    </div>
+    <p class="kimi-hint">${t('vertexRegionHint')}</p>
+</div>
 <label class="checkbox_label">
 <input id="${extensionName}_reroll_nomutter" type="checkbox" ${settings.rerollOnNoMutter ? 'checked' : ''} ${settings.rerollLockOn ? 'disabled' : ''}/>
 ${t('rerollNoMutter')}
@@ -12513,8 +12605,24 @@ const storeBuild = 'v2.2.131';
         saveSettingsDebounced();
     });
 
+    $("#" + extensionName + "_vertex_region_enabled").on("change", function () {
+        settings.vertexRegionEnabled = this.checked;
+        vertexRegionRetry.reset();
+        applyVertexRegionUI();
+        saveSettingsDebounced();
+    });
+
+    $("#" + extensionName + "_vertex_region_mode").on("change", function () {
+        if (this.value !== VERTEX_RETRY_AUTO && !VERTEX_RETRY_LOCATIONS.includes(this.value)) return;
+        settings.vertexRegionMode = this.value;
+        vertexRegionRetry.reset();
+        saveSettingsDebounced();
+    });
+
     $("#" + extensionName + "_reroll_empty").on("change", function () {
         settings.rerollOnEmpty = $(this).is(":checked");
+        vertexRegionRetry.reset();
+        applyVertexRegionUI();
         saveSettingsDebounced();
     });
 
