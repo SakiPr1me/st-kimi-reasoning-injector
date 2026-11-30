@@ -15,7 +15,7 @@ import { mountApiPoolCard } from "./api-pool.js?b=v1.46.327";
 import { injectRouteProbe, inspectResponse as inspectRouteResponse } from "./route-monitor.js";
 import { createRerollGuard } from "./reroll-guard.js"; // v1.37.54 截断→重roll 状态判定
 import { createVertexRegionRetry, isVertex429, vertexRetryRequest, vertexFixedRegion, VERTEX_RETRY_LOCATIONS, VERTEX_RETRY_AUTO, VERTEX_MULTI_REGION_HEADER } from "./vertex-region-retry.js?b=v1.46.423";
-import { nsfwInit, buildInjection as nsfwBuildInjection, nsfwParse, nsfwApply, nsfwMountToMessage, nsfwReattachAll, nsfwChatId, nsfwList, nsfwEnsure, nsfwRemove, nsfwStaticText, nsfwApplyStatic, nsfwMarkMentions, nsfwAllFields, nsfwAddCustomField, nsfwDeleteCustomField, nsfwUpdateCustomField, nsfwSetFieldOverride, nsfwGetChar, nsfwFillDemo, nsfwDumpText, nsfwSaveSnap, nsfwRebuildFromChat, nsfwWrapBlocks, nsfwStripBlocks, nsfwPickForRequest, nsfwBuildSend, nsfwMountSender, nsfwShowSnapshot, nsfwStartObserver, nsfwStopObserver, nsfwClearSendOnce, nsfwInstallFormatterHook, nsfwChipsRender, nsfwRefreshSendUi, nsfwSetAutoSend, nsfwSetGuide, nsfwRewriteRequest, nsfwStripHistory, nsfwSetStat, nsfwSetStats, nsfwProfilesFromText, nsfwEditFloor, nsfwCompleteLatest, nsfwGuideSyncFromPreset, nsfwGuideAllows, NSFW_DEFAULT_RULES } from "./nsfw-panel.js?b=v1.46.417"; // ★W290 NSFW 状态栏
+import { nsfwInit, buildInjection as nsfwBuildInjection, nsfwParse, nsfwApply, nsfwMountToMessage, nsfwReattachAll, nsfwChatId, nsfwList, nsfwEnsure, nsfwRemove, nsfwStaticText, nsfwApplyStatic, nsfwMarkMentions, nsfwAllFields, nsfwAddCustomField, nsfwDeleteCustomField, nsfwUpdateCustomField, nsfwSetFieldOverride, nsfwGetChar, nsfwFillDemo, nsfwDumpText, nsfwSaveSnap, nsfwRebuildFromChat, nsfwWrapBlocks, nsfwStripBlocks, nsfwPickForRequest, nsfwBuildSend, nsfwMountSender, nsfwShowSnapshot, nsfwStartObserver, nsfwStopObserver, nsfwClearSendOnce, nsfwInstallFormatterHook, nsfwChipsRender, nsfwRefreshSendUi, nsfwSetAutoSend, nsfwSetGuide, nsfwRewriteRequest, nsfwStripHistory, nsfwSetStat, nsfwSetStats, nsfwProfilesFromText, nsfwEditFloor, nsfwCompleteLatest, nsfwGuideSyncFromPreset, nsfwGuideAllows, NSFW_DEFAULT_RULES } from "./nsfw-panel.js?b=v1.46.427"; // ★W290 NSFW 状态栏
 import { oai_settings } from "../../../openai.js"; // Cline cline-pass 前缀检测用
 import { createCustomModelManager } from './custom-models.js?b=v1.0.4';
 import { createSchemeSwitcher } from './scheme-api.js?b=v1.0.0';
@@ -382,7 +382,7 @@ function ywEnsureSwipesFallback(message) {
 /* ★W279b（2026-10-29 · 作者口令"推送记得升版本"）：1.46.147 → **1.46.148**（随 W279a 戳补救一起推；自更新触发靠本号 + manifest 成对升） */
 /* ★W288（2026-11-04 · 作者报「完整生成后又自己重来，横幅挂着 这次没生成出内容」）：1.46.148 → **1.46.149**
    （修 800ms 失败检查不取消 ⇒ 新一代开始后被旧定时器误判；见下方 __genSeq 注释） */
-const PLUGIN_VERSION = '1.46.424'; // 与 manifest.json version 同步（提前声明到文件顶部：下方加载日志要引用它；原先声明在 ~1942 行会触发 TDZ 报错导致插件整体加载失败）
+const PLUGIN_VERSION = '1.46.427'; // 与 manifest.json version 同步（提前声明到文件顶部：下方加载日志要引用它；原先声明在 ~1942 行会触发 TDZ 报错导致插件整体加载失败）
 console.log("[余温工具箱] v" + PLUGIN_VERSION + " 已加载（中/英/韩；兼容 ST 1.13 起（1.13.0 / 1.13.5 / 1.14.0 / …/ 1.19 逐档实证可加载，见 W142）× 旧WebView；标签修复拆分 tag-fixer.js）");
 const extensionName = "kimi_reasoning_injector";
 const defaultSettings = {
@@ -9824,17 +9824,31 @@ eventSource.on(event_types.MESSAGE_RECEIVED, (id, type) => {
     });
 /* ★W290：NSFW 状态栏 —— 解析本楼的两段（机器段 + 官能段）→ 落档案 → 把原文从 mes 剥掉 → 重渲染 → 画卡 */
 const nsfwParsedKeys = new Set();
-eventSource.on(event_types.MESSAGE_RECEIVED, async (id) => {
+function nsfwEndSendRound(ctx) {
+    const result = nsfwClearSendOnce(nsfwChatId(ctx));
+    if (!result.ok) console.warn('[余温工具箱] 状态栏临时选择清除失败', result.error);
+    return result.ok;
+}
+
+eventSource.on(event_types.MESSAGE_RECEIVED, async (id, type) => {
+    let refreshSendUi = false;
     try {
         /* ★W381：捕捉只负责隐藏；画卡/注入看总开关 */
         if (!settings.nsfwEnabled) { try { nsfwInstallFormatterHook(); } catch (e) { } return; }
+        const ctx = window.SillyTavern?.getContext?.();
+        const msg = ctx?.chat?.[id];
+        if (type !== 'first_message' && msg && !msg.is_user && !msg.is_system && !isEmptyMes(msg.mes)) {
+            const out = currentGenerationOutput(id);
+            if (out && !out.nsfwSendRoundEnded && nsfwEndSendRound(ctx)) {
+                out.nsfwSendRoundEnded = true;
+                refreshSendUi = true;
+            }
+        }
         if (settings.nsfwCaptureHide === false) return;   /* ★W377：捕捉开关关着 ⇒ 不解析、不换壳、不画卡 */
         /* ★W338：回复已经落地 ⇒ 这一轮不再算「生成中」，立刻取消隐藏（防 ENDED 没来/被下一轮重试覆盖） */
         try { if (document && document.body) document.body.classList.remove('yw-nsfw-generating'); } catch (e) { }
         try { nsfwMarkGeneratingFloor(false); } catch (e3) { }
         try { nsfwMarkGeneratingFloor(false); } catch (e) { }
-        const ctx = (typeof window !== 'undefined' && window.SillyTavern?.getContext) ? window.SillyTavern.getContext() : null;
-        const msg = ctx && ctx.chat ? ctx.chat[id] : null;
         if (!msg || msg.is_user || msg.is_system) return;
         let mes = String(msg.mes || '');
         if (mes.indexOf('<nsfw') < 0) { try { nsfwMountToMessage(id); } catch (e) { } return; }
@@ -9866,7 +9880,7 @@ eventSource.on(event_types.MESSAGE_RECEIVED, async (id) => {
         try { nsfwMarkMentions(nsfwChatId(ctx), parsed.stripped, id); } catch (e) { }
         /* ★W414：按楼快照只写不读（nsfwSnapOf 无调用方），停写以省 localStorage/CPU */
         /* ★W336：解析完立刻刷新悬浮条，不然它还挂着「无档案」 */
-        try { nsfwMountSender(); } catch (e) { }
+        if (!refreshSendUi) try { nsfwMountSender(); } catch (e) { }
         /* ★W315：块不再从 mes 里剥掉 —— 状态就长在楼层里：
            · 小铅笔打开能看到并手改（下一轮注入读的就是它）
            · 重roll / 新分支各生成各的块，互不覆盖
@@ -9875,6 +9889,7 @@ eventSource.on(event_types.MESSAGE_RECEIVED, async (id) => {
         /* ★W336：酒馆收尾还会重渲染一两次 —— 多补挂几次，不然卡会被最后一帧冲掉（作者实测「要编辑保存后才出现」） */
         [80, 400, 900].forEach((ms) => setTimeout(() => { try { nsfwMountToMessage(id); } catch (e) { } }, ms));
     } catch (e) { /* 状态栏失败静默，绝不影响聊天 */ }
+    finally { if (refreshSendUi) try { nsfwRefreshSendUi(); } catch (e) { } }
 });
 /** 重渲染后补挂状态卡（swipe/编辑/角色渲染共用） */
 function nsfwSyncChat() {
@@ -10193,7 +10208,19 @@ eventSource.on(event_types.CHARACTER_MESSAGE_RENDERED, (id) => { showTpsForMessa
 
 // v1.12.3：手动 swipe / 编辑 / 删除后的重渲染不触发 CHARACTER_MESSAGE_RENDERED，
 // tps 会丢失 → 补刷新钩子
-eventSource.on(event_types.MESSAGE_SWIPED, (id) => { showTpsForMessage(id); nsfwHook(id, true); try { judgeDisplayedBranch(id); } catch (e) { } }); // v1.37.54 切分支后判定这条分支
+eventSource.on(event_types.MESSAGE_SWIPED, (id) => {
+    try {
+        const ctx = window.SillyTavern?.getContext?.();
+        const msg = ctx?.chat?.[id];
+        if (settings.nsfwEnabled && msg && !msg.is_user && !msg.is_system && !isEmptyMes(msg.mes)) {
+            nsfwEndSendRound(ctx);
+            nsfwRefreshSendUi();
+        }
+    } catch (e) { }
+    showTpsForMessage(id);
+    nsfwHook(id, true);
+    try { judgeDisplayedBranch(id); } catch (e) { }
+}); // v1.37.54 切分支后判定这条分支
 eventSource.on(event_types.MESSAGE_EDITED, (id) => { showTpsForMessage(id); nsfwHook(id, true); try { judgeDisplayedBranch(id); } catch (e) { } }); // v1.37.54
 /* ★W328：作者可能在自己发的楼层里手补一份表格 ⇒ 发完立刻重建 + 刷新悬浮条 */
 eventSource.on(event_types.MESSAGE_SENT, (id) => {
@@ -10439,7 +10466,17 @@ eventSource.on(event_types.GENERATION_STARTED, (type, opts, dryRun) => {
     try { nsfwMarkGeneratingFloor(true); } catch (e) { }   /* ★W407 */
     /* ★W397：切到新分支那一刻就按当前聊天重建 —— 被换掉那一支的名字/状态立刻下架，
        中途停止也不会挂着旧分支的图表（拿到新块后再回来） */
-    try { if (settings.nsfwEnabled) { nsfwSyncChat(); nsfwMountSender(); } } catch (e) { }
+    try {
+        if (settings.nsfwEnabled) {
+            const old = generationOutput?.oldMsg;
+            // Regenerating an unanswered user message is a retry of the same round.
+            const replacingReply = type === 'swipe' || (type === 'regenerate' && old && !old.is_user && !old.is_system);
+            if (replacingReply) nsfwEndSendRound();
+            nsfwSyncChat();
+            if (replacingReply) nsfwRefreshSendUi();
+            else nsfwMountSender();
+        }
+    } catch (e) { }
 });
 /* ★W338：手动停止也取消隐藏（有的路径只发 STOPPED 不发 ENDED） */
 try {

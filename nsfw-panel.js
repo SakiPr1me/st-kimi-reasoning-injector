@@ -1965,8 +1965,6 @@ export function nsfwRewriteRequest(msgs, chatId, fullMsgs, opts) {
                 else msgs.unshift({ role: 'system', content: out.text });
             }
             out.changed = true;
-            out.sendClear = nsfwClearSendOnce(chatId);
-            if (!out.sendClear.ok) sendPreferenceNotice(out.sendClear);
         }
     } catch (e) { }
     return out;
