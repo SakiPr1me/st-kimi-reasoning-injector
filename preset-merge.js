@@ -1232,11 +1232,13 @@ export function analyze({ mine, next, base, unpairKeys = [], patchReport = null 
 
     if (patchReport) {
         const touched = new Set(patchReport.promptTouched || []);
+        const switches = new Set(patchReport.promptSwitches || []);
         const review = new Map((patchReport.promptReview || []).map(entry => [entry.id, entry]));
         for (const item of items) {
             const id = String(item.next?.identifier ?? item.mine?.identifier ?? '');
             item.patchState = touched.has(id) ? 'included' : 'untouched';
             item.patchReview = review.get(id);
+            item.patchSwitchKnown = switches.has(id);
         }
     }
 
@@ -2746,8 +2748,9 @@ export function buildMerged({ mine, next, items, decisions = {}, params = [], or
         const anchoredAdds = [];      // { id, anchorId, item }
         for (const it of items) {
             if (it.next) continue;
-            if (decOf(it.key) && decOf(it.key).source === 'next') continue;
-            const entry = { identifier: it.mine.identifier, enabled: it.mine.enabled !== null ? it.mine.enabled : true };
+            const decision = decOf(it.key);
+            if (decision?.source === 'next') continue;
+            const entry = { identifier: it.mine.identifier, enabled: typeof decision?.enabled === 'boolean' ? decision.enabled : it.mine.enabled !== false };
             let anchor = -1;
             for (const o of mineIdx.orderList) {
                 if (String(o.identifier) === String(it.mine.identifier)) break;
@@ -3568,6 +3571,7 @@ export function applyPatch({ preset, patch, decisions = {}, identityOnly = false
     const tailAfter = new Map();      // 锚点 id → 这一锚点上"最后一条已插入"的 id（同一锚点多条 = 包内顺序，不逆序）
     const deferredRegexOps = [];      // 被混进 ops 的 regex-* op（正常走 patch.regexOps，这里只兜错写法）
     const touched = new Set(), review = new Map();
+    const switches = new Set();
     if (identityOnly) report.promptReview = [];
 
     const useOf = (op, i) => {
@@ -3789,12 +3793,14 @@ export function applyPatch({ preset, patch, decisions = {}, identityOnly = false
         }
         if (rec.action === 'applied' && rec.identifier) {
             touched.add(rec.identifier);
+            if (op.op === 'switch' || typeof op.authorEnabled === 'boolean') switches.add(rec.identifier);
             if (op.review) review.set(rec.identifier, { id: rec.identifier, key, name: rec.name, ...op.review });
         }
         report.ops.push(rec);
     }
     if (identityOnly) {
         report.promptTouched = Array.from(touched);
+        report.promptSwitches = Array.from(switches);
         report.promptReview = Array.from(review.values());
     }
 

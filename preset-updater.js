@@ -10,7 +10,7 @@
 import { extension_settings } from '../../../extensions.js';
 import { eventSource, event_types, saveSettingsDebounced } from '../../../../script.js';
 import { Popup, POPUP_RESULT } from '../../../popup.js';   // ★S1-2：危险动作的确认走酒馆原生弹窗（与商店同一个入口）
-import * as PM from './preset-merge.js?b=v1.46.415';
+import * as PM from './preset-merge.js?b=v1.46.420';
 /* ★M02（2026-11-11 隔离质量批）：另存新名的"宿主同口径清洗 + 防撞名 + 保存后复核"收在一个纯逻辑模块里；
    本文件只负责把它接到原有流程（不改变正常覆盖当前预设那条路）。 */
 import * as PS from './preset-save.js?b=v1.0.0';
@@ -102,7 +102,7 @@ const EXT = 'preset_updater';
    读数 / 假证 / 未验项见 waveW124-合二为一与两版命名-日间.md §修订；台账 §XXVIII） */
 /* ★★feedback11（2026-11-13 · 商店官方更新提醒）：5.3.57 → **5.3.58** ——
    只在商店会话里捕获 card rev/fp 快照并随 `sp.stitched()` 第三参回传；与 index.js 的 updaterBuild 成对升。 */
-const VERSION = '5.3.65';   // 更新器模块版本（随工具箱一起发布）
+const VERSION = '5.3.67';   // 更新器模块版本（随工具箱一起发布）
 /** 构建戳：每次改完把这个号加一 —— 界面上会显示出来，方便确认"刷新后看到的是不是新版"
  *  ★2026-09-21 这一轮（R9 · 五份评审交叉批次，台账 §S 的 6 条更新器项）：**死路/静默失败 + 紧凑度**
  *    · **S1-2 ★**：5 处 `window.confirm` **全部收敛到酒馆原生 `Popup.show.confirm`**（`askYesX` / `askYes`）——
@@ -187,7 +187,7 @@ const VERSION = '5.3.65';   // 更新器模块版本（随工具箱一起发布�
      正文顶上说明 · **删掉「按原顺序全收」**（用途已被②整份覆盖，避免语义重叠的按钮）。
      判据仍全走既有 `source:'custom'` + `customText` 通路 ⇒ **内核改动继续为 0**；与 index.js 的 updaterBuild 成对升） */
 /* ★W279a（2026-10-29 · 收口补救）：BUILD 从 v5.3.43 追平 VERSION=5.3.54（W256~W263 四波只升 VERSION 漏了 BUILD；纯显示对齐，逻辑零改动） */
-const BUILD = 'v5.3.65';
+const BUILD = 'v5.3.67';
 const API_ID = 'openai';                       // 对话补全预设（用户只使用对话补全）
 
 // ---------------------------------------------------------------- 设置
@@ -2559,7 +2559,7 @@ function patchSummary() {
     if (S.nextFrom !== 'store' || !S.store?.report || S.store.kind === 'ywp-preset') return '';
     const missing = [...(S.store.report.unresolved || []), ...(S.store.report.regex?.unresolved || [])].map(x => esc(x.name || x.op || '未命名'));
     const kept = items.filter(it => it.patchState === 'untouched').length;
-    const review = items.filter(it => it.patchReview && PM.needsChoice(it)).length + (S.regexItems || []).filter(it => it.patchReview).length;
+    const review = items.filter(it => !canBulkPrompt(it) && PM.needsChoice(it)).length + (S.regexItems || []).filter(it => !canBulkRegex(it) && PM.regexNeedsChoice(it)).length;
     return '<div class="ywpu-note">未涉及 ' + kept + ' 条。' + (review ? '另有 ' + review + ' 条需要逐条选择，一键选择会跳过；未选时保留你的现状。' : '') + (missing.length ? ' 未能定位，已跳过：' + missing.join('、') + '。' : '') + '</div>';
 }
 function statusMeta(it) {
@@ -3962,11 +3962,51 @@ function storeBarHtml() { return ''; }
  *  @param {Object} decisions      现有决策表（保留了用户逐处挑 / 手改过的文字）
  *  @param {'mine'|'next'} side    'mine' = 一键选旧版 / 'next' = 一键选新版
  *  @returns {Object} key → 新决策（只含**需要动**的那些条目） */
+function canBulkPrompt(item) {
+    return !item.patchReview || (item.patchReview.kind === 'conflict' && !!item.mine && !!item.next);
+}
+
+function canBulkRegex(item) {
+    if (!item.patchReview) return true;
+    const id = item.mine?.script?.id;
+    return !!id && id === item.next?.script?.id && item.status === PM.STATUS.SAME && !!item.disabledDiff;
+}
+
+function promptSideDecision(item, current, side) {
+    const both = !!(item.mine && item.next);
+    const switchOnly = both && item.status === PM.STATUS.SAME && !!item.enabledDiff;
+    const decision = switchOnly ? { ...current, enabled: side }
+        : { ...current, source: side, blockDecision: {}, customText: '', customEdited: false, mergeSeq: null, mergeExcluded: null };
+    if (item.next && (item.enabledDiff || item.patchSwitchKnown)) decision.enabled = side;
+    if (both && item.renamed) decision.name = side;
+    return decision;
+}
+
+function promptChoiceMatches(item, decision, side) {
+    if (!PM.itemDecided(item, decision)) return false;
+    const switchOnly = item.mine && item.next && item.status === PM.STATUS.SAME && item.enabledDiff;
+    if (!switchOnly && decision.source !== side) return false;
+    if ((item.enabledDiff || item.patchSwitchKnown) && (side === 'mine' ? item.mine : item.next)) {
+        const expected = side === 'mine' ? item.mine.enabled : item.next.enabled;
+        const selected = decision.enabled;
+        if (selected !== side && selected !== expected
+            && !(item.mine?.enabled === item.next?.enabled && (selected === 'mine' || selected === 'next'))) return false;
+    }
+    return !item.renamed || decision.name === side;
+}
+
 function bulkDecisions(items, decisions, side) {
     const s = side === 'next' ? 'next' : 'mine';
     const out = {};
     for (const it of (items || [])) {
-        if (!it || it.patchReview || !PM.needsChoice(it)) continue;
+        if (!it || !canBulkPrompt(it)) continue;
+        if (!PM.needsChoice(it)) {
+            const current = decisions?.[it.key];
+            if (it.patchSwitchKnown && typeof current?.enabled === 'boolean') {
+                out[it.key] = { ...current, enabled: s };
+            }
+            continue;
+        }
         /* ★W14 ①②（作者第 23 批原话："这些只有自己有的东西就不要勾选上，让用户自己选择"）：
            **「只有我有的」（mine 有、新版没有）这颗一键不碰它** —— 并且把上一次的残留选择
            （点过「保留只有我有 / 丢弃只有我有」留下的 source）**清洗回「还没选」**（作者点名：
@@ -3975,30 +4015,7 @@ function bulkDecisions(items, decisions, side) {
            作者要的是两颗都不动它（保留与否让他自己点，见本批新增的那两颗按钮），所以这里直接跳过。 */
         if (it.mine && !it.next) { out[it.key] = { source: null }; continue; }
         const cur = (decisions && decisions[it.key]) || {};
-        const both = !!(it.mine && it.next);
-        /* ★W17C（作者 2026-09-24 实测报的 BUG）：这里的判据**必须与内核 `itemDecided` 同一个** ——
-           `status === SAME && enabledDiff`（正文一字未动、只有开关不同）。
-           改前写的是"**正文 diff 为 0** 且没改名"（`it.diff.add/del` 都为 0），而内核判"两边不同"看的是
-           **指纹** `entryFp() = [正文, role, injection_position, injection_depth]` ⇒ 差异只落在
-           **注入位置 / 注入深度 / 角色**上的条目，正文 diff 天然是 0 ⇒ 被误当成"只有开关不同"那一支
-           ⇒ 只写 `enabled`、**不写 `source`** ⇒ 内核 `itemDecided`（这种条目要求 `source`）判它**仍未选**。
-           作者原话："我选择了一键选新版 以及选择了保留只有我有 结果发现还有一些条目 两边不同的条目
-           它还是没有被勾选…那些条目就是同时有开关变化 同时又有两边不同的那些条目"。
-           实测量级（`e2e/tmp/w17c-real-flow.js`，作者本机 11 份真预设两两组合 110 对）：
-           **58 对**里有这种条目一键之后仍挂着"待处理"（例：V0811 → 余温V0917 的「🔢字数要求」注入深度 4→2、
-           「📃创作契约📃」注入位置有/无）—— 而且这种条目在行里连一颗选项都没有（见 `itemHtml` 的
-           `hasDiff || it.renamed` 分支）⇒ 用户"没有办法选择"。 */
-        const switchOnly = both && it.status === PM.STATUS.SAME && !!it.enabledDiff;
-        if (switchOnly) {                       // 只有开关不同 → 只动开关
-            out[it.key] = { ...cur, enabled: s };
-            continue;
-        }
-        out[it.key] = { ...cur, source: s, blockDecision: {}, customText: '', customEdited: false };
-        if (both && it.enabledDiff) out[it.key].enabled = s;   // 正文 + 开关都不同 → 一起取这一版
-        /* ★W99-甲：**名字那一维也一起落**（"一键全按这一版"本来就是"所有维度都按它"）——
-           不补这一句，改完内核判据（名字必选）之后，一键完还会剩一堆"改了名字"的条目挂着「待我处理」
-           （作者原话要的是选完就清干净：那个计数得选完才归零）。 */
-        if (both && it.renamed) out[it.key].name = s;
+        out[it.key] = promptSideDecision(it, cur, s);
     }
     return out;
 }
@@ -4020,14 +4037,17 @@ function bulkDecisions(items, decisions, side) {
  *  @param {Object} decisions S.decisions
  *  @returns {'mine'|'next'|null} null = 没形成统一态（高亮不亮；这时点那一颗 = 按那一版定，**不是**取消） */
 function bulkSideModeOf(items, decisions) {
-    const arr = (items || []).filter(it => it && !it.patchReview && PM.needsChoice(it) && !(it.mine && !it.next));
+    if ((items || []).some(it => it?.patchSwitchKnown && !PM.needsChoice(it)
+        && typeof decisions?.[it.key]?.enabled === 'boolean'
+        && decisions[it.key].enabled !== it.next?.enabled)) return null;
+    const arr = (items || []).filter(it => it && canBulkPrompt(it) && PM.needsChoice(it) && !(it.mine && !it.next));
     if (!arr.length) return null;
     let mine = 0, next = 0;
     for (const it of arr) {
         const d = (decisions || {})[it.key] || {};
-        const switchOnly = !!(it.mine && it.next && it.status === PM.STATUS.SAME && it.enabledDiff);
-        const v = switchOnly ? d.enabled : d.source;
-        if (v === 'mine') mine++; else if (v === 'next') next++;
+        if (promptChoiceMatches(it, d, 'mine')) mine++;
+        else if (promptChoiceMatches(it, d, 'next')) next++;
+        else return null;
     }
     if (mine === arr.length) return 'mine';
     if (next === arr.length) return 'next';
@@ -4106,7 +4126,7 @@ function bulkRegexDecisions(items, decisions, side) {
     const mineOnlyRxKeys = [];                 // ★W14 ①：被排除的"只有我有的"（调用方据此清 regexTouched）
     out.__mineOnlyRxKeys = mineOnlyRxKeys;     // （挂在返回值上，不改这个函数的调用签名）
     for (const it of (items || [])) {
-        if (!it || it.patchReview || !PM.regexNeedsChoice(it)) continue;
+        if (!it || !canBulkRegex(it) || !PM.regexNeedsChoice(it)) continue;
         /* ★W14 ①（与条目侧同一条纪律，见 `bulkDecisions` 里那段）：**「只有我有的」正则一键不碰**，
            并且把残留选择清洗掉 —— 由调用方 `bulkRxApplyNow` 把它从 `S.regexTouched` 里摘掉、决策回内核兜底值
            （正则这边的"还没选"记在"你亲手点过"那份名单上，跟条目侧 `{source:null}` 是同一件事的两种记法）。 */
@@ -4183,7 +4203,7 @@ function mineOnlyRxModeOf(items, decisions, touched) {
  *  @param {Object} touched S.regexTouched（"你亲手点过"那份名单）
  *  @returns {'mine'|'next'|null} null = 没形成统一态（高亮不亮；这时点那一颗 = 按那一版定，**不是**取消） */
 function bulkRxModeOf(items, decisions, touched) {
-    const arr = (items || []).filter(it => it && !it.patchReview && PM.regexNeedsChoice(it) && it.kind !== 'mineOnly');
+    const arr = (items || []).filter(it => it && canBulkRegex(it) && PM.regexNeedsChoice(it) && it.kind !== 'mineOnly');
     if (!arr.length) return null;
     let mine = 0, next = 0;
     for (const it of arr) {
@@ -4193,6 +4213,7 @@ function bulkRxModeOf(items, decisions, touched) {
            同一个口径 —— 预填去掉之后，"点过"与"有值"本来就是同一件事）。名字那一维不参与"全在旧版/新版"的
            判定（这一键管的是内容与开关；名字是独立的一维）。 */
         const v = switchOnly ? d.enabled : d.use;
+        if (!PM.regexItemDecided(it, d) || (it.disabledDiff && d.enabled !== v) || (it.nameChanged && d.name !== v)) return null;
         if (v === 'mine') mine++; else if (v === 'next') next++;
         else return null;                                     // 还有没定过的 ⇒ 没形成统一态
     }
@@ -4217,7 +4238,7 @@ function defaultRegexDecisions(items) {
  *  ★"再点一次同一颗"只是回到"还没选"，**不是**还原到你点之前的样子（`defaultDecisions`）——
  *    所以这一层确认框是**必需的**：不可撤销的动作不能悄悄的做。 */
 function bulkLossOf(items, decisions) {
-    items = (items || []).filter(it => !it.patchReview);
+    items = (items || []).filter(it => it && canBulkPrompt(it));
     const dflt = defaultDecisions(items);
     let picked = 0, edited = 0;
     for (const it of (items || [])) {
@@ -4225,7 +4246,7 @@ function bulkLossOf(items, decisions) {
         const cur = (decisions || {})[it.key] || {};
         const d = dflt[it.key] || {};
         if ((cur.source || null) !== (d.source || null) || cur.enabled !== d.enabled
-            || Object.keys(cur.blockDecision || {}).length) picked++;
+            || cur.name !== d.name || Object.keys(cur.blockDecision || {}).length) picked++;
         if (cur.customEdited || (typeof cur.customText === 'string' && cur.customText)) edited++;
     }
     return { picked, edited };
@@ -4249,9 +4270,9 @@ function bulkApply(side) {
     if (!an || !(an.items || []).length) { toast('warning', '先点「开始对比」跑出结果再用这颗按钮'); return; }
     const s = side === 'next' ? 'next' : 'mine';
     if (sideModeAllNow(s)) {                                 // ★再点同一颗 = 取消全选（回到默认态，**两摊一起**）
-        S.decisions = { ...S.decisions, ...defaultDecisions(an.items.filter(it => !it.patchReview)) };            // 这一步已经把"只有我有的"一起清回"还没选"了
+        S.decisions = { ...S.decisions, ...defaultDecisions(an.items.filter(it => canBulkPrompt(it) && (PM.needsChoice(it) || it.patchState === 'included' || !it.patchState))) };            // 这一步已经把"只有我有的"一起清回"还没选"了
         S.keepVisible = {};
-        const protectedRx = new Set((S.regexItems || []).filter(it => it.patchReview).map(it => it.key));
+        const protectedRx = new Set((S.regexItems || []).filter(it => !canBulkRegex(it)).map(it => it.key));
         S.regexDecisions = Object.fromEntries(Object.entries(S.regexDecisions || {}).filter(([key]) => protectedRx.has(key)));   // ★W103：正则那摊也回"还没选"
         S.regexTouched = Object.fromEntries(Object.entries(S.regexTouched || {}).filter(([key]) => protectedRx.has(key)));
         S.regexPos = null;
@@ -4334,8 +4355,8 @@ function sideModeAllNow(s) {
        时整支恒 false ⇒ ① 那两颗"一键"**点了永远不亮**（用户看不出点没点上）；
        ② 再点同一颗**取消不掉**（第二下变成又按一遍）—— 两条都与条目包上的手感不一致（作者要的"统一控制"）。
        ★"有一摊要选就那一摊必须统一"的老口径一个字没动；两摊都没要选的 ⇒ 照旧 false（不许误亮高亮）。 */
-    const itemsNeed = items.some(it => it && !it.patchReview && PM.needsChoice(it) && !(it.mine && !it.next));
-    const rxNeeds = rxs.some(it => it && !it.patchReview && PM.regexNeedsChoice(it) && it.kind !== 'mineOnly');
+    const itemsNeed = items.some(it => it && canBulkPrompt(it) && PM.needsChoice(it) && !(it.mine && !it.next));
+    const rxNeeds = rxs.some(it => it && canBulkRegex(it) && PM.regexNeedsChoice(it) && it.kind !== 'mineOnly');
     if (!itemsNeed && !rxNeeds) return false;
     if (itemsNeed && bulkSideModeOf(items, S.decisions) !== s) return false;
     if (!rxNeeds) return true;
@@ -4347,12 +4368,14 @@ function bulkApplyNow(s) {
     const rx = bulkRxApplyCore(s);
     renderResult(); renderFoot();
     const parts = [];
+    const pending = PM.pendingCount((S.analysis || {}).items || [], S.decisions)
+        + PM.pendingRegexCount(S.regexItems || [], S.regexDecisions);
     if (it.n) parts.push('条目 ' + it.n + ' 条');
     if (rxItemsN()) parts.push('正则 ' + rx.n + ' 条');
-    toast('success', (s === 'next' ? '全部按新版定了' : '全部按你的（旧版）定了')
+    toast('success', (s === 'next' ? '已选新版' : '已选旧版')
         + '：' + (parts.length ? parts.join(' · ') : '没有要定')
         + ((it.diff === it.n && rx.diff === rx.n) ? '' : '（其中条目 ' + it.diff + ' 条有变化）')
-        + ' —— 还能逐条改，最后点「生成新预设」才写盘');
+        + (pending ? ' · 还有 ' + pending + ' 条待选' : ' · 可逐条调整'));
     console.info('[预设更新器] 一键' + (s === 'next' ? '选新版' : '选旧版'),
         { 条目覆盖: it.n, 条目有变化: it.diff, 正则覆盖: rx.n, 正则有变化: rx.diff, 待处理: PM.pendingCount((S.analysis || {}).items || [], S.decisions) });
 }
@@ -4438,7 +4461,7 @@ function mineOnlyApply(mode) {
  *    （`S.regexTouched`，Wave G ④ 记的那一份）；
  *  · `moved`  = 你手选过「插在哪一条正则后面」（`S.regexPlace`）—— 一键按新版会把它清掉（那条已经不在原地）。 */
 function bulkRxLossOf(items, decisions, touched, place) {
-    items = (items || []).filter(it => !it.patchReview);
+    items = (items || []).filter(it => it && canBulkRegex(it));
     const dflt = defaultRegexDecisions(items);
     let picked = 0, moved = 0;
     for (const it of (items || [])) {
@@ -4615,8 +4638,8 @@ function renderResult() {
        ★W103：判据扩到两摊（条目 + 正则都落在这一版才算亮）。 */
     const bulkActive = sideModeAllNow('mine') ? 'mine' : (sideModeAllNow('next') ? 'next' : null);
     const bulkBtns = chooseable ? bulkBtnsHtml(bulkActive, 'ywpu-bulk-mine', 'ywpu-bulk-next',
-        '每一条都按你的（旧版）来：新版删掉的**保留**、只有我有的**留着**、开关**还原旧状态**、两边都改过的**整条用我的**。★会覆盖你已经逐条挑过的选择与你手改过的文字（不可撤销）。范围 = **全部条目 + 全部正则**（这条线现在管全部），不管你现在筛没筛。再点一次同一颗 = 全部取消选择（回到「还没选」，**不是**还原）',
-        '每一条都按新版来：新版新增的**加进来**、新版删掉的**跟随删除**、开关**以新为准**、两边都改过的**整条用新版**。★会覆盖你已经逐条挑过的选择与你手改过的文字（不可撤销）。范围 = **全部条目 + 全部正则**（这条线现在管全部），不管你现在筛没筛。★点「一键选新版」时**不碰「只有我有的」**（那几条要你自己点右边那两颗）。再点一次同一颗 = 全部取消选择（回到「还没选」，**不是**还原）', MO) : '';
+        '选用已匹配条目的本机内容和开关。改过的选择会被覆盖。需核对的条目可单独选。再次点击可取消。',
+        '选用已匹配条目的新版内容和开关，加入可确认的新条目。改过的选择会被覆盖。需核对的条目可单独选。再次点击可取消。', MO) : '';
     /* ★★W106 ②（作者原话："这个条目状态放进最左边对比结果旁边；点击后它的折叠区域还在原地；再点击一次就收起"）：
        图例（`.ywpu-legend-fold`）**又搬了一次** —— 从"面板右上角（绝对定位）"搬进**窗口头标题那一行**
        （DOM 随之搬家：由 `buildWindow` 里的 `legendHtml()` 画；本处不再产出它）。
@@ -5352,8 +5375,8 @@ function regexFilterUI() {
         counts,
         chips: (c, active) => filterChipsHtml(c, active, 'data-rxfilter'),
         bulk: (active) => bulkBtnsHtml(active, 'ywpu-rx-bulk-mine', 'ywpu-rx-bulk-next',
-            '每一条正则都按你的（旧版）来：新版删掉的**保留**、只有我有的**留着**、开关**还原旧状态**、两边都改过的**整条用我的**。★会覆盖你逐条挑过的正则选择与你手选的插入点（不可撤销）。范围 = **全部正则 + 全部条目**（这条线现在管全部），不管你现在筛没筛。再点一次同一颗 = 全部取消选择（回到「还没选」，**不是**还原）',
-            '每一条正则都按新版来：新版新增的**加进来**、只有我有的**跟随删除**、开关**以新为准**、两边都改过的**整条用新版**。★会覆盖你逐条挑过的正则选择与你手选的插入点（不可撤销）。范围 = **全部正则 + 全部条目**（这条线现在管全部），不管你现在筛没筛。★点「一键选新版」时**不碰「只有我有的」**（那几条要你自己点右边那两颗）。再点一次同一颗 = 全部取消选择（回到「还没选」，**不是**还原）', moRx),
+            '选用已匹配条目的本机内容和开关。改过的选择会被覆盖。需核对的条目可单独选。再次点击可取消。',
+            '选用已匹配条目的新版内容和开关，加入可确认的新条目。改过的选择会被覆盖。需核对的条目可单独选。再次点击可取消。', moRx),
     };
 }
 
@@ -6096,6 +6119,7 @@ function resultNote(it, dec) {
  *    （那是真内容，展开能看见它；要求是"没有更多的内容"⇒ 有内容就不算）。 */
 function expandableItem(it) {
     if (!it) return false;
+    if (S.nextFrom === 'store' && typeof (it.next || it.mine)?.enabled === 'boolean') return true;
     if (it.mine && it.next) {
         if (it.renamed || it.enabledDiff) return true;                 // 名字 / 开关那两维要挑
         if (it.diff && (it.diff.add || it.diff.del)) return true;      // 有内容差异
@@ -6385,7 +6409,14 @@ const backRow = () => '<div class="ywpu-backrow"><button class="ywpu-btn ywpu-ba
 function dimChoiceHtml(it, dec) {
     if (!it || !it.mine || !it.next) return '';
     const grp = (dim, which, value) => {
-        const on = (dim === 'name') ? (dec.name === which) : (dec.enabled === which);
+        const same = it.mine.enabled === it.next.enabled;
+        const selected = dim === 'name' ? dec.name : dec.enabled;
+        const on = selected === which || (dim === 'en' && (
+            typeof selected === 'boolean' && !same && selected === (which === 'mine' ? it.mine.enabled : it.next.enabled)
+            || selected == null && same && (!it.patchState || it.patchSwitchKnown) && which === 'next'));
+        if (dim === 'en' && which === 'next' && it.patchState && !it.patchSwitchKnown && !it.enabledDiff) {
+            return '<div class="ywpu-grp ywpu-grp-next" data-act="noop" aria-disabled="true"><span class="ywpu-grp-lab">新版</span><div class="ywpu-grp-rows"><div class="ywpu-pl ywpu-pl-grp">未提供</div></div></div>';
+        }
         const lab = which === 'mine' ? '旧版' : '新版';
         return `<div class="ywpu-grp ywpu-grp-${which}${on ? ' ywpu-on' : ''}" data-act="dim-${dim}-${which}" title="点这里 = 结果里用${lab}（再点一次 = 取消）">`
             + `<span class="ywpu-grp-lab">${lab}</span><div class="ywpu-grp-rows"><div class="ywpu-pl ywpu-pl-grp">${esc(String(value))}</div></div>`
@@ -6400,18 +6431,24 @@ function dimChoiceHtml(it, dec) {
             + grp('name', 'mine', it.mine.name || '（没名字）') + grp('name', 'next', it.next.name || '（没名字）')
             + '</div></div>');
     }
-    if (it.enabledDiff) {
+    if (it.enabledDiff || (S.nextFrom === 'store' && typeof it.mine.enabled === 'boolean' && typeof it.next.enabled === 'boolean')) {
         /* ★W101-甲②（作者原话："展开里那句 `旧版 关（你原来是关的）/ 新版 开（新预设里是开的）`
            ⇒ 改成 `旧版 OFF` / `新版 ON`"）：两组的值**只写 ON / OFF**，括号里那半句解释去掉。
            组标签本来就是「旧版 / 新版」⇒ 连起来正好读成"旧版 OFF / 新版 ON"。 */
         const mv = it.mine.enabled !== false ? 'ON' : 'OFF';
         const nv = it.next.enabled !== false ? 'ON' : 'OFF';
-        out.push('<div class="ywpu-patch ywpu-k-dim" data-dim="en" data-decided="' + ((dec.enabled === 'mine' || dec.enabled === 'next' || typeof dec.enabled === 'boolean') ? 1 : 0) + '">'
+        out.push('<div class="ywpu-patch ywpu-k-dim" data-dim="en" data-decided="' + ((!it.enabledDiff || dec.enabled === 'mine' || dec.enabled === 'next' || typeof dec.enabled === 'boolean') ? 1 : 0) + '">'
             + '<span class="ywpu-patch-tag">开关</span><div class="ywpu-patch-body">'
             + grp('en', 'mine', mv) + grp('en', 'next', nv)
-            + '</div></div>');
+            + (!it.enabledDiff && S.nextFrom === 'store' ? resultSwitchHtml(it, dec) : '') + '</div></div>');
     }
     return out.length ? '<div class="ywpu-dims">' + out.join('') + '</div>' : '';
+}
+
+function resultSwitchHtml(it, dec) {
+    const on = enabledOf(it, dec);
+    return '<div class="ywpu-pickbar"><button type="button" class="ywpu-btn ywpu-mini" data-act="result-toggle-enabled" aria-pressed="'
+        + on + '">结果开关：' + (on ? '开' : '关') + '</button></div>';
 }
 
 function renderEffect(it, dec) {
@@ -6425,7 +6462,9 @@ function renderEffect(it, dec) {
        与 ② ⑤ 排成他给的那一条竖线。
        ★W100-乙-1 的"放在最前面"仍然成立：③④ 依旧在**内容对比（⑤）之前**，只是现在排在 ①② 之后。
        ★W101-甲⑤（作者原话："删掉这一句：点有底色的地方 = 换成另一边"）：那枚 `.ywpu-note` 整颗删掉。 */
-    const dims = dimChoiceHtml(it, dec);
+    let dims = dimChoiceHtml(it, dec);
+    if (S.nextFrom === 'store' && (!it.mine || !it.next || typeof it.mine.enabled !== 'boolean' || typeof it.next.enabled !== 'boolean')
+        && typeof (it.next || it.mine)?.enabled === 'boolean') dims += resultSwitchHtml(it, dec);
     /* ② 那颗 chip 的 HTML —— 文案按作者本轮口径（"还有X处**没选**"；选完那档跟着说"都选过了"）。
        ★W101：`syncItemChips()` 里那两处就地刷新用的是**同一份文案**（三处一起改，别落下）。
        ★★写成一个**吃 pg 的函数**（不是先算好）：`decideProgress()` 里要走 `blocksOf()`，
@@ -7021,6 +7060,11 @@ function handleItemAction(key, act) {
         commitItemEdit(key);
         return;
     }
+    if (act === 'result-toggle-enabled') {
+        S.decisions[key] = { ...cur, enabled: !enabledOf(it, cur) };
+        commitItemEdit(key);
+        return;
+    }
     if (act === 'opt-en-toggle') {          // 拨钮：在"跟新版 / 跟我的"之间切换
         const cur2 = cur.enabled === 'mine' ? 'mine' : 'next';
         const only = !(it.diff && (it.diff.add || it.diff.del));
@@ -7491,9 +7535,10 @@ function renderOrderView() {
      *  逐处挑过的选择 + 手改过的文字），而且"再点一次"只是回到"还没选"、**不是还原** ⇒
      *  真会丢东西（勾中的那几条里有人工痕迹）时**先弹一次确认**；干干净净的照旧一点就动（不添麻烦）。 */
     function bulkUseSide(act, keys) {
-        keys = keys.filter(k => !an.items.find(it => it.key === k)?.patchReview);
-        if (!keys.length) { toast('info', '这些条目需要逐条选择。'); return; }
-        const allAlready = keys.every(k => (S.decisions[k] || {}).source === act);
+        const items = an.items.filter(it => keys.includes(it.key) && canBulkPrompt(it));
+        if (!items.length) { toast('info', '这些条目需要逐条选择。'); return; }
+        keys = items.map(it => it.key);
+        const allAlready = items.every(it => promptChoiceMatches(it, S.decisions[it.key] || {}, act));
         const lab = act === 'mine' ? '我的' : '新版';
         const dirty = keys.filter(k => {
             const c = S.decisions[k] || {};
@@ -7505,18 +7550,22 @@ function renderOrderView() {
                 '点「确定」：这 ' + keys.length + ' 条全按' + lab + '来 —— 逐处挑的选择会被改掉、手改的字会没（**不可撤销**）。',
                 '点「算了」：什么都不做，你的选择原样留着。'
                     + '（"再点一次"只回到「还没选」，**不是**把刚才那些还回来。）',
-            ], { ok: '全部用' + lab, cancel: '算了' }).then(ok => { if (ok) bulkUseSideNow(act, keys); else toast('info', '没有动：你的选择原样留着'); });
+            ], { ok: '全部用' + lab, cancel: '算了' }).then(ok => { if (ok) bulkUseSideNow(act, items, allAlready); else toast('info', '没有动：你的选择原样留着'); });
             return;
         }
-        bulkUseSideNow(act, keys);
+        bulkUseSideNow(act, items, allAlready);
     }
-    function bulkUseSideNow(act, keys) {
-        const allAlready = keys.every(k => (S.decisions[k] || {}).source === act);
-        for (const key of keys) {
+    function bulkUseSideNow(act, items, allAlready) {
+        for (const item of items) {
+            const key = item.key;
             S.keepVisible[key] = true;
-            S.decisions[key] = { ...(S.decisions[key] || {}), source: allAlready ? null : act, blockDecision: {}, customText: '', customEdited: false };
+            const current = S.decisions[key] || {};
+            if (allAlready && (item.enabledDiff || item.patchSwitchKnown)) delete current.enabled;
+            if (allAlready && item.renamed) delete current.name;
+            S.decisions[key] = allAlready ? { ...current, source: null, blockDecision: {}, customText: '', customEdited: false }
+                : promptSideDecision(item, current, act);
         }
-        toast('success', (allAlready ? '已撤销：' : (act === 'mine' ? '已全用我的：' : '已全用新版：')) + keys.length + ' 条'
+        toast('success', (allAlready ? '已撤销：' : (act === 'mine' ? '已全用我的：' : '已全用新版：')) + items.length + ' 条'
             + (allAlready ? '（★这不是还原：逐处挑的选择、手改的字都不会回来）' : ''));
         renderOrderView(); renderFoot();
     }
@@ -7570,10 +7619,10 @@ function renderOrderView() {
            现在：没勾选 → 只留一句灰字提示 + 全选 + ＋新建条目 + 筛选有变化的 + 看顺序对比（一行）；
                  勾了 → 其余批量动作（`ywpu-bulk`）才出现。
            ★DOM 里**十颗按钮一直在**（只加 `ywpu-bulk` 由 CSS 收起）—— 程序化 `.click()` 与老断言不受影响。 */
-        const selKeys = (S.selIdents || []).map(id => keyByIdent.get(String(id))).filter(Boolean);
-        const allSel = selKeys.length > 0;
-        const allMine = allSel && selKeys.every(k => (S.decisions[k] || {}).source === 'mine');
-        const allNext = allSel && selKeys.every(k => (S.decisions[k] || {}).source === 'next');
+        const selKeys = new Set((S.selIdents || []).map(id => keyByIdent.get(String(id))));
+        const applicable = an.items.filter(it => selKeys.has(it.key) && canBulkPrompt(it));
+        const allMine = applicable.length > 0 && applicable.every(it => promptChoiceMatches(it, S.decisions[it.key] || {}, 'mine'));
+        const allNext = applicable.length > 0 && applicable.every(it => promptChoiceMatches(it, S.decisions[it.key] || {}, 'next'));
         /* ★Wave W9-5：判"是不是已经全选"也用**看得见的那一份**（与「全选」按钮的行为同一个判据 ——
            改前按全量行判，筛选开着时屏幕上明明还有没勾的、按钮却已经写着「取消全选」= 名不副实）。 */
         const everySelected = vis
@@ -10504,7 +10553,7 @@ function protectedPromptOps(pack, mine, snapshotForAdd) {
             const on = enabled ?? (mode === 'add');
             const snap = snapshotForAdd({ ...entry, ...(row.fields || {}) }, name, newText, on);
             snap.entry.enabled = on;
-            const add = { op:'add', key, name, entry:snap.entry, enabled:on, place:row.place || {}, ...(review ? { review } : {}) };
+            const add = { op:'add', key, name, entry:snap.entry, enabled:on, authorEnabled:enabled, place:row.place || {}, ...(review ? { review } : {}) };
             if (snap.defaulted.length && mode !== 'add') defaulted.push({ name, fields:snap.defaulted });
             ops.push(add);
             if (plannedKey && !plannedAdds.has(plannedKey)) plannedAdds.set(plannedKey, add);
@@ -10514,7 +10563,7 @@ function protectedPromptOps(pack, mine, snapshotForAdd) {
         const targetId = String(target.identifier);
         const authorRename = oldKey !== nameKey;
         const finalName = authorRename ? name : target.name;
-        const context = { key, name:finalName, targetId, place:row.place || {}, wasName:target.name };
+        const context = { key, name:finalName, targetId, place:row.place || {}, wasName:target.name, authorEnabled:enabled };
         if (mode === 'remove') {
             ops.push({ ...context, op:'remove', base:oldText,
                 review:tagged('remove','补丁要求移除这条。确认后才从结果里删除。') });
