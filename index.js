@@ -382,7 +382,7 @@ function ywEnsureSwipesFallback(message) {
 /* ★W279b（2026-10-29 · 作者口令"推送记得升版本"）：1.46.147 → **1.46.148**（随 W279a 戳补救一起推；自更新触发靠本号 + manifest 成对升） */
 /* ★W288（2026-11-04 · 作者报「完整生成后又自己重来，横幅挂着 这次没生成出内容」）：1.46.148 → **1.46.149**
    （修 800ms 失败检查不取消 ⇒ 新一代开始后被旧定时器误判；见下方 __genSeq 注释） */
-const PLUGIN_VERSION = '1.46.423'; // 与 manifest.json version 同步（提前声明到文件顶部：下方加载日志要引用它；原先声明在 ~1942 行会触发 TDZ 报错导致插件整体加载失败）
+const PLUGIN_VERSION = '1.46.424'; // 与 manifest.json version 同步（提前声明到文件顶部：下方加载日志要引用它；原先声明在 ~1942 行会触发 TDZ 报错导致插件整体加载失败）
 console.log("[余温工具箱] v" + PLUGIN_VERSION + " 已加载（中/英/韩；兼容 ST 1.13 起（1.13.0 / 1.13.5 / 1.14.0 / …/ 1.19 逐档实证可加载，见 W142）× 旧WebView；标签修复拆分 tag-fixer.js）");
 const extensionName = "kimi_reasoning_injector";
 const defaultSettings = {
@@ -601,8 +601,8 @@ const UI = {
         rerollBodyMarker: "正文出现",
         rerollBodyMarkersHint: "只检测正文（不检测思维链）：正文一出现下面这些内容 → 立即停止并重roll开新分支。留空=关闭该功能。",
         rerollLimitLabel: "连续自动重roll上限：", rerollTimes: " 次", rerollMinTokensLabel: "阈值", rerollMinTokensHint: "",
-        vertexRegionLabel: "允许更改 Vertex 选区", vertexRegionAuto: "自动切换",
-        vertexRegionHint: "仅支持 Vertex 服务账号直连的 Gemini。自动遇到 429 才切区，手动选区从第一条起固定发送。us / eu 需要酒馆支持多区域地址。",
+        vertexRegionLabel: "Vertex区域", vertexRegionAuto: "自动切换",
+        vertexRegionHint: "勾选自动切换时，PVP(429)时自动帮你切换下一个区，手动选区则是固定区域。",
         vertex429Attempt: "Vertex 区域改为 {region}，尝试中",
         rerollWarning: "注意：多个用英文逗号 , 分隔，不区分大小写；玩极端的内容时，容易出现英文思维链，英文思维链大概率道歉，但中文思维链也有道歉几率，只是比较低！你要多关注下手动截断。",
         foldHeightLabel: "思维链区域固定高度滚动", foldHeightHint: "给思维链区域加最大高度 + 滚动条（长思维链不再撑爆楼层；注入等效自定义 CSS）",
