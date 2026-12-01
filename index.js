@@ -382,7 +382,7 @@ function ywEnsureSwipesFallback(message) {
 /* ★W279b（2026-10-29 · 作者口令"推送记得升版本"）：1.46.147 → **1.46.148**（随 W279a 戳补救一起推；自更新触发靠本号 + manifest 成对升） */
 /* ★W288（2026-11-04 · 作者报「完整生成后又自己重来，横幅挂着 这次没生成出内容」）：1.46.148 → **1.46.149**
    （修 800ms 失败检查不取消 ⇒ 新一代开始后被旧定时器误判；见下方 __genSeq 注释） */
-const PLUGIN_VERSION = '1.46.430'; // 与 manifest.json version 同步。
+const PLUGIN_VERSION = '1.46.435'; // 与 manifest.json version 同步。
 const { RegexProvider, runRegexScript } = ST_Regex;
 console.log("[余温工具箱] v" + PLUGIN_VERSION + " 已加载（中/英/韩；兼容 ST 1.13 起（1.13.0 / 1.13.5 / 1.14.0 / …/ 1.19 逐档实证可加载，见 W142）× 旧WebView；标签修复拆分 tag-fixer.js）");
 const extensionName = "kimi_reasoning_injector";
@@ -443,6 +443,9 @@ const defaultSettings = {
     yuwenStreamFold: true,           // 正文流式更新时保留余温思维框的开合状态
     keepScrollOnGenerate: true,      // 生成完成保持聊天滚动位置（防 ST finalize 重排跳顶）
     reasoningTimer: true,            // 原生思维链实时计时：思考中显示秒数，结束定格精确秒
+    yuwenShowFirstText: true,
+    yuwenShowLast: true,
+    yuwenShowTokens: true,
     mutterVibrate: false,           // 完整生成时同时震动提醒（Android 有效，桌面/iOS 自动跳过；默认关）
     mutterTrigger: 'marker',        // 提醒时机：marker=检测到截断标记才提醒（K3/余温预设）| done=输出完成即提醒（不用截断标记的模型）
     clineProviderEnabled: false,     // Cline 提供商指定：请求注入 providerOptions.gateway.only
@@ -612,7 +615,8 @@ const UI = {
         yuwenStreamFoldLabel: "流式生成时可展开余温思维链",
         thinkingLive: "思考中 {s}", thinkingDone: "思考 {s}", yuwenFoldClose: "收起",
         miscLabel: "其他功能", keepScrollLabel: "生成完成保持滚动位置", keepScrollHint: "ST 生成完成会重建消息 DOM 导致滚动条跳到楼层顶部，开启后保持你正在看的位置（流式结束时恢复）",
-        reasoningTimerLabel: "思维链实时计时（思考中显示秒数）", reasoningTimerHint: "原生思维链实时计秒。余温思维框显示首字用时和思维笔记写了多久。",
+        reasoningTimerLabel: "原生思维链实时计时", reasoningTimerHint: "显示酒馆原生思维链的秒数。",
+        yuwenMetricsLabel: "余温思维框显示", yuwenMetricsHint: "Last 是首字到正文开始的用时。Tokens 只估算折起来的笔记。",
         autoStopLabel: "检测到结束标记自动截断",
         autoStopMarkerLabel: "截断标记", autoStopFromLabel: "起始标记",
         /* ★W275：标签对勾选（作者 2026-10-29） */
@@ -700,7 +704,8 @@ const UI = {
         foldHeightLabel: "Fixed-height scroll for reasoning", foldHeightHint: "Give the reasoning area a max-height + scrollbar (long CoT won't blow up the message; same as injecting custom CSS)",
         showTpsLabel: "Show generation speed (t/s) on messages", showTpsHint: "Shows tokens per second next to the token counter (tokens ÷ generation time), same data source as the AI reply timer",
         yuwenStreamFoldLabel: "Expand Yuwen reasoning while streaming",
-        thinkingLive: "Thinking {s}", thinkingDone: "Thought for {s}", yuwenFoldClose: "Collapse", reasoningTimerLabel: "Live reasoning timer (seconds while thinking)", reasoningTimerHint: "Times native reasoning live. The Yuwen panel shows first text latency and how long the writing notes took.",
+        thinkingLive: "Thinking {s}", thinkingDone: "Thought for {s}", yuwenFoldClose: "Collapse", reasoningTimerLabel: "Live native reasoning timer", reasoningTimerHint: "Shows the elapsed time for native reasoning.",
+        yuwenMetricsLabel: "Yuwen thinking panel", yuwenMetricsHint: "Last measures from first text to the story. Tokens estimates the folded notes.",
         miscLabel: "Other", keepScrollLabel: "Keep scroll position after generation", keepScrollHint: "ST rebuilds message DOM on finish which snaps the scrollbar to the top; enable to keep your current reading position (restored when streaming ends)",
         autoStopLabel: "Auto-Stop on End Marker",
         autoStopMarkerLabel: "Stop Marker", autoStopFromLabel: "Start Marker",
@@ -787,7 +792,8 @@ const UI = {
         foldHeightLabel: "사고 영역 고정 높이 스크롤", foldHeightHint: "사고 영역에 최대 높이 + 스크롤바 추가 (긴 CoT가 메시지를 부풀리지 않음; 커스텀 CSS 주입과 동일)",
         showTpsLabel: "메시지에 생성 속도 표시 (t/s)", showTpsHint: "token 수 옆에 초당 token 수 표시 (token 수 ÷ 생성 시간), AI 응답 타이머와 같은 데이터 소스",
         yuwenStreamFoldLabel: "스트리밍 중 여온 사고 과정 펼치기",
-        thinkingLive: "사고 중 {s}", thinkingDone: "사고 {s}", yuwenFoldClose: "접기", reasoningTimerLabel: "사고 실시간 타이머(초 표시)", reasoningTimerHint: "기본 추론 시간을 실시간으로 표시합니다. 여온 패널에는 첫 글자까지 걸린 시간과 창작 노트를 쓴 시간을 표시합니다.",
+        thinkingLive: "사고 중 {s}", thinkingDone: "사고 {s}", yuwenFoldClose: "접기", reasoningTimerLabel: "기본 추론 실시간 타이머", reasoningTimerHint: "기본 추론 시간을 실시간으로 표시합니다.",
+        yuwenMetricsLabel: "여온 사고 패널", yuwenMetricsHint: "Last는 첫 글자부터 본문 시작까지의 시간입니다. Tokens는 접힌 노트의 추정 토큰 수입니다.",
         miscLabel: "기타 기능", keepScrollLabel: "생성 완료 후 스크롤 위치 유지", keepScrollHint: "ST는 완료 시 메시지 DOM을 재구성해 스크롤바가 맨 위로 튑니다. 켜면 보고 있던 위치를 유지합니다 (스트리밍 종료 시 복원)",
         autoStopLabel: "종료 마커 감지 시 자동 중단",
         autoStopMarkerLabel: "중단 마커", autoStopFromLabel: "시작 마커",
@@ -1074,6 +1080,9 @@ if (settings.showTps === undefined) settings.showTps = true;
 if (settings.yuwenStreamFold === undefined) settings.yuwenStreamFold = defaultSettings.yuwenStreamFold;
 if (settings.keepScrollOnGenerate === undefined) settings.keepScrollOnGenerate = true;
 if (settings.reasoningTimer === undefined) settings.reasoningTimer = true;
+for (const key of ['yuwenShowFirstText', 'yuwenShowLast', 'yuwenShowTokens']) {
+    if (settings[key] === undefined) settings[key] = defaultSettings[key];
+}
 
 if (settings.customModels === undefined) settings.customModels = defaultSettings.customModels;
 if (settings.customModelSelection === undefined) settings.customModelSelection = defaultSettings.customModelSelection;
@@ -9414,6 +9423,12 @@ let yuwenFoldOpen = new WeakMap();
 const yuwenThinkingTimes = new WeakMap();
 const yuwenStreamClock = new WeakMap();
 const yuwenStreamStarts = new WeakMap();
+const YUWEN_TIMING_KEY = 'yuwen_thinking_time';
+const YUWEN_METRIC_OPTIONS = [
+    ['yuwenShowFirstText', 'First Text'],
+    ['yuwenShowLast', 'Last'],
+    ['yuwenShowTokens', 'Tokens'],
+];
 
 function yuwenFoldBranch(row) {
     const id = row?.getAttribute('mesid');
@@ -9424,7 +9439,7 @@ function yuwenFoldBranch(row) {
 
 function trackYuwenThinkingTime(text) {
     const stream = ST_Script.streamingProcessor;
-    if (!settings.enabled || !settings.reasoningTimer || !stream || stream.type === 'continue' || typeof text !== 'string' || !text) return;
+    if (!settings.enabled || !stream || stream.type === 'continue' || typeof text !== 'string' || !text) return;
     const now = Date.now();
     let clock = yuwenStreamClock.get(stream);
     if (clock === undefined) {
@@ -9473,32 +9488,96 @@ eventSource.on(event_types.CHAT_COMPLETION_SETTINGS_READY, data => {
     if (data?.stream && stream) yuwenStreamStarts.set(stream, Date.now());
 });
 
-function renderYuwenThinkingTime(branch, title) {
-    const time = branch && yuwenThinkingTimes.get(branch.message)?.get(branch.swipe);
-    const show = settings.reasoningTimer && time?.first != null && time.end != null;
-    let badges = title.querySelector(':scope > .kimi-ywcot-time');
-    if (!show) { badges?.remove(); return; }
-    if (!badges) {
-        badges = document.createElement('span');
-        badges.className = 'kimi-ywcot-time';
-        badges.innerHTML = '<span>First Text <b></b></span><span aria-hidden="true">·</span><span>Thinking Time <b></b></span>';
-        title.appendChild(badges);
+function measuredYuwenTime(clock) {
+    if (!clock || ![clock.started, clock.first, clock.end].every(Number.isFinite)) return null;
+    return {
+        firstMs: Math.max(0, clock.first - clock.started),
+        thinkingMs: Math.max(0, clock.end - clock.first),
+    };
+}
+
+eventSource.on(event_types.MESSAGE_RECEIVED, messageId => {
+    const stream = ST_Script.streamingProcessor;
+    if (!stream || stream.messageId !== Number(messageId)) return;
+    const message = ST_Script.chat?.[Number(messageId)];
+    const swipe = String(message?.swipe_id ?? 0);
+    const clock = yuwenThinkingTimes.get(message)?.get(swipe);
+    if (!clock || clock !== yuwenStreamClock.get(stream)) return;
+    const timing = measuredYuwenTime(clock);
+    if (!timing) return;
+    // ST has synced the active swipe already and will save after this event.
+    (message.extra ??= {})[YUWEN_TIMING_KEY] = timing;
+    const swipeInfo = message.swipe_info?.[Number(swipe)];
+    if (swipeInfo) (swipeInfo.extra ??= {})[YUWEN_TIMING_KEY] = timing;
+});
+
+function readYuwenTime(branch) {
+    if (!branch) return null;
+    const { message, swipe } = branch;
+    const live = measuredYuwenTime(yuwenThinkingTimes.get(message)?.get(swipe));
+    if (live) return live;
+    const swipeExtra = message.swipe_info?.[Number(swipe)]?.extra;
+    const activeExtra = String(message.swipe_id ?? 0) === swipe ? message.extra : undefined;
+    const saved = activeExtra?.[YUWEN_TIMING_KEY] ?? swipeExtra?.[YUWEN_TIMING_KEY];
+    if (Number.isFinite(saved?.firstMs) && saved.firstMs >= 0
+        && Number.isFinite(saved.thinkingMs) && saved.thinkingMs >= 0) return saved;
+    // Older replies only carry ST's first-chunk time, which can include hidden reasoning.
+    const firstTokenMs = activeExtra?.time_to_first_token ?? swipeExtra?.time_to_first_token;
+    return Number.isFinite(firstTokenMs) && firstTokenMs > 0 ? { firstMs: firstTokenMs, legacy: true } : null;
+}
+
+function restoreYuwenThinkingTitle(layout) {
+    const heading = layout.querySelector('.kimi-ywcot-heading');
+    if (heading) layout.replaceWith(...heading.childNodes);
+    else layout.remove();
+}
+
+function renderYuwenThinkingMetrics(branch, fold, title) {
+    const time = settings.yuwenShowFirstText || settings.yuwenShowLast ? readYuwenTime(branch) : null;
+    const metrics = [];
+    if (time && settings.yuwenShowFirstText) {
+        metrics.push(['first', time.legacy ? 'First Token' : 'First Text', fmtThinkingTime(time.firstMs, false)]);
     }
-    const first = fmtThinkingTime(Math.max(0, time.first - time.started), false);
-    const length = fmtThinkingTime(Math.max(0, time.end - time.first), false);
-    const [firstBadge, lengthBadge] = badges.querySelectorAll('b');
-    if (firstBadge.textContent !== first) firstBadge.textContent = first;
-    if (lengthBadge.textContent !== length) lengthBadge.textContent = length;
+    if (time && settings.yuwenShowLast) {
+        metrics.push(['last', 'Last', time.legacy ? '—' : fmtThinkingTime(time.thinkingMs, false)]);
+    }
+    if (settings.yuwenShowTokens) {
+        const notes = fold.querySelector(':scope > :is(.custom-ywcot-b, .ywcot-b)')?.textContent.trim();
+        if (notes) metrics.push(['tokens', 'Tokens', estimateTokens(notes).toLocaleString() + 't']);
+    }
+    let layout = title.querySelector(':scope > .kimi-ywcot-title-layout');
+    if (!metrics.length) {
+        if (layout) restoreYuwenThinkingTitle(layout);
+        return;
+    }
+    if (!layout) {
+        // Stream frames replace the summary. Keep layout with the injected content, even with fold controls off.
+        layout = document.createElement('span');
+        layout.className = 'kimi-ywcot-title-layout';
+        layout.style.cssText = 'display:flex;flex-direction:column;align-items:center;inline-size:100%;min-inline-size:0;gap:2px;text-align:center';
+        const heading = document.createElement('span');
+        heading.className = 'kimi-ywcot-heading';
+        heading.style.cssText = 'display:inline-flex;align-items:center;gap:9px';
+        heading.append(...title.childNodes);
+        const badges = document.createElement('span');
+        badges.className = 'kimi-ywcot-time';
+        badges.style.cssText = 'display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:2px 8px;color:color-mix(in srgb,var(--SmartThemeBodyColor,currentColor) 72%,transparent);font:italic 400 11px/1.45 system-ui,sans-serif;letter-spacing:normal';
+        layout.append(heading, badges);
+        title.appendChild(layout);
+    }
+    const badges = layout.querySelector('.kimi-ywcot-time');
+    const signature = JSON.stringify(metrics);
+    if (badges.dataset.metrics === signature) return;
+    badges.dataset.metrics = signature;
+    badges.innerHTML = metrics.map(([id, label, value]) =>
+        `<span><span class="kimi-ywcot-${id}-label">${label}</span> <b>${value}</b></span>`
+    ).join('<span aria-hidden="true">·</span>');
 }
 
 const YUWEN_FOLD_STYLE = `
 #chat details.kimi-ywcot-enhanced { border-radius: 0 !important; }
-#chat details.kimi-ywcot-enhanced > summary:has(> .kimi-ywcot-time) { display:grid; justify-items:center; justify-content:stretch; gap:2px; }
-#chat .kimi-ywcot-heading { display:inline-flex; gap:9px; align-items:center; }
-#chat .kimi-ywcot-time { display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:2px 8px;
-    color:color-mix(in srgb,var(--SmartThemeBodyColor,currentColor) 72%,transparent); font:normal 11px/1.45 system-ui,sans-serif; letter-spacing:normal; }
 #chat .kimi-ywcot-time > span { white-space:nowrap; }
-#chat .kimi-ywcot-time b { color:var(--SmartThemeBodyColor,currentColor); margin-inline-start:2px; font-weight:600; font-variant-numeric:tabular-nums; }
+#chat .kimi-ywcot-time b { color:var(--SmartThemeBodyColor,currentColor); margin-inline-start:2px; font-weight:inherit; font-style:inherit; font-variant-numeric:tabular-nums; }
 #chat .kimi-ywcot-end { display:flex; justify-content:flex-end; }
 #chat .kimi-ywcot-end button { display:inline-flex; align-items:flex-end; justify-content:flex-end; gap:6px; min-height:26px; min-width:62px;
     margin:0; padding:0 10px 5px; border:0; border-radius:0; background:none; color:var(--SmartThemeBodyColor,currentColor); opacity:.75; font:normal 12px/1.2 system-ui,sans-serif; cursor:pointer; }
@@ -9515,8 +9594,8 @@ function syncYuwenStreamFold() {
     const chat = document.getElementById('chat');
     if (!chat) return;
     const canFold = settings.enabled && settings.yuwenStreamFold;
-    const canTime = settings.enabled && settings.reasoningTimer;
-    if (!canTime) chat.querySelectorAll('.kimi-ywcot-time').forEach(badge => badge.remove());
+    const canShowMetrics = settings.enabled && YUWEN_METRIC_OPTIONS.some(([key]) => settings[key]);
+    if (!canShowMetrics) chat.querySelectorAll('.kimi-ywcot-title-layout').forEach(restoreYuwenThinkingTitle);
     if (!canFold) {
         yuwenFoldOpen = new WeakMap();
         chat.querySelectorAll('details.kimi-ywcot-enhanced').forEach(fold => {
@@ -9524,7 +9603,7 @@ function syncYuwenStreamFold() {
             fold.querySelector(':scope > .kimi-ywcot-end')?.remove();
         });
     }
-    if (!canFold && !canTime) return;
+    if (!canFold && !canShowMetrics) return;
     if (!document.getElementById('kimi-ywcot-style')) {
         const style = document.createElement('style');
         style.id = 'kimi-ywcot-style';
@@ -9613,13 +9692,7 @@ function syncYuwenStreamFold() {
                 fold.appendChild(footer);
             }
         }
-        if (!title.querySelector(':scope > .kimi-ywcot-heading')) {
-            const heading = document.createElement('span');
-            heading.className = 'kimi-ywcot-heading';
-            heading.append(...title.childNodes);
-            title.appendChild(heading);
-        }
-        renderYuwenThinkingTime(branch, title);
+        if (canShowMetrics) renderYuwenThinkingMetrics(branch, fold, title);
     }
     const observer = new MutationObserver(changes => {
         const rows = new Set();
@@ -11719,6 +11792,15 @@ ${t('showTpsLabel')}
 ${t('yuwenStreamFoldLabel')}
 </label>
 </div>
+<div style="margin-top:6px">
+    <div class="kimi-label">${t('yuwenMetricsLabel')}</div>
+    <div class="kimi-row" style="flex-wrap:wrap;gap:4px 12px">
+        ${YUWEN_METRIC_OPTIONS.map(([key, label]) => `<label class="checkbox_label">
+            <input id="${extensionName}_${key}" type="checkbox" ${settings[key] ? 'checked' : ''}/>${label}
+        </label>`).join('')}
+    </div>
+    <div class="kimi-hint">${t('yuwenMetricsHint')}</div>
+</div>
 <div class="kimi-sep"></div>
 
 <!-- ═══ 快捷入口（v1.37.40 统一样式：行高/字号/图标列一致，面板型双列）═══ -->
@@ -12870,6 +12952,13 @@ const storeBuild = 'v2.2.131';
         syncYuwenStreamFold();
         saveSettingsDebounced();
     });
+    for (const [key] of YUWEN_METRIC_OPTIONS) {
+        $("#" + extensionName + "_" + key).on("change", function () {
+            settings[key] = this.checked;
+            syncYuwenStreamFold();
+            saveSettingsDebounced();
+        });
+    }
     $("#" + extensionName + "_show_tps").on("change", function () {
         settings.showTps = $(this).is(":checked");
         saveSettingsDebounced();
@@ -13297,7 +13386,6 @@ const storeBuild = 'v2.2.131';
     });
     $("#" + extensionName + "_reasoning_timer").on("change", function () {
         settings.reasoningTimer = $(this).is(":checked");
-        syncYuwenStreamFold();
         if (!settings.reasoningTimer) stopReasoningTimer();
         else {
             startReasoningTimer(isGenerating ? 300 : 1500);
