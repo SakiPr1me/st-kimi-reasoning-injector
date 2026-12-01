@@ -382,7 +382,7 @@ function ywEnsureSwipesFallback(message) {
 /* ★W279b（2026-10-29 · 作者口令"推送记得升版本"）：1.46.147 → **1.46.148**（随 W279a 戳补救一起推；自更新触发靠本号 + manifest 成对升） */
 /* ★W288（2026-11-04 · 作者报「完整生成后又自己重来，横幅挂着 这次没生成出内容」）：1.46.148 → **1.46.149**
    （修 800ms 失败检查不取消 ⇒ 新一代开始后被旧定时器误判；见下方 __genSeq 注释） */
-const PLUGIN_VERSION = '1.46.435'; // 与 manifest.json version 同步。
+const PLUGIN_VERSION = '1.46.437'; // 与 manifest.json version 同步。
 const { RegexProvider, runRegexScript } = ST_Regex;
 console.log("[余温工具箱] v" + PLUGIN_VERSION + " 已加载（中/英/韩；兼容 ST 1.13 起（1.13.0 / 1.13.5 / 1.14.0 / …/ 1.19 逐档实证可加载，见 W142）× 旧WebView；标签修复拆分 tag-fixer.js）");
 const extensionName = "kimi_reasoning_injector";
@@ -9554,14 +9554,14 @@ function renderYuwenThinkingMetrics(branch, fold, title) {
         // Stream frames replace the summary. Keep layout with the injected content, even with fold controls off.
         layout = document.createElement('span');
         layout.className = 'kimi-ywcot-title-layout';
-        layout.style.cssText = 'display:flex;flex-direction:column;align-items:center;inline-size:100%;min-inline-size:0;gap:2px;text-align:center';
+        layout.style.cssText = 'display:flex;flex-direction:column;align-items:center;inline-size:100%;min-inline-size:0;text-align:center';
         const heading = document.createElement('span');
         heading.className = 'kimi-ywcot-heading';
         heading.style.cssText = 'display:inline-flex;align-items:center;gap:9px';
         heading.append(...title.childNodes);
         const badges = document.createElement('span');
         badges.className = 'kimi-ywcot-time';
-        badges.style.cssText = 'display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:2px 8px;color:color-mix(in srgb,var(--SmartThemeBodyColor,currentColor) 72%,transparent);font:italic 400 11px/1.45 system-ui,sans-serif;letter-spacing:normal';
+        badges.style.cssText = 'display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:1px 8px;color:color-mix(in srgb,var(--SmartThemeBodyColor,currentColor) 54%,transparent);font:italic 400 10px/1.2 system-ui,sans-serif;letter-spacing:normal';
         layout.append(heading, badges);
         title.appendChild(layout);
     }
@@ -9577,7 +9577,7 @@ function renderYuwenThinkingMetrics(branch, fold, title) {
 const YUWEN_FOLD_STYLE = `
 #chat details.kimi-ywcot-enhanced { border-radius: 0 !important; }
 #chat .kimi-ywcot-time > span { white-space:nowrap; }
-#chat .kimi-ywcot-time b { color:var(--SmartThemeBodyColor,currentColor); margin-inline-start:2px; font-weight:inherit; font-style:inherit; font-variant-numeric:tabular-nums; }
+#chat .kimi-ywcot-time b { color:inherit; margin-inline-start:2px; font-weight:inherit; font-style:inherit; font-variant-numeric:tabular-nums; }
 #chat .kimi-ywcot-end { display:flex; justify-content:flex-end; }
 #chat .kimi-ywcot-end button { display:inline-flex; align-items:flex-end; justify-content:flex-end; gap:6px; min-height:26px; min-width:62px;
     margin:0; padding:0 10px 5px; border:0; border-radius:0; background:none; color:var(--SmartThemeBodyColor,currentColor); opacity:.75; font:normal 12px/1.2 system-ui,sans-serif; cursor:pointer; }
