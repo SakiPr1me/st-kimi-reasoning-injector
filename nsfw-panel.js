@@ -1926,7 +1926,6 @@ export function nsfwStripHistory(msgs) {
             if (!m || typeof m.content !== 'string') continue;
             if (m.role !== 'assistant') continue;
             if (m.content.indexOf('data-nsfw') < 0 && m.content.indexOf('<nsfw') < 0) continue;
-            if (m.content.indexOf('nsfw_state_guide') >= 0) continue;
             const st = nsfwStripBlocks(m.content);
             if (st !== m.content) { m.content = st; changed = true; }
         }
@@ -2409,7 +2408,8 @@ export function nsfwShowSnapshot(name) {
 export function nsfwChipsRender(host, chatId) {
     try {
         const st = _getSettings() || {};
-        const auto = (st.nsfwAutoSend !== undefined) ? !!st.nsfwAutoSend : (String(st.nsfwSendMode || 'auto') === 'auto');
+        const pickLatest = nsfwCanPickLatest(st);
+        const auto = pickLatest && (st.nsfwAutoSend ?? (String(st.nsfwSendMode || 'auto') === 'auto'));
         const { bucket } = nsfwBucket(chatId);
         const names = (bucket.order || []).filter((n) => bucket.chars[n]);
         const picks = nsfwSendPicks(chatId);
@@ -2424,7 +2424,7 @@ export function nsfwChipsRender(host, chatId) {
             } catch (e) { autoPicks = []; }
         }
         host.innerHTML = names.map((n) => '<span class="yw-nsfw-sd-item">'
-            + '<input type="checkbox" data-send="' + esc(n) + '"' + ((auto ? (((autoPicks.indexOf(n) >= 0 && offNow.indexOf(n) < 0) || once.indexOf(n) >= 0)) : (picks.indexOf(n) >= 0)) ? ' checked' : '') + '/>'
+            + (pickLatest ? '<input type="checkbox" data-send="' + esc(n) + '"' + ((auto ? (((autoPicks.indexOf(n) >= 0 && offNow.indexOf(n) < 0) || once.indexOf(n) >= 0)) : (picks.indexOf(n) >= 0)) ? ' checked' : '') + '/>' : '')
             + '<b class="yw-nsfw-sd-name" data-name="' + esc(n) + '" title="点名字看最新快照">' + esc(n) + '</b></span>').join('') || '<span class="yw-nsfw-sd-empty">无档案</span>';
         host.querySelectorAll('input[data-send]').forEach((cb) => {
             const previous = cb.checked;
@@ -2442,12 +2442,22 @@ export function nsfwChipsRender(host, chatId) {
 /** AUTO 与发送名单在设置卡和悬浮条之间即时同步，不等待下次挂载。 */
 export function nsfwRefreshSendUi() {
     const st = _getSettings() || {};
+    const policy = st.nsfwEnabled ? (st.nsfwSendPolicy ?? 'latest') : 'off';
+    const hint = document.getElementById('kimi_reasoning_injector_nsfw_sender_hint');
+    if (hint) hint.textContent = _t(policy === 'latest' ? 'nsfwSenderHint' : policy === 'history' ? 'nsfwHistoryHint' : 'nsfwOffHint');
     const auto = st.nsfwAutoSend !== undefined ? !!st.nsfwAutoSend : String(st.nsfwSendMode || 'auto') === 'auto';
     const checkbox = document.getElementById('kimi_reasoning_injector_nsfw_auto');
-    if (checkbox) checkbox.checked = auto;
+    if (checkbox) {
+        checkbox.checked = auto;
+        const label = checkbox.closest('label');
+        if (label) label.style.display = nsfwCanPickLatest(st) ? '' : 'none';
+    }
     const roster = document.getElementById('kimi_reasoning_injector_nsfw_roster');
     if (roster?.firstElementChild) nsfwChipsRender(roster.firstElementChild, nsfwChatId());
     nsfwMountSender();
+}
+function nsfwCanPickLatest(st) {
+    return !!st.nsfwEnabled && (st.nsfwSendPolicy ?? 'latest') === 'latest';
 }
 /** 悬浮发送条：一条横条（可拖）+ AUTO 勾 + 名字列表；点名字看最新快照 */
 let _senderRebuildSig = '';
@@ -2456,14 +2466,14 @@ export function nsfwMountSender() {
     try {
         if (typeof document === 'undefined') return;
         const st = _getSettings() || {};
-        if (!st.nsfwEnabled || st.nsfwSenderEnabled === false) {
+        if (!st.nsfwEnabled) {
             const old0 = document.getElementById('yw-nsfw-sender');
             if (old0) { if (old0._nsfwDisposeDrag) old0._nsfwDisposeDrag(); old0.remove(); }
             const pv0 = document.getElementById('yw-nsfw-preview'); if (pv0) { if (pv0._nsfwDisposeDrag) pv0._nsfwDisposeDrag(); pv0.remove(); }
             nsfwFloatRelease();
             return;
         }
-        if (st.nsfwSenderHidden === true) {
+        if (st.nsfwShowSender === false) {
             const sender = document.getElementById('yw-nsfw-sender');
             if (sender) { if (sender._nsfwDisposeDrag) sender._nsfwDisposeDrag(); sender.remove(); }
             nsfwFloatRelease();
@@ -2475,9 +2485,7 @@ export function nsfwMountSender() {
             host = document.createElement('div');
             host.id = 'yw-nsfw-sender';
             host.className = 'yw-nsfw-sd';
-            host.title = '发送NSFW状态给AI';
             host.setAttribute('role', 'group');
-            host.setAttribute('aria-label', '发送NSFW状态给AI');
             nsfwFloatMount(host);
         }
         nsfwFloatMount(host);
@@ -2500,7 +2508,11 @@ export function nsfwMountSender() {
         const { bucket } = nsfwBucket(chatId);
         const names = (bucket.order || []).filter((n) => bucket.chars[n]);
         const picks = nsfwSendPicks(chatId);
-        const auto = (st.nsfwAutoSend !== undefined) ? !!st.nsfwAutoSend : (String(st.nsfwSendMode || 'auto') === 'auto');
+        const pickLatest = nsfwCanPickLatest(st);
+        const auto = pickLatest && (st.nsfwAutoSend ?? (String(st.nsfwSendMode || 'auto') === 'auto'));
+        const caption = _t(pickLatest ? 'nsfwFloatSend' : 'nsfwFloatPeek');
+        host.title = caption;
+        host.setAttribute('aria-label', caption);
         // Restore after rendering, so clamp uses the complete sender dimensions.
         /* ★W364：AUTO 下勾选框变成「本轮会发谁」的示意；手动勾一个 = 只加这一轮 */
         const once = nsfwSendOnce(chatId);
@@ -2514,21 +2526,20 @@ export function nsfwMountSender() {
             } catch (e) { autoPicks = []; }
         }
         const items = names.map((n) => '<span class="yw-nsfw-sd-item">'
-            + '<label class="yw-nsfw-sd-check" title="发送' + esc(n) + '的状态"><input type="checkbox" aria-label="发送' + esc(n) + '的状态" data-send="' + esc(n) + '"' + ((auto ? (((autoPicks.indexOf(n) >= 0 && offNow.indexOf(n) < 0) || once.indexOf(n) >= 0)) : (picks.indexOf(n) >= 0)) ? ' checked' : '') + '/></label>'
+            + (pickLatest ? '<label class="yw-nsfw-sd-check" title="发送' + esc(n) + '的状态"><input type="checkbox" aria-label="发送' + esc(n) + '的状态" data-send="' + esc(n) + '"' + ((auto ? (((autoPicks.indexOf(n) >= 0 && offNow.indexOf(n) < 0) || once.indexOf(n) >= 0)) : (picks.indexOf(n) >= 0)) ? ' checked' : '') + '/></label>' : '')
             + '<b class="yw-nsfw-sd-name" data-name="' + esc(n) + '" title="点名字看最新快照">' + esc(n) + '</b></span>').join('');
         if (host._nsfwDisposeDrag) host._nsfwDisposeDrag();
         host.innerHTML = '<div class="yw-nsfw-sd-main"><span class="yw-nsfw-sd-grip" title="按住拖动">⠿</span>'
-            + '<label class="yw-nsfw-sd-auto" title="自动：上一楼正文或你的消息里出现谁就发谁"><input type="checkbox"' + (auto ? ' checked' : '') + '/><span>AUTO</span></label>'
-            + '<span class="yw-nsfw-sd-sep"></span>'
+            + (pickLatest ? '<label class="yw-nsfw-sd-auto" title="自动：上一楼正文或你的消息里出现谁就发谁"><input type="checkbox"' + (auto ? ' checked' : '') + '/><span>AUTO</span></label><span class="yw-nsfw-sd-sep"></span>' : '')
             + (items || '<span class="yw-nsfw-sd-empty">无档案</span>')
-            + '</div><span class="yw-nsfw-sd-tip">发送NSFW状态给AI</span>';
+            + '</div><span class="yw-nsfw-sd-tip">' + esc(caption) + '</span>';
         if (!host._nsfwRootBound) {
             host._nsfwRootBound = true;
             host.addEventListener('mousedown', (e) => e.stopPropagation());
             host.addEventListener('click', (e) => e.stopPropagation());
         }
         const autoCb = host.querySelector('.yw-nsfw-sd-auto input');
-        autoCb.addEventListener('change', (e) => {
+        autoCb?.addEventListener('change', (e) => {
             nsfwSetAutoSend(!!e.target.checked);
         });
         host.querySelectorAll('input[data-send]').forEach((cb) => {
@@ -3525,9 +3536,9 @@ export function nsfwDumpText(chatId) {
 /* ────────────────────────── 样式 ────────────────────────── */
 
 const CSS = [
-    '.mes_text [data-nsfw]{display:none !important}',
+    '.yw-nsfw-hide-raw .mes_text [data-nsfw]{display:none !important}',
     '.mes.yw-nsfw-hide .yw-nsfw{display:none !important}',   /* ★W407：生成期间只藏正在生成那一楼的卡（前面楼层的照常看） */
-    '.mes_text nsfw,.mes_text nsfwdesc{display:none !important}',
+    '.yw-nsfw-hide-raw .mes_text nsfw,.yw-nsfw-hide-raw .mes_text nsfwdesc{display:none !important}',
     '.yw-nsfw{margin:6px 0 8px;border:1px solid color-mix(in srgb,var(--SmartThemeBodyColor,currentColor) 16%,transparent);border-radius:12px;overflow:hidden;background:color-mix(in srgb,var(--SmartThemeBodyColor,currentColor) 3%,transparent);font-size:0.86em}',
     '.yw-nsfw-head{display:flex;align-items:center;gap:7px;flex-wrap:wrap;padding:6px 9px;border-bottom:1px solid color-mix(in srgb,var(--SmartThemeBodyColor,currentColor) 10%,transparent);background:color-mix(in srgb,var(--SmartThemeBodyColor,currentColor) 5%,transparent)}',
     '.yw-nsfw-head .nm{font-weight:700;letter-spacing:.5px}',
@@ -3651,9 +3662,13 @@ const CSS = [
     '@media (max-width:600px){.yw-nsfw-row{flex-wrap:wrap}.yw-nsfw-row .k{flex-basis:76px}.yw-nsfw-row .v:not(.num){flex:1 1 0;display:block;white-space:normal;overflow-wrap:anywhere}.yw-nsfw-row .yw-nsfw-c{flex:1 1 100%;text-align:left;margin-left:84px}}'
 ].join('');
 
-const NSFW_CSS_VER = 'preview-20261113-1';   /* ★W414：CSS 有改动就改这里；否则不再每挂一张卡就重注入整份样式 */
+const NSFW_CSS_VER = 'preview-20261201-1';
+function nsfwShouldHideRaw(st = _getSettings() || {}) {
+    return !!st.nsfwEnabled && st.nsfwHideRaw !== false;
+}
 export function nsfwEnsureStyle() {
     try {
+        document.documentElement.classList.toggle('yw-nsfw-hide-raw', nsfwShouldHideRaw());
         const old = document.getElementById('yw-nsfw-style');
         if (old && old.getAttribute('data-ver') === NSFW_CSS_VER) return;
         if (old) old.remove();
@@ -3746,7 +3761,7 @@ export function nsfwInstallFormatterHook() {
                 /* ★W402：钩子只挂一次 —— 必须**每次格式化时**看当前开关，
                    否则用户把「捕捉并隐藏」关掉后原文仍然被藏（刷新也不回来）。 */
                 const st = _getSettings() || {};
-                if (st.nsfwCaptureHide === false) return mes;
+                if (!nsfwShouldHideRaw(st)) return mes;
                 return nsfwStripForDisplay(mes);
             } catch (e) { return mes; }
         }, { order: 0 });
@@ -3859,8 +3874,7 @@ export function nsfwMountToMessage(messageId, onlyIfMissing) {
         const msg = ctx && ctx.chat ? ctx.chat[messageId] : null;
         if (!msg || msg.is_user || msg.is_system) return false;
         const __st = _getSettings() || {};
-        if (__st.nsfwCaptureHide === false) return false;   /* ★W377 */
-        if (!__st.nsfwEnabled) return false;   /* ★W381：画卡属于「启用状态栏」，捕捉只负责隐藏 */
+        if (!__st.nsfwEnabled || __st.nsfwShowCards === false) return false;
         const chatId = nsfwChatId(ctx);
         const { bucket } = nsfwBucket(chatId);
         const bucketNames = (bucket.order || []).filter((n) => bucket.chars[n] && bucket.chars[n].updatedAt);
@@ -3895,7 +3909,7 @@ export function nsfwMountToMessage(messageId, onlyIfMissing) {
 
         nsfwEnsureStyle();
         mesEl.querySelectorAll('.yw-nsfw').forEach((n) => n.remove());
-        nsfwHideRaw(mesEl);
+        if (nsfwShouldHideRaw(__st)) nsfwHideRaw(mesEl);
         /* ★W446：一楼多个块 —— 只把选中的那张插进 DOM，其它卡先留在内存里；名字按钮只换卡，不重建（编辑/折叠/分页都不丢） */
         let selName = _charSelGet(chatId, messageId);
         if (ownNames.indexOf(selName) < 0) selName = ownNames[0];
@@ -3985,7 +3999,7 @@ export function nsfwStopObserver() {
 }
 function nsfwObserverEnabled() {
     const st = _getSettings() || {};
-    return !!st.nsfwEnabled && st.nsfwCaptureHide !== false;
+    return !!st.nsfwEnabled && st.nsfwShowCards !== false;
 }
 export function nsfwStartObserver() {
     try {

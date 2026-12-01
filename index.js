@@ -10,12 +10,12 @@ import { yaml } from "../../../../lib.js";
 import { stTagMountSettings, setTagBoundaryProvider } from "./tag-fixer.js?b=v1.46.368";
 import { buildScenePlan, buildEffectiveScenePlan, normalizeSceneConfig, createSceneRuntime, makeOmitTagRegex } from './scene-boundary.js?b=v1.1.2';
 import { mountSceneBoundaryUI } from './scene-boundary-ui.js?b=v1.1.0';
-import { RegexProvider, runRegexScript } from '../../regex/engine.js';
+import * as ST_Regex from '../../regex/engine.js';
 import { mountApiPoolCard } from "./api-pool.js?b=v1.46.327";
 import { injectRouteProbe, inspectResponse as inspectRouteResponse } from "./route-monitor.js";
 import { createRerollGuard } from "./reroll-guard.js"; // v1.37.54 截断→重roll 状态判定
 import { createVertexRegionRetry, isVertex429, vertexRetryRequest, vertexFixedRegion, VERTEX_RETRY_LOCATIONS, VERTEX_RETRY_AUTO, VERTEX_MULTI_REGION_HEADER } from "./vertex-region-retry.js?b=v1.46.423";
-import { nsfwInit, buildInjection as nsfwBuildInjection, nsfwParse, nsfwApply, nsfwMountToMessage, nsfwReattachAll, nsfwChatId, nsfwList, nsfwEnsure, nsfwRemove, nsfwStaticText, nsfwApplyStatic, nsfwMarkMentions, nsfwAllFields, nsfwAddCustomField, nsfwDeleteCustomField, nsfwUpdateCustomField, nsfwSetFieldOverride, nsfwGetChar, nsfwFillDemo, nsfwDumpText, nsfwSaveSnap, nsfwRebuildFromChat, nsfwWrapBlocks, nsfwStripBlocks, nsfwPickForRequest, nsfwBuildSend, nsfwMountSender, nsfwShowSnapshot, nsfwStartObserver, nsfwStopObserver, nsfwClearSendOnce, nsfwInstallFormatterHook, nsfwChipsRender, nsfwRefreshSendUi, nsfwSetAutoSend, nsfwSetGuide, nsfwRewriteRequest, nsfwStripHistory, nsfwSetStat, nsfwSetStats, nsfwProfilesFromText, nsfwEditFloor, nsfwCompleteLatest, nsfwGuideSyncFromPreset, nsfwGuideAllows, NSFW_DEFAULT_RULES } from "./nsfw-panel.js?b=v1.46.427"; // ★W290 NSFW 状态栏
+import { nsfwInit, buildInjection as nsfwBuildInjection, nsfwParse, nsfwApply, nsfwMountToMessage, nsfwReattachAll, nsfwChatId, nsfwList, nsfwEnsure, nsfwRemove, nsfwStaticText, nsfwApplyStatic, nsfwMarkMentions, nsfwAllFields, nsfwAddCustomField, nsfwDeleteCustomField, nsfwUpdateCustomField, nsfwSetFieldOverride, nsfwGetChar, nsfwFillDemo, nsfwDumpText, nsfwSaveSnap, nsfwRebuildFromChat, nsfwWrapBlocks, nsfwStripBlocks, nsfwPickForRequest, nsfwBuildSend, nsfwMountSender, nsfwShowSnapshot, nsfwStartObserver, nsfwStopObserver, nsfwClearSendOnce, nsfwInstallFormatterHook, nsfwChipsRender, nsfwRefreshSendUi, nsfwEnsureStyle, nsfwSetAutoSend, nsfwSetGuide, nsfwRewriteRequest, nsfwStripHistory, nsfwSetStat, nsfwSetStats, nsfwProfilesFromText, nsfwEditFloor, nsfwCompleteLatest, nsfwGuideSyncFromPreset, nsfwGuideAllows, NSFW_DEFAULT_RULES } from "./nsfw-panel.js?b=v1.46.430"; // ★W290 NSFW 状态栏
 import { oai_settings } from "../../../openai.js"; // Cline cline-pass 前缀检测用
 import { createCustomModelManager } from './custom-models.js?b=v1.0.4';
 import { createSchemeSwitcher } from './scheme-api.js?b=v1.0.0';
@@ -26,7 +26,7 @@ import { createCompanion, COMPANION_DEFAULTS } from './companion.js?b=v1.3.4';
 import { applyConsoleHomeDefaults, HOME_ACTION_FAVORITES, HOME_SCHEME_IDS } from './console-home-defaults.js?b=v1.0.2';
 import { getChatCompletionPreset } from '../../../openai.js';
 import { ID as YW_PRESET_ID } from './preset-control-defs.js?b=v1.4.36';
-import { placeAfter, syncLinkedSetting, resolveChainFamily, planChainInjectionLink, selectStrictPromptScenario, resolveNsfwPresetLink, nsfwLinkSignature, shouldApplyNsfwLink, clearNsfwLinkState, applyNsfwDefaults, applyNsfwLink, applyNsfwMaster, planNsfwMasterAction, NSFW_PROMPT_ID, NSFW_PROMPT_ALIAS_ID } from './console-linked-controls.js?b=v1.0.4';
+import { placeAfter, syncLinkedSetting, resolveChainFamily, planChainInjectionLink, selectStrictPromptScenario, resolveNsfwPresetLink, nsfwLinkSignature, shouldApplyNsfwLink, clearNsfwLinkState, applyNsfwDefaults, applyNsfwLink, applyNsfwMaster, planNsfwMasterAction, NSFW_SEND_POLICIES, NSFW_PROMPT_ID, NSFW_PROMPT_ALIAS_ID } from './console-linked-controls.js?b=v1.0.5';
 
 
 // SWIPE 常量本地兜底：ST 1.15.0 才引入（1.13 无 SWIPE_DIRECTION/SWIPE_SOURCE），
@@ -382,7 +382,8 @@ function ywEnsureSwipesFallback(message) {
 /* ★W279b（2026-10-29 · 作者口令"推送记得升版本"）：1.46.147 → **1.46.148**（随 W279a 戳补救一起推；自更新触发靠本号 + manifest 成对升） */
 /* ★W288（2026-11-04 · 作者报「完整生成后又自己重来，横幅挂着 这次没生成出内容」）：1.46.148 → **1.46.149**
    （修 800ms 失败检查不取消 ⇒ 新一代开始后被旧定时器误判；见下方 __genSeq 注释） */
-const PLUGIN_VERSION = '1.46.427'; // 与 manifest.json version 同步（提前声明到文件顶部：下方加载日志要引用它；原先声明在 ~1942 行会触发 TDZ 报错导致插件整体加载失败）
+const PLUGIN_VERSION = '1.46.430'; // 与 manifest.json version 同步。
+const { RegexProvider, runRegexScript } = ST_Regex;
 console.log("[余温工具箱] v" + PLUGIN_VERSION + " 已加载（中/英/韩；兼容 ST 1.13 起（1.13.0 / 1.13.5 / 1.14.0 / …/ 1.19 逐档实证可加载，见 W142）× 旧WebView；标签修复拆分 tag-fixer.js）");
 const extensionName = "kimi_reasoning_injector";
 const defaultSettings = {
@@ -522,9 +523,10 @@ const defaultSettings = {
     nsfwRules: null,                 // 自定义规则数组；null = 用内置 NSFW_DEFAULT_RULES
     nsfwPin: null,                   // 常驻全量的角色名（null=按最近登场）
     nsfwDensity: 'normal',
-    nsfwCaptureHide: true,          // 捕捉并隐藏楼里的快照（关了就不解析、不画卡、不隐藏）
-    nsfwSenderEnabled: true,        // 发送悬浮窗（关了就不显示、也不发送）
-    nsfwSenderHidden: false,        // 只隐藏发送控制窗，发送功能与AUTO保持原样
+    nsfwSendPolicy: 'latest',
+    nsfwShowCards: true,
+    nsfwHideRaw: true,
+    nsfwShowSender: true,
     nsfwAutoSend: true           // 发给 AI：true=AUTO（正文出现谁发谁）/ false=只发悬浮条里勾选的人            // 卡片行距：compact / normal / loose
 };
 
@@ -608,9 +610,9 @@ const UI = {
         foldHeightLabel: "思维链区域固定高度滚动", foldHeightHint: "给思维链区域加最大高度 + 滚动条（长思维链不再撑爆楼层；注入等效自定义 CSS）",
         showTpsLabel: "楼层显示生成速度（t/s）", showTpsHint: "在 token 数旁显示每秒 token 数（token 数 ÷ 生成耗时），和 AI 回复计时器同一数据源",
         yuwenStreamFoldLabel: "流式生成时可展开余温思维链",
-        thinkingLive: "思考中 {s}", thinkingDone: "思考 {s}",
+        thinkingLive: "思考中 {s}", thinkingDone: "思考 {s}", yuwenFoldClose: "收起",
         miscLabel: "其他功能", keepScrollLabel: "生成完成保持滚动位置", keepScrollHint: "ST 生成完成会重建消息 DOM 导致滚动条跳到楼层顶部，开启后保持你正在看的位置（流式结束时恢复）",
-        reasoningTimerLabel: "思维链实时计时（思考中显示秒数）", reasoningTimerHint: "原生思维链思考中显示「思考中 Xs」实时跳动，思考结束定格精确秒（ST 默认只精确到分钟）。余温思维框显示从请求开始到折叠框出现的用时",
+        reasoningTimerLabel: "思维链实时计时（思考中显示秒数）", reasoningTimerHint: "原生思维链实时计秒。余温思维框显示首字用时和思维笔记写了多久。",
         autoStopLabel: "检测到结束标记自动截断",
         autoStopMarkerLabel: "截断标记", autoStopFromLabel: "起始标记",
         /* ★W275：标签对勾选（作者 2026-10-29） */
@@ -655,10 +657,13 @@ const UI = {
         dblSave: "保存",
         dblEditLabel: "双击正文直接改字",
         nsfwTitle: "状态栏（NSFW）", nsfwEnable: "启用状态栏",
-        nsfwHint: "将已有状态快照画卡，并注入提示词中，需要同时打开预设里的NSFW状态快照条目",
+        nsfwHint: "开启后，把回复里的角色状态整理成卡片。要让 AI 生成状态，请打开预设里的「🍑NSFW状态快照」。",
         nsfwFullCount: "在场全量人数：", nsfwAllFields: "注入全部字段（更细但更费 token）",
         nsfwRoster: "角色名册", nsfwNewName: "角色名", nsfwAdd: "＋ 建档", nsfwRemove: "删",
-        nsfwCaptureHide: "捕捉并隐藏NSFW状态栏", nsfwCaptureHideHint: "常开", nsfwSenderToggle: "发送悬浮窗", nsfwSenderHidden: "隐藏发送悬浮窗", nsfwSenderHint: "新增一个悬浮框，选谁就将谁的状态快照发送；AUTO 为上一轮正文 + 用户发送里有谁的名字，就帮你勾选并发送谁，也可在悬浮窗手动勾选（勾/取消只影响这一轮）。", nsfwPeekList: "当前聊天（点名字看状态）", nsfwAutoHint: "自动：正文里出现谁就发谁",
+        nsfwSenderMode: "发给 AI 的状态", nsfwSenderLatest: "只发选中角色的最新状态", nsfwSenderHistory: "随聊天记录发送历史状态", nsfwSenderOff: "不发送状态",
+        nsfwSenderHint: "点名字看状态。选「只发最新」时，勾谁就发谁。AUTO 按上一楼正文和这轮输入选人，手调只管本轮；关 AUTO 就自己选。隐藏悬浮窗后仍可在这里选。", nsfwPeekList: "当前聊天（点名字看状态）", nsfwAutoHint: "自动：正文里出现谁就发谁",
+        nsfwShowCards: "显示状态卡片", nsfwHideRaw: "隐藏状态原文", nsfwShowSender: "显示右下角悬浮窗", nsfwFloatSend: "发送角色状态", nsfwFloatPeek: "查看角色状态",
+        nsfwHistoryHint: "这次发给 AI 的聊天记录里有旧状态，就一起发送。点名字可查看状态。", nsfwOffHint: "聊天记录里的状态也会过滤。点名字仍可查看状态。",
         nsfwInjectMode: "每轮注入", nsfwInjectFull: "完整（规则 + 状态 + 协议）", nsfwInjectState: "仅当前状态（规则/格式在预设里）", nsfwInjectOff: "不注入（状态只看楼层）",
         nsfwRules: "更新规则（每行一条，注入时按顺序发出）", nsfwPreview: "预览本轮注入", nsfwPeek: "看快照", nsfwDemo: "示例填充（先看效果）", nsfwDump: "查看/复制全部状态",
         nsfwNoChars: "还没有角色，先在上面建档。",
@@ -695,7 +700,7 @@ const UI = {
         foldHeightLabel: "Fixed-height scroll for reasoning", foldHeightHint: "Give the reasoning area a max-height + scrollbar (long CoT won't blow up the message; same as injecting custom CSS)",
         showTpsLabel: "Show generation speed (t/s) on messages", showTpsHint: "Shows tokens per second next to the token counter (tokens ÷ generation time), same data source as the AI reply timer",
         yuwenStreamFoldLabel: "Expand Yuwen reasoning while streaming",
-        thinkingLive: "Thinking {s}", thinkingDone: "Thought for {s}", reasoningTimerLabel: "Live reasoning timer (seconds while thinking)", reasoningTimerHint: "Shows \"Thinking Xs\" live during native reasoning, then freezes at exact seconds (ST only shows minutes). Yuwen shows elapsed request time when its fold appears",
+        thinkingLive: "Thinking {s}", thinkingDone: "Thought for {s}", yuwenFoldClose: "Collapse", reasoningTimerLabel: "Live reasoning timer (seconds while thinking)", reasoningTimerHint: "Times native reasoning live. The Yuwen panel shows first text latency and how long the writing notes took.",
         miscLabel: "Other", keepScrollLabel: "Keep scroll position after generation", keepScrollHint: "ST rebuilds message DOM on finish which snaps the scrollbar to the top; enable to keep your current reading position (restored when streaming ends)",
         autoStopLabel: "Auto-Stop on End Marker",
         autoStopMarkerLabel: "Stop Marker", autoStopFromLabel: "Start Marker",
@@ -739,10 +744,13 @@ const UI = {
         dblSave: "Save",
         dblEditLabel: "Double-click message text to edit it in place",
         nsfwTitle: "Status Panel (NSFW)", nsfwEnable: "Enable status panel",
-        nsfwHint: "When on: every turn injects the in-scene character states + update rules + output protocol; the AI replies with two blocks at the end (values with sensory notes + outsider views); the plugin parses them, strips the raw text and renders a card in the message. Off by default.",
+        nsfwHint: "Turn status snapshots in replies into cards. Enable the preset’s NSFW status snapshot entry to have the AI generate snapshots.",
         nsfwFullCount: "Full-state characters: ", nsfwAllFields: "Inject all fields (finer, more tokens)",
         nsfwRoster: "Characters", nsfwNewName: "Name", nsfwAdd: "＋ Add", nsfwRemove: "Del",
-        nsfwCaptureHide: "Capture & hide the block", nsfwCaptureHideHint: "On: parse the snapshot from the floor and hide the raw text. Off: no parsing, no card, raw text stays.", nsfwSenderToggle: "Sender bar", nsfwSenderHidden: "Hide sender window", nsfwSenderHint: "The small bar at bottom right: check who to send. AUTO picks from the last AI content / your input. Checks apply to this round only.", nsfwPeekList: "This chat (click a name)", nsfwAutoHint: "Auto: send whoever appears",
+        nsfwSenderMode: "Status sent to AI", nsfwSenderLatest: "Latest status for selected characters", nsfwSenderHistory: "Include status from chat history", nsfwSenderOff: "Do not send status",
+        nsfwSenderHint: "Tap a name to view status. In Latest mode, check who to send. AUTO picks names from the last reply and your input. Manual changes with AUTO affect this turn. You can also choose here with the floating panel hidden.", nsfwPeekList: "This chat (click a name)", nsfwAutoHint: "Auto: send whoever appears",
+        nsfwShowCards: "Show status cards", nsfwHideRaw: "Hide raw status text", nsfwShowSender: "Show floating panel", nsfwFloatSend: "Send character status", nsfwFloatPeek: "View character status",
+        nsfwHistoryHint: "Send status already in the chat history sent to AI. Tap a name to view status.", nsfwOffHint: "Status is filtered out of chat history sent to AI. Tap a name to view it here.",
         nsfwInjectMode: "Per-turn injection", nsfwInjectFull: "Full (rules + state + format)", nsfwInjectState: "State only (rules/format live in the preset)", nsfwInjectOff: "Off (state comes from the floors)",
         nsfwRules: "Update rules (one per line, injected in order)", nsfwPreview: "Preview injection", nsfwPeek: "Snapshot", nsfwDemo: "Fill demo data", nsfwDump: "View / copy all states",
         nsfwNoChars: "No characters yet - add one above.",
@@ -779,7 +787,7 @@ const UI = {
         foldHeightLabel: "사고 영역 고정 높이 스크롤", foldHeightHint: "사고 영역에 최대 높이 + 스크롤바 추가 (긴 CoT가 메시지를 부풀리지 않음; 커스텀 CSS 주입과 동일)",
         showTpsLabel: "메시지에 생성 속도 표시 (t/s)", showTpsHint: "token 수 옆에 초당 token 수 표시 (token 수 ÷ 생성 시간), AI 응답 타이머와 같은 데이터 소스",
         yuwenStreamFoldLabel: "스트리밍 중 여온 사고 과정 펼치기",
-        thinkingLive: "사고 중 {s}", thinkingDone: "사고 {s}", reasoningTimerLabel: "사고 실시간 타이머(초 표시)", reasoningTimerHint: "네이티브 사고 중 \"사고 중 Xs\"를 실시간 표시, 끝나면 정확한 초로 고정(ST는 분 단위만). 여온 접기 상자가 나타나면 요청 시작 후 경과 시간을 표시합니다",
+        thinkingLive: "사고 중 {s}", thinkingDone: "사고 {s}", yuwenFoldClose: "접기", reasoningTimerLabel: "사고 실시간 타이머(초 표시)", reasoningTimerHint: "기본 추론 시간을 실시간으로 표시합니다. 여온 패널에는 첫 글자까지 걸린 시간과 창작 노트를 쓴 시간을 표시합니다.",
         miscLabel: "기타 기능", keepScrollLabel: "생성 완료 후 스크롤 위치 유지", keepScrollHint: "ST는 완료 시 메시지 DOM을 재구성해 스크롤바가 맨 위로 튑니다. 켜면 보고 있던 위치를 유지합니다 (스트리밍 종료 시 복원)",
         autoStopLabel: "종료 마커 감지 시 자동 중단",
         autoStopMarkerLabel: "중단 마커", autoStopFromLabel: "시작 마커",
@@ -823,10 +831,13 @@ const UI = {
         dblSave: "저장",
         dblEditLabel: "메시지 본문을 두 번 클릭하면 그 자리에서 바로 수정",
         nsfwTitle: "상태 패널 (NSFW)", nsfwEnable: "상태 패널 사용",
-        nsfwHint: "켜면 매 턴 등장 캐릭터 상태 + 갱신 규칙 + 출력 프로토콜을 주입하고, AI가 본문 끝에 두 블록(수치+관능 평가 / 타인 시선)을 출력하며, 플러그인이 이를 파싱해 원문을 지우고 메시지에 카드로 그립니다. 기본 꺼짐.",
+        nsfwHint: "답변의 상태 스냅샷을 카드로 표시합니다. AI가 스냅샷을 만들려면 프리셋의 NSFW 상태 스냅샷 항목을 켜세요.",
         nsfwFullCount: "전체 상태 인원: ", nsfwAllFields: "모든 필드 주입 (더 자세하지만 토큰 소모 큼)",
         nsfwRoster: "캐릭터 목록", nsfwNewName: "이름", nsfwAdd: "＋ 추가", nsfwRemove: "삭제",
-        nsfwCaptureHide: "스냅샷 캡처 및 숨김", nsfwCaptureHideHint: "켜면 층의 스냅샷을 읽고 원문을 숨깁니다. 끄면 파싱/카드 없이 원문 그대로.", nsfwSenderToggle: "전송 바", nsfwSenderHidden: "전송 창 숨기기", nsfwSenderHint: "오른쪽 아래 작은 바. 체크한 사람에게 전송. AUTO는 본문/입력에 나온 사람 자동 판정, 체크/해제는 이번 턴만.", nsfwPeekList: "현재 채팅 (이름 클릭)", nsfwAutoHint: "자동: 본문에 나온 사람",
+        nsfwSenderMode: "AI에 보낼 상태", nsfwSenderLatest: "선택한 캐릭터의 최신 상태만", nsfwSenderHistory: "채팅 기록의 상태 포함", nsfwSenderOff: "상태 보내지 않기",
+        nsfwSenderHint: "이름을 눌러 상태를 봅니다. 최신 모드에서 체크한 캐릭터의 상태를 보냅니다. AUTO는 직전 답변과 이번 입력에서 이름을 고릅니다. AUTO에서 직접 바꾼 체크는 이번 턴에만 적용됩니다. 창을 숨겨도 여기에서 고를 수 있습니다.", nsfwPeekList: "현재 채팅 (이름 클릭)", nsfwAutoHint: "자동: 본문에 나온 사람",
+        nsfwShowCards: "상태 카드 표시", nsfwHideRaw: "상태 원문 숨기기", nsfwShowSender: "오른쪽 아래 창 표시", nsfwFloatSend: "캐릭터 상태 보내기", nsfwFloatPeek: "캐릭터 상태 보기",
+        nsfwHistoryHint: "AI에 보내는 채팅 기록의 상태를 함께 보냅니다. 이름을 눌러 상태를 볼 수 있습니다.", nsfwOffHint: "AI에 보낼 채팅 기록에서 상태를 제거합니다. 이름을 눌러 상태를 볼 수 있습니다.",
         nsfwInjectMode: "매 턴 주입", nsfwInjectFull: "전체 (규칙 + 상태 + 형식)", nsfwInjectState: "현재 상태만 (규칙/형식은 프리셋에)", nsfwInjectOff: "주입 안 함 (층의 상태만 사용)",
         nsfwRules: "갱신 규칙 (한 줄에 하나, 순서대로 주입)", nsfwPreview: "이번 턴 주입 미리보기", nsfwPeek: "스냅샷", nsfwDemo: "예시 데이터 채우기", nsfwDump: "전체 상태 보기/복사",
         nsfwNoChars: "아직 캐릭터가 없습니다. 위에서 추가하세요.",
@@ -1301,12 +1312,8 @@ if (settings.inlineInsSaveInit !== true) {
 /* ★W135（作者 2026-10-13 拍板 · 铁律 32：升级态必须与新装态一致）：双击正文就地改字（新键）——
    缺键（老用户/首次升级）就按 `defaultSettings` **同一个来源**补默认（开）；他自己关过的 `false` 永远尊重。 */
 if (settings.dblEditInPlace === undefined) settings.dblEditInPlace = defaultSettings.dblEditInPlace;
-/* ★W290 / ★NSFW联动（2026-11-13 · 铁律 32）：NSFW 状态栏模块 4 键（nsfwEnabled / nsfwCaptureHide /
-   nsfwSenderEnabled / nsfwAutoSend）缺键时一律按 defaultSettings **同一个来源**补默认（现在全 true）。
-   nsfwAutoSend 的历史 nsfwSendMode 只在这里按值迁移一次；用户显式写过的 true/false 永不覆盖。
-   nsfwShowAllFields 不属于联动 4 键，保持原默认（不参与预设联动）。 */
+/* 老状态栏的合用开关迁移为独立显示和发送设置。 */
 try { applyNsfwDefaults(settings, defaultSettings); } catch (e) { }
-if (settings.nsfwSenderHidden === undefined) settings.nsfwSenderHidden = defaultSettings.nsfwSenderHidden;
 if (settings.nsfwFullCount === undefined) settings.nsfwFullCount = defaultSettings.nsfwFullCount;
 if (settings.nsfwShowAllFields === undefined) settings.nsfwShowAllFields = defaultSettings.nsfwShowAllFields;
 if (settings.nsfwRules === undefined) settings.nsfwRules = defaultSettings.nsfwRules;
@@ -1314,6 +1321,7 @@ if (settings.nsfwInjectMode === undefined) settings.nsfwInjectMode = defaultSett
 if (settings.nsfwPin === undefined) settings.nsfwPin = defaultSettings.nsfwPin;
 if (settings.nsfwDensity === undefined) settings.nsfwDensity = defaultSettings.nsfwDensity;
 try { nsfwInit({ t, getSettings: () => settings, save: () => saveSettingsDebounced() }); } catch (e) { }
+nsfwEnsureStyle();
 /* ★W380：启动就装「显示层换外壳」钩子（老消息也不用改写聊天记录） */
 try { nsfwInstallFormatterHook(); } catch (e) { }
 setTimeout(() => { try { nsfwInstallFormatterHook(); } catch (e) { } }, 1500);
@@ -2536,13 +2544,11 @@ function applyRequestInjections(bodyObj) {
             if (__randWrap.changed) changed = true;
         }
 
-        // 1.3) ★W325：NSFW 状态栏 —— 楼层里的旧块不重复发给 AI（不越滚越大）；按悬浮窗模式发送"最新读数"
-        /* ★W336：状态栏是独立功能，不受工具箱总开关影响（否则总开关关着时：生成后不解析→无卡、悬浮窗无档案） */
-        /* ★W403：只要「捕捉」开着，历史里的状态块就剥掉（总开关关/发送窗关也一样 ——
-           他的口径是"不启用/不发送时，AI 不该拿到这些状态"）。三闸全开才注入最新状态。 */
-        if (settings.nsfwCaptureHide !== false && msgs && msgs.length) {
+        // 发给 AI 的状态由发送模式决定，与聊天显示独立。
+        const nsfwPolicy = settings.nsfwEnabled ? settings.nsfwSendPolicy : 'off';
+        if (nsfwPolicy !== 'history' && msgs && msgs.length) {
             try {
-                if (settings.nsfwEnabled && settings.nsfwSenderEnabled !== false) {
+                if (nsfwPolicy === 'latest') {
                     /* ★W401：拼状态 / 剥旧块 / 插 system 全在模块那一个函数里（顺序：先拼后剥） */
                     // 包含远楼、多角色的允许历史，但排除本轮被替换的目标楼；缺身份时只信请求msgs。
                     const nsfwFull = generationHistoryForRequest(msgs);
@@ -4780,6 +4786,12 @@ function ywNsfwLinkQuickMatch(presetName, scenario) {
     }
     return !!hit && hit.enabled === state.enabled;
 }
+const NSFW_DISPLAY_CONTROLS = {
+    _nsfw_show_cards: 'nsfwShowCards',
+    _nsfw_hide_raw: 'nsfwHideRaw',
+    _nsfw_show_sender: 'nsfwShowSender',
+};
+
 function ywRefreshNsfwDom() {
     const put = (suffix, checked, disabled) => {
         const el = document.getElementById(extensionName + suffix);
@@ -4788,46 +4800,42 @@ function ywRefreshNsfwDom() {
         if (disabled !== undefined && el.disabled !== !!disabled) el.disabled = !!disabled;
     };
     put('_nsfw_enabled', settings.nsfwEnabled === true);
-    put('_nsfw_capturehide', settings.nsfwCaptureHide !== false);
-    put('_nsfw_sender', settings.nsfwSenderEnabled !== false, settings.nsfwCaptureHide === false);
+    for (const [suffix, key] of Object.entries(NSFW_DISPLAY_CONTROLS)) {
+        put(suffix, settings[key] !== false, !settings.nsfwEnabled);
+    }
+    const mode = document.getElementById(extensionName + '_nsfw_sender_mode');
+    if (mode) {
+        mode.value = settings.nsfwSendPolicy;
+        mode.disabled = !settings.nsfwEnabled;
+    }
     put('_nsfw_auto', settings.nsfwAutoSend !== false);
 }
 function ywApplyNsfwRuntime(changed) {
-    const keys = new Set(Array.isArray(changed) ? changed : []);
-    if (!keys.size) return;
-    try { if (keys.has('nsfwEnabled') || keys.has('nsfwCaptureHide')) kimiSyncCaptureObserver(); } catch (e) { }
-    try {
-        if (keys.has('nsfwEnabled')) {
-            if (settings.nsfwEnabled) {
-                try { const lid = nsfwLastAssistantId(); if (lid >= 0) nsfwReattachAll([lid]); } catch (e) { }
-                try { nsfwMountSender(); } catch (e) { }
+    const masterChanged = changed.includes('nsfwEnabled');
+    const rawChanged = masterChanged || changed.includes('nsfwHideRaw');
+    if (rawChanged) {
+        nsfwEnsureStyle();
+        // Redraw only rendered assistant messages containing a snapshot. The display switch never saves a chat.
+        const canUpdate = typeof ST_Script.updateMessageBlock === 'function';
+        for (const row of document.querySelectorAll('#chat .mes[mesid]')) {
+            const id = Number(row.getAttribute('mesid'));
+            const msg = ST_Script.chat?.[id];
+            if (!msg || msg.is_user || msg.is_system || !/<nsfw|data-nsfw/.test(msg.mes || '')) continue;
+            if (canUpdate) {
+                try { ST_Script.updateMessageBlock(id, msg); } catch { }
             } else {
-                document.querySelectorAll('.yw-nsfw').forEach((n) => n.remove());
-                try { nsfwMountSender(); } catch (e) { }
-            }
-        } else {
-            try { nsfwMountSender(); } catch (e) { }
-            /* ★2026-11-13 主自检：nsfwEnabled 本已 true、只有 captureHide 从 false→true 时，
-               也要把最新一楼按新开关重新挂卡（旧的手动关捕捉后再主开能回来）。 */
-            if (keys.has('nsfwCaptureHide') && settings.nsfwCaptureHide !== false && settings.nsfwEnabled) {
-                try { const lid = nsfwLastAssistantId(); if (lid >= 0) nsfwReattachAll([lid]); } catch (e) { }
+                const el = row.querySelector('.mes_text');
+                if (el) el.innerHTML = messageFormatting(applyReplacements(msg.mes, 'display'), msg.name || '', false, false, id);
             }
         }
-    } catch (e) { }
-    if (keys.has('nsfwCaptureHide') && settings.nsfwCaptureHide === false) {
-        /* 关捕捉：沿既有 W402 行为摘卡并重渲染带 NSFW 标记的楼层；该路径可能触发宿主重画，本轮不改变既有行为。 */
-        try { document.querySelectorAll('.yw-nsfw').forEach((n) => n.remove()); } catch (e) { }
-        try {
-            const ctx = (window.SillyTavern && SillyTavern.getContext) ? SillyTavern.getContext() : null;
-            const chat = (ctx && Array.isArray(ctx.chat)) ? ctx.chat : [];
-            chat.forEach((m, i) => {
-                if (!m || m.is_user || m.is_system) return;
-                const text = String(m.mes || '');
-                if (text.indexOf('<nsfw') < 0 && text.indexOf('data-nsfw') < 0) return;
-                if (typeof reRenderMessage === 'function') { try { reRenderMessage(i); } catch (e) { } }
-            });
-        } catch (e) { }
     }
+    if (rawChanged || changed.includes('nsfwShowCards')) {
+        kimiSyncCaptureObserver();
+        if (settings.nsfwEnabled && settings.nsfwShowCards) nsfwReattachAll();
+        else document.querySelectorAll('#chat .yw-nsfw').forEach(card => card.remove());
+    }
+    if (masterChanged && settings.nsfwEnabled) window.__ywNsfwRenderRoster?.();
+    nsfwRefreshSendUi();
 }
 function ywSyncNsfwLinked(options = {}) {
     if (ywNsfwLinkState.applying) return false;
@@ -9401,37 +9409,104 @@ const KIMI_SETTINGS_CSS = `
 }
 `;
 
-// 按回复和分支保存本次页面看到的用时，正文重画时复用。
+const YUWEN_FOLD_SELECTOR = '.mes_text details:is(.custom-ywcot, .ywcot)';
+let yuwenFoldOpen = new WeakMap();
 const yuwenThinkingTimes = new WeakMap();
-function renderYuwenThinkingTime(row, fold) {
-    if (!settings.reasoningTimer || !row.hasAttribute('mesid')) return;
-    const messageId = Number(row.getAttribute('mesid'));
-    const message = ST_Script.chat?.[messageId];
-    if (!message || message.is_user || message.is_system) return;
-    const swipe = row.getAttribute('swipeid');
-    let timings = yuwenThinkingTimes.get(message);
-    let timing = timings?.get(swipe);
-    const stream = ST_Script.streamingProcessor;
-    const started = stream?.createdAt?.getTime();
-    if (stream?.messageId === messageId && stream.messageDom === row && stream.type !== 'continue'
-        && Number.isFinite(started) && timing?.started !== started) {
-        timing = { started, ms: Date.now() - started };
-        if (!timings) yuwenThinkingTimes.set(message, timings = new Map());
-        timings.set(swipe, timing);
-    }
-    if (!timing) return;
-    const summary = fold.querySelector(':scope > summary');
-    if (!summary) return;
-    const label = t('thinkingDone').replace('{s}', fmtThinkingTime(timing.ms, false));
-    let badge = summary.querySelector(':scope > .kimi-ywcot-time');
-    if (!badge) {
-        badge = document.createElement('span');
-        badge.className = 'kimi-ywcot-time';
-        badge.style.cssText = 'display:inline-block;margin-inline-start:.55em;font-size:.8em;opacity:.8;white-space:nowrap;letter-spacing:normal;font-weight:400';
-        summary.appendChild(badge);
-    }
-    if (badge.textContent !== label) badge.textContent = label;
+const yuwenStreamClock = new WeakMap();
+const yuwenStreamStarts = new WeakMap();
+
+function yuwenFoldBranch(row) {
+    const id = row?.getAttribute('mesid');
+    const message = id == null ? null : ST_Script.chat?.[Number(id)];
+    if (!message || message.is_user || message.is_system) return null;
+    return { message, swipe: String(row.getAttribute('swipeid') ?? message.swipe_id ?? 0) };
 }
+
+function trackYuwenThinkingTime(text) {
+    const stream = ST_Script.streamingProcessor;
+    if (!settings.enabled || !settings.reasoningTimer || !stream || stream.type === 'continue' || typeof text !== 'string' || !text) return;
+    const now = Date.now();
+    let clock = yuwenStreamClock.get(stream);
+    if (clock === undefined) {
+        const scripts = ST_Regex.getRegexScripts?.({ allowedOnly: true }) ?? [];
+        const rules = scripts.filter(rule => !rule.disabled && rule.markdownOnly && !rule.promptOnly
+            && rule.placement?.includes(ST_Regex.regex_placement?.AI_OUTPUT ?? 2)
+            && /<details\b[^>]*\bclass=["'][^"']*\bywcot\b/i.test(rule.replaceString));
+        clock = rules.length === 1 ? {
+            rule: rules[0].findRegex,
+            started: yuwenStreamStarts.get(stream) ?? stream.createdAt?.getTime(),
+        } : null;
+        yuwenStreamClock.set(stream, clock);
+    }
+    if (!clock || !Number.isFinite(clock.started) || clock.done || clock.text === text) return;
+    clock.text = text;
+    const regex = RegexProvider.instance.get(clock.rule);
+    if (!regex) return;
+    const previousIndex = regex.lastIndex;
+    regex.lastIndex = 0;
+    const match = regex.exec(text);
+    regex.lastIndex = previousIndex;
+    const boundary = match && match.index === 0 ? match[0].length : null;
+    if (clock.first == null) {
+        const prefix = boundary == null ? text : text.slice(0, boundary);
+        const visible = prefix.replace(/<\/?[A-Za-z][^>]*(?:>|$)|<!--[\s\S]*?(?:-->|$)/g, '');
+        if (/[\p{L}\p{N}\p{S}]/u.test(visible)) clock.first = now;
+    }
+    if (clock.boundary !== boundary) {
+        clock.boundary = boundary;
+        clock.end = boundary == null ? null : now;
+    }
+    const message = ST_Script.chat?.[stream.messageId];
+    if (!message || message.is_user || message.is_system) return;
+    const swipe = String(message.swipe_id ?? 0);
+    const times = yuwenThinkingTimes.get(message) ?? new Map();
+    yuwenThinkingTimes.set(message, times);
+    times.set(swipe, clock);
+    if (boundary !== null && /^<[\w-]+>[\s\S]/.test(text.slice(boundary, boundary + 120))) {
+        clock.done = true; // One trailing character resolves the preset's backtick lookahead.
+        delete clock.text;
+    }
+}
+
+eventSource.on(event_types.CHAT_COMPLETION_SETTINGS_READY, data => {
+    const stream = ST_Script.streamingProcessor;
+    if (data?.stream && stream) yuwenStreamStarts.set(stream, Date.now());
+});
+
+function renderYuwenThinkingTime(branch, title) {
+    const time = branch && yuwenThinkingTimes.get(branch.message)?.get(branch.swipe);
+    const show = settings.reasoningTimer && time?.first != null && time.end != null;
+    let badges = title.querySelector(':scope > .kimi-ywcot-time');
+    if (!show) { badges?.remove(); return; }
+    if (!badges) {
+        badges = document.createElement('span');
+        badges.className = 'kimi-ywcot-time';
+        badges.innerHTML = '<span>First Text <b></b></span><span aria-hidden="true">·</span><span>Thinking Time <b></b></span>';
+        title.appendChild(badges);
+    }
+    const first = fmtThinkingTime(Math.max(0, time.first - time.started), false);
+    const length = fmtThinkingTime(Math.max(0, time.end - time.first), false);
+    const [firstBadge, lengthBadge] = badges.querySelectorAll('b');
+    if (firstBadge.textContent !== first) firstBadge.textContent = first;
+    if (lengthBadge.textContent !== length) lengthBadge.textContent = length;
+}
+
+const YUWEN_FOLD_STYLE = `
+#chat details.kimi-ywcot-enhanced { border-radius: 0 !important; }
+#chat details.kimi-ywcot-enhanced > summary:has(> .kimi-ywcot-time) { display:grid; justify-items:center; justify-content:stretch; gap:2px; }
+#chat .kimi-ywcot-heading { display:inline-flex; gap:9px; align-items:center; }
+#chat .kimi-ywcot-time { display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:2px 8px;
+    color:color-mix(in srgb,var(--SmartThemeBodyColor,currentColor) 72%,transparent); font:normal 11px/1.45 system-ui,sans-serif; letter-spacing:normal; }
+#chat .kimi-ywcot-time > span { white-space:nowrap; }
+#chat .kimi-ywcot-time b { color:var(--SmartThemeBodyColor,currentColor); margin-inline-start:2px; font-weight:600; font-variant-numeric:tabular-nums; }
+#chat .kimi-ywcot-end { display:flex; justify-content:flex-end; }
+#chat .kimi-ywcot-end button { display:inline-flex; align-items:flex-end; justify-content:flex-end; gap:6px; min-height:26px; min-width:62px;
+    margin:0; padding:0 10px 5px; border:0; border-radius:0; background:none; color:var(--SmartThemeBodyColor,currentColor); opacity:.75; font:normal 12px/1.2 system-ui,sans-serif; cursor:pointer; }
+#chat .kimi-ywcot-end button:hover, #chat .kimi-ywcot-end button:focus-visible { opacity:1; }
+#chat .kimi-ywcot-end button::before { content:""; width:7px; height:7px; box-sizing:border-box; margin-bottom:3px;
+    border:solid currentColor; border-width:1px 0 0 1px; transform:rotate(45deg); }
+@media (pointer:coarse) { #chat .kimi-ywcot-end button { min-height:44px; } }
+`;
 
 let stopYuwenStreamFold;
 function syncYuwenStreamFold() {
@@ -9439,36 +9514,56 @@ function syncYuwenStreamFold() {
     stopYuwenStreamFold = undefined;
     const chat = document.getElementById('chat');
     if (!chat) return;
-    if (!settings.enabled || !settings.reasoningTimer) {
-        chat.querySelectorAll('.kimi-ywcot-time').forEach(badge => badge.remove());
+    const canFold = settings.enabled && settings.yuwenStreamFold;
+    const canTime = settings.enabled && settings.reasoningTimer;
+    if (!canTime) chat.querySelectorAll('.kimi-ywcot-time').forEach(badge => badge.remove());
+    if (!canFold) {
+        yuwenFoldOpen = new WeakMap();
+        chat.querySelectorAll('details.kimi-ywcot-enhanced').forEach(fold => {
+            fold.classList.remove('kimi-ywcot-enhanced');
+            fold.querySelector(':scope > .kimi-ywcot-end')?.remove();
+        });
     }
-    if (!settings.enabled || (!settings.yuwenStreamFold && !settings.reasoningTimer)) return;
-    // ST 消息清洗会给预设里的 HTML 类名加 custom- 前缀。
-    const foldSelector = '.mes_text details:is(.custom-ywcot, .ywcot)';
-    const headerSelector = foldSelector + ' > summary';
-    const expanded = new WeakMap();
+    if (!canFold && !canTime) return;
+    if (!document.getElementById('kimi-ywcot-style')) {
+        const style = document.createElement('style');
+        style.id = 'kimi-ywcot-style';
+        style.textContent = YUWEN_FOLD_STYLE;
+        document.head.appendChild(style);
+    }
+    const controlSelector = YUWEN_FOLD_SELECTOR + ' > summary, ' + YUWEN_FOLD_SELECTOR + ' > .kimi-ywcot-end button';
     const listeners = new AbortController();
     const options = { capture: true, signal: listeners.signal };
     let press;
     let handledRow;
 
-    function setExpanded(fold, open) {
-        const row = fold.closest('.mes');
-        if (!row) return;
-        if (open) expanded.set(row, row.getAttribute('swipeid'));
-        else expanded.delete(row);
+    function setExpanded(fold, open, fromFooter) {
+        const branch = yuwenFoldBranch(fold.closest('.mes'));
+        if (branch) {
+            if (open) yuwenFoldOpen.set(branch.message, branch.swipe);
+            else yuwenFoldOpen.delete(branch.message);
+        }
         fold.open = open;
+        if (fromFooter) {
+            const title = fold.querySelector(':scope > summary');
+            title?.focus({ preventScroll: true });
+            if (title) {
+                const offset = title.getBoundingClientRect().top - chat.getBoundingClientRect().top;
+                if (offset < 0) chat.scrollTop += offset - 8;
+            }
+        }
     }
 
-    if (settings.yuwenStreamFold) {
+    if (canFold) {
         // 通常一次点击交给 click。若按下和松手之间标题被换掉，
         // 浏览器会把 click 发给外层容器，所以在松手时补上这一次。
         chat.addEventListener('pointerdown', event => {
             if (!event.isPrimary || event.button !== 0) return;
             handledRow = undefined;
-            const header = event.target.closest(headerSelector);
-            const row = header?.closest('.mes');
-            press = row && { row, header, swipe: row.getAttribute('swipeid'), open: !header.parentElement.open,
+            const control = event.target.closest(controlSelector);
+            const branch = yuwenFoldBranch(control?.closest('.mes'));
+            const footer = control?.tagName === 'BUTTON';
+            press = branch && { ...branch, control, footer, open: !footer && !control.closest(YUWEN_FOLD_SELECTOR).open,
                 id: event.pointerId, x: event.clientX, y: event.clientY };
         }, options);
         chat.addEventListener('pointercancel', () => { press = undefined; }, options);
@@ -9476,29 +9571,55 @@ function syncYuwenStreamFold() {
             if (!press || press.id !== event.pointerId) return;
             const start = press;
             press = undefined;
-            if (start.header.isConnected || Math.hypot(event.clientX - start.x, event.clientY - start.y) > 10) return;
-            const header = document.elementFromPoint(event.clientX, event.clientY)?.closest(headerSelector);
-            if (header?.closest('.mes') !== start.row || start.row.getAttribute('swipeid') !== start.swipe) return;
-            setExpanded(header.parentElement, start.open);
-            handledRow = start.row;
+            if (start.control.isConnected || Math.hypot(event.clientX - start.x, event.clientY - start.y) > 10) return;
+            const control = document.elementFromPoint(event.clientX, event.clientY)?.closest(controlSelector);
+            const row = control?.closest('.mes');
+            const branch = yuwenFoldBranch(row);
+            if (branch?.message !== start.message || branch.swipe !== start.swipe || (control.tagName === 'BUTTON') !== start.footer) return;
+            setExpanded(control.closest(YUWEN_FOLD_SELECTOR), start.open, start.footer);
+            handledRow = row;
         }, options);
         chat.addEventListener('click', event => {
-            const header = event.target.closest(headerSelector);
-            if (!header || event.defaultPrevented) return;
+            const control = event.target.closest(controlSelector);
+            if (!control || event.defaultPrevented) return;
             event.preventDefault();
-            const alreadyHandled = event.detail > 0 && handledRow === header.closest('.mes');
+            const alreadyHandled = event.detail > 0 && handledRow === control.closest('.mes');
             handledRow = undefined;
-            if (!alreadyHandled) setExpanded(header.parentElement, !header.parentElement.open);
+            const footer = control.tagName === 'BUTTON';
+            const fold = control.closest(YUWEN_FOLD_SELECTOR);
+            if (!alreadyHandled) setExpanded(fold, !footer && !fold.open, footer);
         }, options);
-        chat.querySelectorAll(foldSelector + '[open]').forEach(fold => setExpanded(fold, true));
+        chat.querySelectorAll(YUWEN_FOLD_SELECTOR + '[open]').forEach(fold => setExpanded(fold, true));
     }
 
     function refreshRow(row) {
-        if (expanded.has(row) && expanded.get(row) !== row.getAttribute('swipeid')) expanded.delete(row);
-        const fold = row.querySelector(foldSelector);
+        const fold = row.querySelector(YUWEN_FOLD_SELECTOR);
         if (!fold) return;
-        if (expanded.has(row) && !fold.open) fold.open = true;
-        renderYuwenThinkingTime(row, fold);
+        const title = fold.querySelector(':scope > summary');
+        if (!title) return;
+        const branch = yuwenFoldBranch(row);
+        if (canFold) {
+            const lastSwipe = branch && yuwenFoldOpen.get(branch.message);
+            if (lastSwipe != null && lastSwipe !== branch.swipe) yuwenFoldOpen.delete(branch.message);
+            if (lastSwipe != null && lastSwipe === branch.swipe && !fold.open) fold.open = true;
+            fold.classList.add('kimi-ywcot-enhanced');
+            if (!fold.querySelector(':scope > .kimi-ywcot-end')) {
+                const footer = document.createElement('div');
+                footer.className = 'kimi-ywcot-end';
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.textContent = t('yuwenFoldClose');
+                footer.appendChild(button);
+                fold.appendChild(footer);
+            }
+        }
+        if (!title.querySelector(':scope > .kimi-ywcot-heading')) {
+            const heading = document.createElement('span');
+            heading.className = 'kimi-ywcot-heading';
+            heading.append(...title.childNodes);
+            title.appendChild(heading);
+        }
+        renderYuwenThinkingTime(branch, title);
     }
     const observer = new MutationObserver(changes => {
         const rows = new Set();
@@ -9844,7 +9965,6 @@ eventSource.on(event_types.MESSAGE_RECEIVED, async (id, type) => {
                 refreshSendUi = true;
             }
         }
-        if (settings.nsfwCaptureHide === false) return;   /* ★W377：捕捉开关关着 ⇒ 不解析、不换壳、不画卡 */
         /* ★W338：回复已经落地 ⇒ 这一轮不再算「生成中」，立刻取消隐藏（防 ENDED 没来/被下一轮重试覆盖） */
         try { if (document && document.body) document.body.classList.remove('yw-nsfw-generating'); } catch (e) { }
         try { nsfwMarkGeneratingFloor(false); } catch (e3) { }
@@ -9857,7 +9977,7 @@ eventSource.on(event_types.MESSAGE_RECEIVED, async (id, type) => {
         /* ★W380：优先「显示层换外壳」——不改聊天记录（小铅笔里仍是 <nsfw>），
            只在渲染时换成 <div data-nsfw> 让 CSS 藏起来；老酒馆没有 messageFormatter 才退回改写 mes */
         const __fmtOK = nsfwInstallFormatterHook();
-        if (!__fmtOK) {
+        if (!__fmtOK && settings.nsfwHideRaw) {
             const wrapped = nsfwWrapBlocks(mes);
             if (wrapped !== mes) {
                 msg.mes = wrapped;
@@ -9901,7 +10021,6 @@ function nsfwSyncChat() {
 }
 function nsfwHook(id, rebuild) {
     try {
-        if (settings.nsfwCaptureHide === false) return;
         /* ★W325：切换分支/编辑时，先把旧卡摘掉（切换动画期间不再挂着），等 ST 渲染完再按这一楼自己的块重画 */
         if (rebuild) {
             const mesEl0 = document.querySelector('.mes[mesid="' + id + '"]');
@@ -9937,7 +10056,7 @@ function bindNsfwCard() {
 
 
     $en.on("change", function () {
-        /* ★NSFW联动：主开关反向同步预设「🍑NSFW状态快照」+ 模块 4 项；缺项/坏/歧义不写预设。 */
+        /* The main switch tracks the preset's snapshot prompt. */
         try { ywSetNsfwMaster($(this).is(":checked")); } catch (e) { }
     });
     $("#" + extensionName + "_nsfw_fullcount").on("change", function () {
@@ -9976,43 +10095,21 @@ function bindNsfwCard() {
         renderRoster();
     });
 
-    const $capHide = $("#" + extensionName + "_nsfw_capturehide");
-    const $senderChk = $("#" + extensionName + "_nsfw_sender");
-    /* ★W379：不捕捉就没有快照 ⇒ 发送开关置灰（不改用户已存的值，重新勾上就恢复） */
-    const syncSenderEnabled = () => { try { $senderChk.prop("disabled", !$capHide.is(":checked")); } catch (e) { } };
-    syncSenderEnabled();
-    $capHide.off("change.kimiNsfwCap").on("change.kimiNsfwCap", function () {
-        settings.nsfwCaptureHide = $(this).is(":checked");
+    ywRefreshNsfwDom();
+    for (const [suffix, key] of Object.entries(NSFW_DISPLAY_CONTROLS)) {
+        $('#' + extensionName + suffix).on('change', function () {
+            if (this.disabled) return;
+            settings[key] = this.checked;
+            saveSettingsDebounced();
+            ywApplyNsfwRuntime([key]);
+        });
+    }
+    const $senderMode = $("#" + extensionName + "_nsfw_sender_mode");
+    $senderMode.off("change.kimiNsfwSender").on("change.kimiNsfwSender", function () {
+        if (this.disabled || !NSFW_SEND_POLICIES.includes(this.value)) return;
+        settings.nsfwSendPolicy = this.value;
         saveSettingsDebounced();
-        kimiSyncCaptureObserver();
-        try { if (settings.nsfwCaptureHide) nsfwReattachAll(); } catch (e) { }
-        /* ★W402：关掉捕捉 ⇒ 把卡摘掉并把现有消息重渲染一遍（钩子按新开关放行原文） */
-        try {
-            if (settings.nsfwCaptureHide === false) {
-                document.querySelectorAll(".yw-nsfw").forEach((n) => n.remove());
-                const ctxR0 = (window.SillyTavern && SillyTavern.getContext) ? SillyTavern.getContext() : null;
-                const chatR0 = (ctxR0 && Array.isArray(ctxR0.chat)) ? ctxR0.chat : [];
-                chatR0.forEach((m0, i0) => {
-                    if (!m0 || m0.is_user || m0.is_system) return;
-                    const txt0 = String(m0.mes || '');
-                    if (txt0.indexOf("<nsfw") < 0 && txt0.indexOf("data-nsfw") < 0) return;
-                    if (typeof reRenderMessage === "function") { try { reRenderMessage(i0); } catch (e1) { } }
-                });
-            }
-        } catch (e2) { }
-        syncSenderEnabled();
-    });
-    const $senderOn = $("#" + extensionName + "_nsfw_sender");
-    $senderOn.off("change.kimiNsfwSender").on("change.kimiNsfwSender", function () {
-        settings.nsfwSenderEnabled = $(this).is(":checked");
-        saveSettingsDebounced();
-        try { nsfwMountSender(); } catch (e) { }
-    });
-    const $senderHidden = $("#" + extensionName + "_nsfw_sender_hidden");
-    $senderHidden.off("change.kimiNsfwSenderHidden").on("change.kimiNsfwSenderHidden", function () {
-        settings.nsfwSenderHidden = $(this).is(":checked");
-        saveSettingsDebounced();
-        try { nsfwMountSender(); } catch (e) { }
+        nsfwRefreshSendUi();
     });
     const $autoOn = $("#" + extensionName + "_nsfw_auto");
     $autoOn.off("change.kimiNsfwAuto").on("change.kimiNsfwAuto", function () {
@@ -10201,6 +10298,7 @@ function bindNsfwCard() {
     renderFields();
 
     renderRoster();
+    nsfwRefreshSendUi();
 }
 
 
@@ -10310,7 +10408,7 @@ function nsfwCompleteLatestSoon(ms) {
         clearTimeout(_nsfwCompleteTimer);
         _nsfwCompleteTimer = setTimeout(async () => {
             try {
-                if (settings.nsfwCaptureHide === false) return;
+                if (!settings.nsfwEnabled) return;
                 const r = await nsfwCompleteLatest();
                 if (r?.ok === false) { console.warn('[余温工具箱] 状态补全保存失败'); return; }
                 if (r && r.ok === true && r.changed) { [30, 300, 900].forEach((ms) => setTimeout(() => { try { if (document.querySelector('.yw-nsfw-editing')) return; nsfwReattachAll(); } catch (e1) { } }, ms)); }   /* ★W444d：有卡在编辑就别重挂 */   /* ★W440：补完多挂几次，等酒馆重刷落定 */
@@ -10416,6 +10514,7 @@ eventSource.on(event_types.STREAM_TOKEN_RECEIVED, (text) => {
     if (text) streamGotToken = true;
     if (generationOutput && generationOutput.seq === genStartSeq && generationOutput.chat === rerollScope().chat) generationOutput.token = true;
 });
+eventSource.on(event_types.STREAM_TOKEN_RECEIVED, trackYuwenThinkingTime);
 eventSource.on(event_types.STREAM_TOKEN_RECEIVED, checkAutoStop);
 
 // 生成结束：本次零 token → 空回（断流/服务器不稳）→ 自动重roll
@@ -11109,7 +11208,7 @@ function kimiRefreshPanelNames() {
 }
 function kimiSyncCaptureObserver() {
     try {
-        if (settings.nsfwEnabled && settings.nsfwCaptureHide !== false) nsfwStartObserver();
+        if (settings.nsfwEnabled && settings.nsfwShowCards) nsfwStartObserver();
         else nsfwStopObserver();
     } catch (e) { }
 }
@@ -12201,10 +12300,20 @@ ${renderWordReplaceRows()}
 <label class="checkbox_label"><input id="${extensionName}_nsfw_enabled" type="checkbox" ${settings.nsfwEnabled ? 'checked' : ''}/><span>${t('nsfwEnable')}</span></label>
 <div class="kimi-hint">${t('nsfwHint')}</div>
 
-<label class="checkbox_label" style="margin-top:6px"><input id="${extensionName}_nsfw_capturehide" type="checkbox" ${settings.nsfwCaptureHide !== false ? 'checked' : ''}/><span>${t('nsfwCaptureHide')}</span></label>
-<div class="kimi-hint">${t('nsfwCaptureHideHint')}</div>
-<label class="checkbox_label" style="margin-top:6px"><input id="${extensionName}_nsfw_sender" type="checkbox" ${settings.nsfwSenderEnabled !== false ? 'checked' : ''}/><span>${t('nsfwSenderToggle')}</span></label>
-<label class="checkbox_label" style="margin-top:6px"><input id="${extensionName}_nsfw_sender_hidden" type="checkbox" ${settings.nsfwSenderHidden === true ? 'checked' : ''}/><span>${t('nsfwSenderHidden')}</span></label>
+<div class="kimi-row" style="margin-top:8px;gap:6px;flex-wrap:wrap">
+    <label for="${extensionName}_nsfw_sender_mode">${t('nsfwSenderMode')}</label>
+    <select id="${extensionName}_nsfw_sender_mode" class="text_pole" style="width:auto;max-width:100%">
+        <option value="latest">${t('nsfwSenderLatest')}</option>
+        <option value="history">${t('nsfwSenderHistory')}</option>
+        <option value="off">${t('nsfwSenderOff')}</option>
+    </select>
+</div>
+<div id="${extensionName}_nsfw_sender_hint" class="kimi-hint">${t('nsfwSenderHint')}</div>
+<div class="kimi-row" style="margin-top:8px;gap:6px 12px;flex-wrap:wrap">
+    <label class="checkbox_label"><input id="${extensionName}_nsfw_show_cards" type="checkbox"/><span>${t('nsfwShowCards')}</span></label>
+    <label class="checkbox_label"><input id="${extensionName}_nsfw_hide_raw" type="checkbox"/><span>${t('nsfwHideRaw')}</span></label>
+    <label class="checkbox_label"><input id="${extensionName}_nsfw_show_sender" type="checkbox"/><span>${t('nsfwShowSender')}</span></label>
+</div>
 <div class="kimi-label" style="margin-top:10px">${t('nsfwPeekList')}</div>
 <div class="kimi-row kimi-nsfw-autorow" style="margin-top:2px"><label class="checkbox_label" style="margin:0"><input id="${extensionName}_nsfw_auto" type="checkbox" ${settings.nsfwAutoSend !== false ? 'checked' : ''}/><span>AUTO</span></label><div id="${extensionName}_nsfw_roster" class="kimi-nsfw-roster"></div></div>
 <div id="${extensionName}_nsfw_char_editor"></div>

@@ -4,20 +4,20 @@
  *   判当前预设 100001 场景四链头（KIMI/KIMI2/DS/GMN）族别并给注入写入计划；apply 由 index 接线层执行。
 
  * ★NSFW 状态栏模块联动（2026-11-13）：
- *   模块 3 键 nsfwEnabled / nsfwCaptureHide / nsfwSenderEnabled（AUTO 独立记忆）
+ *   主开关 nsfwEnabled（显示、发送和 AUTO 各自保留）
  *   ↔ 当前预设 character_id === 100001 里「🍑NSFW状态快照」条目的 enabled。
  *   · canonical：9c36b49e-b1e1-4a52-a6e4-54517fccbf68
  *   · 已核 alias：ywp-4c10fb25（历史条目包缺原生 ID 时由内核按准确名生成）
  *   · 准确名兜底：不在本文件重写，一律交给 preset-controls 的 resolvePromptId（341 起）。
  *   本文件只做纯逻辑：不碰 DOM / 不碰真实设置 / 不碰聊天 / 不猜缺项。
  */
-export const CONSOLE_LINKED_CONTROLS_VERSION = '1.0.4';
+export const CONSOLE_LINKED_CONTROLS_VERSION = '1.0.5';
 export const NSFW_PROMPT_ID = '9c36b49e-b1e1-4a52-a6e4-54517fccbf68';
 export const NSFW_PROMPT_ALIAS_ID = 'ywp-4c10fb25';
 export const NSFW_PROMPT_NAME = '🍑NSFW状态快照';
 export const NSFW_LINK_CHARACTER_ID = 100001;
-// AUTO 是独立发送偏好；刷新、切预设和模块总开关均保留用户的选择。
-export const NSFW_LINK_KEYS = Object.freeze(['nsfwEnabled', 'nsfwCaptureHide', 'nsfwSenderEnabled']);
+export const NSFW_LINK_KEYS = Object.freeze(['nsfwEnabled']);
+export const NSFW_SEND_POLICIES = Object.freeze(['latest', 'history', 'off']);
 
 export function placeAfter(rows, id, anchor) {
     if (!Array.isArray(rows)) return false;
@@ -83,7 +83,7 @@ export function resolveNsfwPresetLink(scenario, resolvePromptId, options = {}) {
 
 /* 收敛签名 = 预设名 + 实际条目 id + 开关值。
  * 只在「预设切换 / 该开关真实翻转 / 条目从缺到有」时变化；同一预设同一开关不反复套用，
- * 因此不会把用户当次手调的子勾（捕捉 / 发送 / AUTO）按 SETTINGS_UPDATED 一路改回去。 */
+ * 因此 SETTINGS_UPDATED 不会重复刷新同一个主开关。 */
 export function nsfwLinkSignature(link, presetName) {
     if (!link || link.ok !== true) return 'unresolved';
     return [String(presetName == null ? '' : presetName), String(link.id || ''), link.enabled === true ? '1' : '0'].join('|');
@@ -95,7 +95,7 @@ export function shouldApplyNsfwLink(lastSignature, link, presetName, force = fal
 }
 /* 缺项/坏/歧义：收敛签名一起清掉。
  * 否则同一预设里同 ID、同 enabled 的条目「消失后又被缝回来」时签名看起来没变 ⇒ 不会重新应用。
- * 清掉之后下次解析成功必然重新套用 4 键。 */
+ * 清掉之后下次解析成功会重新应用主开关。 */
 export function clearNsfwLinkState(state) {
     if (!state || typeof state !== 'object') return state;
     state.signature = '';
@@ -119,8 +119,20 @@ export function applyNsfwDefaults(settings, defaults) {
         changed.push(key);
     };
     fill('nsfwEnabled');
-    fill('nsfwCaptureHide');
-    fill('nsfwSenderEnabled');
+    // The old master switch wrote false to both legacy switches when disabled.
+    const oldMasterOff = !settings.nsfwEnabled && settings.nsfwCaptureHide === false && settings.nsfwSenderEnabled === false;
+    const oldCaptureOff = !oldMasterOff && settings.nsfwCaptureHide === false;
+    const oldSenderOff = !oldMasterOff && settings.nsfwSenderEnabled === false;
+    if (!NSFW_SEND_POLICIES.includes(settings.nsfwSendPolicy)) {
+        settings.nsfwSendPolicy = oldCaptureOff ? 'history' : oldSenderOff ? 'off' : source.nsfwSendPolicy;
+        changed.push('nsfwSendPolicy');
+    }
+    for (const key of ['nsfwHideRaw', 'nsfwShowCards', 'nsfwShowSender']) {
+        if (typeof settings[key] === 'boolean') continue;
+        const show = key === 'nsfwShowSender' ? !oldSenderOff && settings.nsfwSenderHidden !== true : true;
+        settings[key] = !oldCaptureOff && show && source[key] === true;
+        changed.push(key);
+    }
     if (settings.nsfwAutoSend === undefined) {
         settings.nsfwAutoSend = settings.nsfwSendMode
             ? settings.nsfwSendMode === 'auto'
@@ -130,7 +142,7 @@ export function applyNsfwDefaults(settings, defaults) {
     return changed;
 }
 
-/* 预设权威 → 模块 3 键。只认 enabled === true 为开；非布尔状态由解析层挡掉。 */
+/* 预设只联动主开关。非布尔状态由解析层挡掉。 */
 export function applyNsfwLink(settings, link) {
     const changed = [];
     if (!settings || typeof settings !== 'object') return changed;
@@ -145,7 +157,7 @@ export function applyNsfwLink(settings, link) {
     return changed;
 }
 
-/* 工具箱模块主开关：用户直接动作，3 项按 want；AUTO 保留手动偏好；不碰 nsfwShowAllFields / 角色发送勾选。 */
+/* 工具箱模块主开关保留显示与发送偏好。 */
 export function applyNsfwMaster(settings, want) {
     const changed = [];
     if (!settings || typeof settings !== 'object') return changed;
