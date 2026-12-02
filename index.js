@@ -14,8 +14,8 @@ import * as ST_Regex from '../../regex/engine.js';
 import { mountApiPoolCard } from "./api-pool.js?b=v1.46.327";
 import { injectRouteProbe, inspectResponse as inspectRouteResponse } from "./route-monitor.js";
 import { createRerollGuard } from "./reroll-guard.js"; // v1.37.54 截断→重roll 状态判定
-import { createVertexRegionRetry, isVertex429, vertexRetryRequest, vertexFixedRegion, VERTEX_RETRY_LOCATIONS, VERTEX_RETRY_AUTO, VERTEX_MULTI_REGION_HEADER } from "./vertex-region-retry.js?b=v1.46.423";
-import { nsfwInit, buildInjection as nsfwBuildInjection, nsfwParse, nsfwApply, nsfwMountToMessage, nsfwReattachAll, nsfwChatId, nsfwList, nsfwEnsure, nsfwRemove, nsfwStaticText, nsfwApplyStatic, nsfwMarkMentions, nsfwAllFields, nsfwAddCustomField, nsfwDeleteCustomField, nsfwUpdateCustomField, nsfwSetFieldOverride, nsfwGetChar, nsfwFillDemo, nsfwDumpText, nsfwSaveSnap, nsfwRebuildFromChat, nsfwWrapBlocks, nsfwStripBlocks, nsfwPickForRequest, nsfwBuildSend, nsfwMountSender, nsfwShowSnapshot, nsfwStartObserver, nsfwStopObserver, nsfwClearSendOnce, nsfwInstallFormatterHook, nsfwChipsRender, nsfwRefreshSendUi, nsfwEnsureStyle, nsfwSetAutoSend, nsfwSetGuide, nsfwRewriteRequest, nsfwStripHistory, nsfwSetStat, nsfwSetStats, nsfwProfilesFromText, nsfwEditFloor, nsfwCompleteLatest, nsfwGuideSyncFromPreset, nsfwGuideAllows, NSFW_DEFAULT_RULES } from "./nsfw-panel.js?b=v1.46.430"; // ★W290 NSFW 状态栏
+import { createVertexRegionRetry, isVertex429, vertexRetryRequest, vertexFixedRegion, VERTEX_RETRY_LOCATIONS, VERTEX_RETRY_AUTO, VERTEX_MULTI_REGION_HEADER } from "./vertex-region-retry.js?b=v1.46.440";
+import { nsfwInit, buildInjection as nsfwBuildInjection, nsfwParse, nsfwApply, nsfwMountToMessage, nsfwReattachAll, nsfwChatId, nsfwList, nsfwEnsure, nsfwRemove, nsfwStaticText, nsfwApplyStatic, nsfwMarkMentions, nsfwAllFields, nsfwAddCustomField, nsfwDeleteCustomField, nsfwUpdateCustomField, nsfwSetFieldOverride, nsfwGetChar, nsfwFillDemo, nsfwDumpText, nsfwSaveSnap, nsfwRebuildFromChat, nsfwWrapBlocks, nsfwStripBlocks, nsfwPickForRequest, nsfwBuildSend, nsfwMountSender, nsfwShowSnapshot, nsfwStartObserver, nsfwStopObserver, nsfwClearSendOnce, nsfwInstallFormatterHook, nsfwChipsRender, nsfwRefreshSendUi, nsfwEnsureStyle, nsfwSetAutoSend, nsfwSetGuide, nsfwRewriteRequest, nsfwStripHistory, nsfwSetStat, nsfwSetStats, nsfwProfilesFromText, nsfwEditFloor, nsfwCompleteLatest, nsfwGuideSyncFromPreset, nsfwGuideAllows, NSFW_DEFAULT_RULES } from "./nsfw-panel.js?b=v1.46.439"; // ★W290 NSFW 状态栏
 import { oai_settings } from "../../../openai.js"; // Cline cline-pass 前缀检测用
 import { createCustomModelManager } from './custom-models.js?b=v1.0.4';
 import { createSchemeSwitcher } from './scheme-api.js?b=v1.0.0';
@@ -382,7 +382,7 @@ function ywEnsureSwipesFallback(message) {
 /* ★W279b（2026-10-29 · 作者口令"推送记得升版本"）：1.46.147 → **1.46.148**（随 W279a 戳补救一起推；自更新触发靠本号 + manifest 成对升） */
 /* ★W288（2026-11-04 · 作者报「完整生成后又自己重来，横幅挂着 这次没生成出内容」）：1.46.148 → **1.46.149**
    （修 800ms 失败检查不取消 ⇒ 新一代开始后被旧定时器误判；见下方 __genSeq 注释） */
-const PLUGIN_VERSION = '1.46.438'; // 与 manifest.json version 同步。
+const PLUGIN_VERSION = '1.46.440'; // 与 manifest.json version 同步。
 const { RegexProvider, runRegexScript } = ST_Regex;
 console.log("[余温工具箱] v" + PLUGIN_VERSION + " 已加载（中/英/韩；兼容 ST 1.13 起（1.13.0 / 1.13.5 / 1.14.0 / …/ 1.19 逐档实证可加载，见 W142）× 旧WebView；标签修复拆分 tag-fixer.js）");
 const extensionName = "kimi_reasoning_injector";
@@ -608,7 +608,8 @@ const UI = {
         rerollLimitLabel: "连续自动重roll上限：", rerollTimes: " 次", rerollMinTokensLabel: "阈值", rerollMinTokensHint: "",
         vertexRegionLabel: "Vertex区域", vertexRegionAuto: "自动切换",
         vertexRegionHint: "勾选自动切换时，PVP(429)时自动帮你切换下一个区，手动选区则是固定区域。",
-        vertex429Attempt: "Vertex 区域改为 {region}，尝试中",
+        vertexRegionCurrent: "当前区域：",
+        vertex429Attempt: "正在尝试 Vertex 区域 {region}",
         rerollWarning: "注意：多个用英文逗号 , 分隔，不区分大小写；玩极端的内容时，容易出现英文思维链，英文思维链大概率道歉，但中文思维链也有道歉几率，只是比较低！你要多关注下手动截断。",
         foldHeightLabel: "思维链区域固定高度滚动", foldHeightHint: "给思维链区域加最大高度 + 滚动条（长思维链不再撑爆楼层；注入等效自定义 CSS）",
         showTpsLabel: "楼层显示生成速度（t/s）", showTpsHint: "在 token 数旁显示每秒 token 数（token 数 ÷ 生成耗时），和 AI 回复计时器同一数据源",
@@ -699,6 +700,7 @@ const UI = {
         rerollLimitLabel: "Max consecutive auto rerolls: ", rerollTimes: " times", rerollMinTokensLabel: "Threshold", rerollMinTokensHint: "",
         vertexRegionLabel: "Allow Vertex region override", vertexRegionAuto: "Automatic",
         vertexRegionHint: "For supported Gemini on direct Vertex service accounts. Auto switches on a 429. A selected region stays fixed from the first request. us / eu require multi-region support.",
+        vertexRegionCurrent: "Current region: ",
         vertex429Attempt: "Trying Vertex region {region}",
         rerollWarning: "Note: separate multiple entries with English commas , ; case-insensitive. With extreme content, an English thinking chain appears easily and almost always means an apology — a Chinese thinking chain can still trigger one, just with lower odds! Keep an eye on manual stop / truncation.",
         foldHeightLabel: "Fixed-height scroll for reasoning", foldHeightHint: "Give the reasoning area a max-height + scrollbar (long CoT won't blow up the message; same as injecting custom CSS)",
@@ -787,6 +789,7 @@ const UI = {
         rerollLimitLabel: "연속 자동 reroll 상한: ", rerollTimes: " 회", rerollMinTokensLabel: "임계값", rerollMinTokensHint: "",
         vertexRegionLabel: "Vertex 리전 변경 허용", vertexRegionAuto: "자동 전환",
         vertexRegionHint: "Vertex 서비스 계정으로 직접 연결하는 지원 Gemini에만 적용됩니다. 자동은 429에서만 전환하고, 수동 선택은 첫 요청부터 리전을 고정합니다. us / eu는 멀티 리전 지원이 필요합니다.",
+        vertexRegionCurrent: "현재 리전: ",
         vertex429Attempt: "Vertex 리전 {region} 재시도 중",
         rerollWarning: "참고: 영문 쉼표 , 로 구분, 대소문자 무시. 극단적인 내용에서는 영어 사고 사슬이 쉽게 나오며 사과 확률이 높지만, 중국어 사고 사슬도 낮은 확률로 사과할 수 있습니다! 수동 중단에도 주의하세요.",
         foldHeightLabel: "사고 영역 고정 높이 스크롤", foldHeightHint: "사고 영역에 최대 높이 + 스크롤바 추가 (긴 CoT가 메시지를 부풀리지 않음; 커스텀 CSS 주입과 동일)",
@@ -2665,32 +2668,35 @@ window.fetch = async function(...args) {
             const endpoint = new URL(resource, window.location.href);
             if (endpoint.origin === window.location.origin && endpoint.pathname === '/api/backends/chat-completions/generate'
                 && isGenerating && !__genStartedDryRun && !streamGotToken && !config.signal?.aborted && vertexRegionChangeEnabled()) {
+                const scope = rerollScope();
+                const request = vertexRetryRequest(parsed);
                 let region = vertexFixedRegion(parsed, settings.vertexRegionMode);
-                if (vertexRegionRetryAllowed()) {
-                    const scope = rerollScope();
-                    const request = vertexRetryRequest(parsed);
-                    region = vertexRegionRetry.take(request, scope);
-                    if (region) {
-                        lastRerollReason = t('vertex429Attempt').replace('{region}', region);
-                        notifyReroll('🔄 ' + lastRerollReason + ' · ' + autoRerollCount + '/' + settings.autoRerollLimit);
-                    } else if (request) {
-                        vertexAttempt = { request, scope };
-                    }
+                if (request && settings.vertexRegionMode === VERTEX_RETRY_AUTO) {
+                    region = vertexRegionRetryAllowed() ? vertexRegionRetry.take(request, scope) : vertexRegionRetry.currentRegion(request);
+                    vertexAttempt = vertexRegionRetry.sent(request, scope, region);
                 }
-                if (region && region !== parsed.vertexai_region) {
-                    args[1] = { ...config, body: JSON.stringify({ ...parsed, vertexai_region: region }) };
+                if (region) {
+                    if (region !== parsed.vertexai_region) {
+                        args[1] = { ...config, body: JSON.stringify({ ...parsed, vertexai_region: region }) };
+                    }
+                    updateVertexRegionReadout(region);
+                    if (vertexRegionRetry.isReroll(scope) && /^[a-z0-9-]+$/i.test(region)) {
+                        const label = t('vertex429Attempt').replace('{region}', region);
+                        notifyReroll('🔄 ' + label + ' · ' + autoRerollCount + '/' + settings.autoRerollLimit);
+                    }
                 }
             }
         } catch (e) { /* 非生成 JSON 照常发送 */ }
     }
     const res = await originalFetch.apply(this, args);
     if (vertexAttempt && !config.signal?.aborted && vertexRegionRetryAllowed() && !streamGotToken) {
-        const { scope, request } = vertexAttempt;
-        const multiReady = !['us', 'eu'].includes(request.fallback) || res.headers.get(VERTEX_MULTI_REGION_HEADER) === '1';
-        if (multiReady && await isVertex429(res)) {
+        const { scope } = vertexAttempt;
+        if (await isVertex429(res)) {
             const now = rerollScope();
             if (now.seq === scope.seq && now.chat === scope.chat && now.chatKey === scope.chatKey
-                && vertexRegionRetryAllowed() && !config.signal?.aborted && !streamGotToken) vertexRegionRetry.record(request, scope);
+                && vertexRegionRetryAllowed() && !config.signal?.aborted && !streamGotToken) {
+                vertexRegionRetry.record(vertexAttempt, res.headers.get(VERTEX_MULTI_REGION_HEADER) === '1');
+            }
         }
     }
     // API 池响应侧钩子：非 2xx 且含 limit 类关键词 → 触发切换流程（api-pool.js 注册）
@@ -4385,6 +4391,21 @@ function applyVertexRegionUI() {
     }
     const select = document.getElementById(extensionName + '_vertex_region_mode');
     if (select) select.disabled = !available || !settings.vertexRegionEnabled;
+    updateVertexRegionReadout();
+}
+function updateVertexRegionReadout(sentRegion) {
+    const output = document.getElementById(extensionName + '_vertex_region_current');
+    if (!output) return;
+    if (sentRegion === undefined) {
+        const body = { ...oai_settings, model: oai_settings?.vertexai_model };
+        const request = vertexRetryRequest(body);
+        if (request) {
+            sentRegion = vertexRegionChangeEnabled()
+                ? vertexFixedRegion(body, settings.vertexRegionMode) || vertexRegionRetry.currentRegion(request)
+                : request.region;
+        }
+    }
+    output.textContent = sentRegion || '—';
 }
 function toggleRerollLock() {
     try {
@@ -4404,6 +4425,7 @@ function toggleRerollLock() {
             settings.rerollOnKeyword = false;
             settings.rerollOnBodyMarker = false;   // ★W138：锁住 = 真的全关（不带上它的话，锁着它照样能开枪）
             settings.rerollLockOn = true;
+            vertexRegionRetry.reset();
             try { applyRerollSwitchChange(); } catch (e) { }   // ★W66 同款：勾选被关掉 ⇒ 在飞的待办当场作废 + 横幅收掉
             notifyReroll('🔒 重roll 已暂时关掉（点「还原重roll」一键恢复你上次的勾选）', 'info');
             rerollBannerHideTimer = setTimeout(() => { rerollBannerHideTimer = null; clearRerollBanner(); }, 2600);
@@ -4962,7 +4984,20 @@ function ywSetGeminiThinkingLevel(input) {
 }
 for (const event of [event_types.CHATCOMPLETION_MODEL_CHANGED, event_types.CHATCOMPLETION_SOURCE_CHANGED].filter(Boolean)) {
     eventSource.on(event, ywRefreshGeminiThinkingMenu);
+    eventSource.on(event, () => { vertexRegionRetry.reset(); updateVertexRegionReadout(); });
 }
+for (const event of [event_types.SECRET_WRITTEN, event_types.SECRET_DELETED, event_types.SECRET_ROTATED].filter(Boolean)) {
+    eventSource.on(event, key => {
+        if (key !== 'vertexai_service_account_json') return;
+        vertexRegionRetry.reset();
+        updateVertexRegionReadout();
+    });
+}
+if (event_types.OAI_PRESET_CHANGED_AFTER) eventSource.on(event_types.OAI_PRESET_CHANGED_AFTER, () => updateVertexRegionReadout());
+$(document).on('input.kimiVertexRegion change.kimiVertexRegion', '#vertexai_region, #vertexai_auth_mode, #openai_reverse_proxy', () => {
+    vertexRegionRetry.reset();
+    updateVertexRegionReadout();
+});
 function ywSyncChainInjection() {
     const selected = selectStrictPromptScenario(oai_settings?.prompt_order);
     const detected = resolveChainFamily({ prompts: oai_settings?.prompts, scenario: selected.ok ? selected.scenario : null,
@@ -10909,7 +10944,7 @@ function clickOpensNewBranch(dir, el) {
 }
 
 function resetRerollBudget(resume = false) {
-    vertexRegionRetry.reset();
+    vertexRegionRetry.clearPending();
     const unpause = resume && settings.rerollPaused;
     if (unpause) settings.rerollPaused = false;
     autoRerollCount = 0;
@@ -10949,7 +10984,7 @@ document.addEventListener('click', (e) => {
 
 eventSource.on(event_types.CHAT_CHANGED, () => {
     cancelRerollTasks();
-    vertexRegionRetry.reset();
+    vertexRegionRetry.clearPending();
     generationOutput = null;
     genStartSeq++;
     lastGenManuallyStopped = false;
@@ -12298,6 +12333,7 @@ ${t('rerollEmpty')}
         </select>
     </div>
     <p class="kimi-hint">${t('vertexRegionHint')}</p>
+    <p class="kimi-hint">${t('vertexRegionCurrent')}<span id="${extensionName}_vertex_region_current" aria-live="polite">—</span></p>
 </div>
 <label class="checkbox_label">
 <input id="${extensionName}_reroll_nomutter" type="checkbox" ${settings.rerollOnNoMutter ? 'checked' : ''} ${settings.rerollLockOn ? 'disabled' : ''}/>
@@ -12866,6 +12902,8 @@ const storeBuild = 'v2.2.131';
 
     $("#" + extensionName + "_enabled").on("change", function () {
         settings.enabled = $(this).is(":checked");
+        vertexRegionRetry.reset();
+        updateVertexRegionReadout();
         syncYuwenStreamFold();
         try { $('#kimi_combo_float').toggle(settings.enabled !== false); } catch (e) { } // 总开关关闭 → 隐藏悬浮球
         try { if (kimiFlameGateSync) kimiFlameGateSync(); } catch (e) { } // ★v1.37.63：总开关关闭 → 火球 rAF 真的停（原来只 display:none，循环照跑）；打开 → 恢复
@@ -12899,6 +12937,7 @@ const storeBuild = 'v2.2.131';
         if (this.value !== VERTEX_RETRY_AUTO && !VERTEX_RETRY_LOCATIONS.includes(this.value)) return;
         settings.vertexRegionMode = this.value;
         vertexRegionRetry.reset();
+        updateVertexRegionReadout();
         saveSettingsDebounced();
     });
 

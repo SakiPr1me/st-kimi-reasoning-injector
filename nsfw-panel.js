@@ -3729,25 +3729,29 @@ export function nsfwProfilesFromText(text) {
  *  现代酒馆有 messageFormatter.addHook（在 DOMPurify 之前跑），用它就不必改写聊天记录。 */
 /** ★W382：显示层直接把整块删掉（不用 div 外壳）——值和标签都留在 mes 里，只是不渲染 */
 export function nsfwStripForDisplay(text) {
-    let s = String(text || '');
-    if (s.indexOf('<nsfw') < 0) return s;
-    const NLc = String.fromCharCode(10);
-    let guard = 0;
-    while (guard++ < 50) {
-        const i = s.indexOf('<nsfw');
-        if (i < 0) break;
-        const isDesc = s.slice(i, i + 9).toLowerCase() === '<nsfwdesc';
-        const openEnd = s.indexOf('>', i);
-        if (openEnd < 0) break;
-        const closeTag = isDesc ? '</nsfwdesc>' : '</nsfw>';
-        const j = s.toLowerCase().indexOf(closeTag, openEnd);
-        if (j >= 0) { s = s.slice(0, i) + s.slice(j + closeTag.length); continue; }
-        /* 没闭合：只有像块（含换行或 =）才删到结尾，单独一个标签提及保持原样 */
-        const rest = s.slice(openEnd + 1);
-        if (rest.indexOf(NLc) >= 0 || rest.indexOf('=') >= 0) { s = s.slice(0, i); break; }
-        break;
+    const source = String(text || '');
+    const parts = [];
+    let start;
+    let cursor = 0;
+    // This hook runs after Markdown. A separate rendered section ends an unclosed snapshot.
+    for (const match of source.matchAll(/<(\/?)(nsfw(?:desc)?)(?=[\s>])[^<>]*>|<(?:details|section|article|style|div)\b[^<>]*>/gi)) {
+        const [, closing, tag] = match;
+        if (!tag) {
+            start = undefined;
+            continue;
+        }
+        const name = tag.toLowerCase();
+        if (!closing) {
+            start = { name, index: match.index };
+            continue;
+        }
+        if (start?.name === name) {
+            parts.push(source.slice(cursor, start.index));
+            cursor = match.index + match[0].length;
+        }
+        start = undefined;
     }
-    return s;
+    return cursor ? parts.join('') + source.slice(cursor) : source;
 }
 export function nsfwInstallFormatterHook() {
     try {

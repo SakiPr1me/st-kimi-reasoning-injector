@@ -46,38 +46,59 @@ export function vertexFixedRegion(body, mode) {
 export function vertexRetryRequest(body) {
     if (!supportsVertexRegion(body)) return null;
     const region = body.vertexai_region || 'us-central1';
-    return { model: body.model, region, fallback: region === 'global' ? 'us' : 'global', connection: body.secret_id ?? null };
+    return { model: body.model, region, connection: body.secret_id ?? null };
+}
+
+function sameRequest(a, b) {
+    return a?.model === b.model && a.region === b.region && a.connection === b.connection;
 }
 
 export function createVertexRegionRetry() {
     let failure;
     let pending;
-    let used = false;
+    let current;
+    let retryScope;
+    const currentRegion = request => sameRequest(current?.request, request) ? current.region : request.region;
     return {
         reset() {
+            failure = pending = current = undefined;
+        },
+        clearPending() {
             failure = pending = undefined;
-            used = false;
         },
         onStart(scope, fromAutoRoll) {
             failure = undefined;
-            if (!fromAutoRoll) used = false;
+            retryScope = fromAutoRoll ? scope : undefined;
             if (!fromAutoRoll || !pending || !sameChat(scope, pending.scope) || pending.scope.seq + 1 !== scope.seq) pending = undefined;
         },
-        record(request, scope) {
-            if (!used) failure = { request, scope };
+        isReroll(scope) {
+            return scope.seq === retryScope?.seq && sameChat(scope, retryScope);
+        },
+        currentRegion,
+        sent(request, scope, region) {
+            failure = undefined;
+            current = { request, scope, region };
+            return current;
+        },
+        record(attempt, multiReady) {
+            if (attempt !== current) return;
+            const { request, scope, region } = attempt;
+            const next = multiReady && region === 'global' ? 'us'
+                : multiReady && region === 'us' ? 'eu' : 'global';
+            if (next !== region) failure = { request, scope, next };
         },
         arm(scope) {
-            if (used || !failure || !sameChat(scope, failure.scope) || scope.seq !== failure.scope.seq) return;
+            if (!failure || !sameChat(scope, failure.scope) || scope.seq !== failure.scope.seq) return;
             pending = failure;
             failure = undefined;
         },
         take(request, scope) {
             const plan = pending;
-            if (!plan || scope.seq !== plan.scope.seq + 1 || !sameChat(scope, plan.scope)) return '';
-            pending = undefined;
-            if (!request || Object.keys(plan.request).some(key => request[key] !== plan.request[key])) return '';
-            used = true;
-            return request.fallback;
+            if (plan && scope.seq === plan.scope.seq + 1 && sameChat(scope, plan.scope)) {
+                pending = undefined;
+                if (sameRequest(plan.request, request)) return plan.next;
+            }
+            return currentRegion(request);
         },
     };
 }
