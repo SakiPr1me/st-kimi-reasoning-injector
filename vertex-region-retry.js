@@ -22,15 +22,21 @@ function sameChat(a, b) {
     return a?.chat === b?.chat && a?.chatKey === b?.chatKey;
 }
 
-export async function isVertex429(response) {
+export async function isVertexRegionRetryError(response) {
     if (response.status === 429) return true;
-    // ST returns HTTP 500 with the original Vertex JSON for non-streaming errors.
-    if (response.status !== 500) return false;
+    const badRequest = response.status === 400;
+    if (!badRequest && response.status !== 500) return false;
+    // ST forwards an upstream 401 as HTTP 400 to preserve browser authentication.
+    if (badRequest && /\b(?:unauthorized|unauthenticated)\b/i.test(response.statusText)) return false;
     try {
         const { error } = await response.clone().json();
-        return error?.code === 429 && error?.status === 'RESOURCE_EXHAUSTED';
+        if (badRequest) {
+            return error?.code !== 401 && error?.status !== 'UNAUTHENTICATED';
+        }
+        // Non-streaming errors arrive as HTTP 500 with the original Vertex JSON.
+        return error?.code === 400 || (error?.code === 429 && error?.status === 'RESOURCE_EXHAUSTED');
     } catch {
-        return false;
+        return badRequest;
     }
 }
 
