@@ -141,6 +141,7 @@ const LS_KEY = 'kimi_nsfw_profiles';
 let _t = (k) => k;
 let _getSettings = () => ({});
 let _save = () => { };
+let _maskCode = (text) => text.replace(RE_INLINE_CODE, maskLiteral);
 
 /** ★W385：一次性清掉旧「示例填充」留下的假角色（名字是写死的那个），避免悬浮条/名册里继续看到 */
 export function nsfwPurgeLegacyDemo() {
@@ -166,6 +167,7 @@ export function nsfwInit(opts) {
         if (opts && typeof opts.t === 'function') _t = opts.t;
         if (opts && typeof opts.getSettings === 'function') _getSettings = opts.getSettings;
         if (opts && typeof opts.save === 'function') _save = opts.save;
+        if (opts && typeof opts.maskCode === 'function') _maskCode = opts.maskCode;
         /* ★W315：样式随模块一起装（不必等第一张卡挂上才隐藏楼层里的块） */
         const st0 = _getSettings && _getSettings();
         if (st0) nsfwEnsureStyle();
@@ -1049,22 +1051,41 @@ function attrVal(raw, key) {
     return m ? (m[1] != null ? m[1] : m[2] != null ? m[2] : (m[3] || '')) : '';
 }
 
+const RE_INLINE_CODE = /(^|[^\x60])(\x60+)(?!\x60)[^\r\n]*?\2(?!\x60)/g;
+function maskLiteral(match, prefix = '') {
+    return prefix + match.slice(prefix.length).replace(/[^\r\n]/g, ' ');
+}
+function nsfwStructuralText(text) {
+    // Mask multi-backtick inline examples before the shared inline/fence scanner.
+    const hasCode = text.includes(String.fromCharCode(96)) || text.includes('~~~');
+    const structure = hasCode ? _maskCode(text.replace(RE_INLINE_CODE, maskLiteral)) : text;
+    return structure.includes('<!--')
+        ? structure.replace(/<!--[\s\S]*?(?:-->|$)/g, (comment) => maskLiteral(comment)) : structure;
+}
+
 /** ★W315：把 AI 写的 <nsfw> 外壳换成酒馆净化器会保留的 <div>（内容一字不动）
  *  原因：酒馆显示层用 DOMPurify，未知标签 <nsfw> 会被剥掉 ⇒ 原始行露在正文里。
  *  div + data-nsfw 能活下来，用 CSS 隐藏 ⇒ 楼层里有值（小铅笔可看可改），正文里看不见。 */
 export function nsfwWrapBlocks(text) {
     let s = String(text || '');
-    if (s.indexOf('<nsfw') < 0) return s;
+    if (!/<nsfw/i.test(s)) return s;
+    let structure = nsfwStructuralText(s);
+    if (!/<nsfw(?:desc)?(?:\s|>)/i.test(structure)) return s;
     /* ★W318：模型常写 <nsfw> 不带属性、甚至不闭合 —— 先补闭合再换外壳 */
-    const openN = (s.match(/<nsfw(\s|>)/gi) || []).length;
-    const closeN = (s.match(/<\/nsfw>/gi) || []).length;
-    if (openN > closeN) s = s.replace(/\s+$/, '') + String.fromCharCode(10) + '</nsfw>';
-    s = s.replace(/<nsfwdesc(?:\s+([^>]*))?>/gi, (m0, attrs) => {
+    const openN = (structure.match(/<nsfw(\s|>)/gi) || []).length;
+    const closeN = (structure.match(/<\/nsfw\s*>/gi) || []).length;
+    if (openN > closeN) {
+        const end = s.trimEnd().length;
+        s = s.slice(0, end) + NL + '</nsfw>';
+        structure = structure.slice(0, end) + NL + '</nsfw>';
+    }
+    return s.replace(/<(\/?)(nsfwdesc|nsfw)(?:\s+([^>]*))?>/gi, (tag, closing, kind, attrs, offset) => {
+        if (offset < structure.length && structure[offset] !== '<') return tag;
+        if (closing) return '</div>';
         const name = attrVal(attrs || '', 'name');
-        return '<div class="yw-nsfw-block" data-nsfw="d"' + (name ? ' data-name="' + name + '"' : '') + '>';
-    });
-    s = s.replace(/<nsfw(?:\s+([^>]*))?>/gi, (m0, attrs) => {
-        const name = attrVal(attrs || '', 'name');
+        if (kind.toLowerCase() === 'nsfwdesc') {
+            return '<div class="yw-nsfw-block" data-nsfw="d"' + (name ? ' data-name="' + name + '"' : '') + '>';
+        }
         const sex = attrVal(attrs || '', 'sex');
         const role = attrVal(attrs || '', 'role');
         let out = '<div class="yw-nsfw-block" data-nsfw="m"';
@@ -1073,9 +1094,6 @@ export function nsfwWrapBlocks(text) {
         if (role) out += ' data-role="' + role + '"';
         return out + '>';
     });
-    s = s.split('</nsfwdesc>').join('</div>');
-    s = s.split('</nsfw>').join('</div>');
-    return s;
 }
 function inlineSnapshotName(value) {
     return String(value || '').split(/[|｜]/, 1)[0].trim();
@@ -1083,19 +1101,19 @@ function inlineSnapshotName(value) {
 
 export function nsfwParse(text) {
     const src = nsfwWrapBlocks(String(text || ''));
+    const blocks = nsfwTextBlocks(src);
     const chars = {};
     const ensure = (name) => {
         const n = String(name || '').trim();
         if (!chars[n]) chars[n] = { machine: {}, desc: {} };
         return chars[n];
     };
-    const reM = /<div\s+([^>]*\bdata-nsfw\s*=\s*"m"[^>]*)>([\s\S]*?)<\/div>/gi;
     const attrOf = (raw, key) => attrVal(raw, key);
-    let m;
-    while ((m = reM.exec(src))) {
-        const attrs = m[1] || '';
+    for (const block of blocks) {
+        if (block.kind !== 'm') continue;
+        const attrs = src.slice(block.openStart, block.openEnd);
         /* ★W334：作者新格式 —— 名字是块内第一行 `name 角色名 = 夏茵`，先抽出来（不当字段、也不让行首推断误认成 "name"） */
-        let body0 = String(m[2] || '');
+        let body0 = block.body;
         const nmLine = /^[ \t]*name(?:[ \t]*[一-龥]+)?[ \t]*[=:：][ \t]*(.+)$/mi.exec(body0);
         const nmInline = nmLine ? inlineSnapshotName(nmLine[1]) : '';
         if (nmLine) body0 = body0.replace(nmLine[0], '');
@@ -1185,12 +1203,13 @@ export function nsfwParse(text) {
             });
         } catch (e0) { }
     }
-    const reD = /<div\s+([^>]*\bdata-nsfw\s*=\s*"d"[^>]*)>([\s\S]*?)<\/div>/gi;
-    while ((m = reD.exec(src))) {
-        const dn = attrVal(m[1] || '', 'data-name') || attrVal(m[1] || '', 'name');
+    for (const block of blocks) {
+        if (block.kind !== 'd') continue;
+        const attrs = src.slice(block.openStart, block.openEnd);
+        const dn = attrVal(attrs, 'data-name') || attrVal(attrs, 'name');
         if (!dn) continue;
         const c = ensure(dn);
-        String(m[2] || '').split(/\r?\n/).forEach((line) => {
+        block.body.split(/\r?\n/).forEach((line) => {
             const s = line.trim();
             if (!s) return;
             const cut = s.indexOf(':') >= 0 ? s.indexOf(':') : s.indexOf('：');
@@ -1203,7 +1222,13 @@ export function nsfwParse(text) {
             if (f) c.desc[f.id] = val;
         });
     }
-    const stripped = src.replace(reM, '').replace(reD, '').replace(/\n{3,}/g, '\n\n').trim();
+    let cursor = 0;
+    const kept = blocks.map(block => {
+        const text = src.slice(cursor, block.openStart);
+        cursor = block.closeEnd;
+        return text;
+    });
+    const stripped = (kept.join('') + src.slice(cursor)).replace(/\n{3,}/g, '\n\n').trim();
     return { chars, stripped, hasAny: Object.keys(chars).length > 0 };
 }
 
@@ -3197,20 +3222,23 @@ function bindCardEdit(wrap, name, profile) {
 /** ★W438：找出文本里所有状态块（<div data-nsfw> / <nsfw>），带 body 边界 */
 function nsfwTextBlocks(text) {
     const src = String(text || ''), out = [];
+    if (!/<nsfw|data-nsfw/i.test(src)) return out;
+    const structure = nsfwStructuralText(src);
     const re = /<div\b[^>]*\bdata-nsfw\s*=\s*(?:"[md]"|'[md]'|[md](?=[\s>]))[^>]*>|<nsfw(?:desc)?\b[^>]*>/gi;
     let m;
-    while ((m = re.exec(src))) {
+    while ((m = re.exec(structure))) {
         const isDiv = /^<div/i.test(m[0]);
-        const desc = isDiv ? attrVal(m[0], 'data-nsfw').toLowerCase() === 'd' : /^<nsfwdesc/i.test(m[0]);
+        const tag = src.slice(m.index, re.lastIndex);
+        const desc = isDiv ? attrVal(tag, 'data-nsfw').toLowerCase() === 'd' : /^<nsfwdesc/i.test(tag);
         const close = isDiv ? /<\/div\s*>/gi : desc ? /<\/nsfwdesc\s*>/gi : /<\/nsfw\s*>/gi;
         const openEnd = m.index + m[0].length;
         close.lastIndex = openEnd;
-        const cm = close.exec(src);
+        const cm = close.exec(structure);
         if (!cm) continue;
         const body = src.slice(openEnd, cm.index);
         const line = /^[ \t]*name(?:[ \t]*[\u4e00-\u9fa5]+)?[ \t]*[=:：][ \t]*(.+)$/mi.exec(body);
         const old = /^[ \t]*([^\s=:：]{1,12})[ \t]+\S+[ \t]*=/m.exec(body);
-        const name = String(attrVal(m[0], 'data-name') || attrVal(m[0], 'name') || (line && inlineSnapshotName(line[1])) || (old && old[1] !== 'name' ? old[1] : '') || '').trim();
+        const name = String(attrVal(tag, 'data-name') || attrVal(tag, 'name') || (line && inlineSnapshotName(line[1])) || (old && old[1] !== 'name' ? old[1] : '') || '').trim();
         out.push({ name, kind: desc ? 'd' : 'm', openStart: m.index, openEnd, closeIdx: cm.index, closeEnd: cm.index + cm[0].length, body });
         re.lastIndex = cm.index + cm[0].length;
     }
@@ -3787,7 +3815,7 @@ export function nsfwHideRaw(root) {
             let a = a1 < 0 ? a2 : (a2 < 0 ? a1 : Math.min(a1, a2));
             if (a < 0) return;
             const parent = node.parentNode;
-            if (!parent) return;
+            if (!parent || node.parentElement?.closest('code, pre')) return;
             if (parent.classList && parent.classList.contains('yw-nsfw-raw')) return;
             /* 块尾：取最后一个闭合标记；找不到就吃到本节点末尾 */
             let end = -1;
@@ -3850,7 +3878,8 @@ export function nsfwLatestCardFloor(ctx) {
             const m = chat[i];
             if (!m || m.is_user || m.is_system) continue;
             const t = String(m.mes || '');
-            if (t.indexOf('<nsfw') >= 0 || t.indexOf('data-nsfw') >= 0) return i;
+            if (/<nsfw|data-nsfw/i.test(t)
+                && /<nsfw(?:desc)?(?:\s|>)|<div\b[^<>]*\bdata-nsfw\s*=/i.test(nsfwStructuralText(t))) return i;
         }
     } catch (e) { }
     return -1;
