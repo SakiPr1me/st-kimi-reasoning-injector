@@ -10,7 +10,7 @@
 import { extension_settings } from '../../../extensions.js';
 import { eventSource, event_types, saveSettingsDebounced } from '../../../../script.js';
 import { Popup, POPUP_RESULT } from '../../../popup.js';   // ★S1-2：危险动作的确认走酒馆原生弹窗（与商店同一个入口）
-import * as PM from './preset-merge.js?b=v1.46.420';
+import * as PM from './preset-merge.js?b=v1.46.458';
 /* ★M02（2026-11-11 隔离质量批）：另存新名的"宿主同口径清洗 + 防撞名 + 保存后复核"收在一个纯逻辑模块里；
    本文件只负责把它接到原有流程（不改变正常覆盖当前预设那条路）。 */
 import * as PS from './preset-save.js?b=v1.0.0';
@@ -102,7 +102,7 @@ const EXT = 'preset_updater';
    读数 / 假证 / 未验项见 waveW124-合二为一与两版命名-日间.md §修订；台账 §XXVIII） */
 /* ★★feedback11（2026-11-13 · 商店官方更新提醒）：5.3.57 → **5.3.58** ——
    只在商店会话里捕获 card rev/fp 快照并随 `sp.stitched()` 第三参回传；与 index.js 的 updaterBuild 成对升。 */
-const VERSION = '5.3.67';   // 更新器模块版本（随工具箱一起发布）
+const VERSION = '5.3.68';   // 更新器模块版本（随工具箱一起发布）
 /** 构建戳：每次改完把这个号加一 —— 界面上会显示出来，方便确认"刷新后看到的是不是新版"
  *  ★2026-09-21 这一轮（R9 · 五份评审交叉批次，台账 §S 的 6 条更新器项）：**死路/静默失败 + 紧凑度**
  *    · **S1-2 ★**：5 处 `window.confirm` **全部收敛到酒馆原生 `Popup.show.confirm`**（`askYesX` / `askYes`）——
@@ -187,7 +187,7 @@ const VERSION = '5.3.67';   // 更新器模块版本（随工具箱一起发布�
      正文顶上说明 · **删掉「按原顺序全收」**（用途已被②整份覆盖，避免语义重叠的按钮）。
      判据仍全走既有 `source:'custom'` + `customText` 通路 ⇒ **内核改动继续为 0**；与 index.js 的 updaterBuild 成对升） */
 /* ★W279a（2026-10-29 · 收口补救）：BUILD 从 v5.3.43 追平 VERSION=5.3.54（W256~W263 四波只升 VERSION 漏了 BUILD；纯显示对齐，逻辑零改动） */
-const BUILD = 'v5.3.67';
+const BUILD = 'v5.3.68';
 const API_ID = 'openai';                       // 对话补全预设（用户只使用对话补全）
 
 // ---------------------------------------------------------------- 设置
@@ -3979,13 +3979,14 @@ function promptSideDecision(item, current, side) {
         : { ...current, source: side, blockDecision: {}, customText: '', customEdited: false, mergeSeq: null, mergeExcluded: null };
     if (item.next && (item.enabledDiff || item.patchSwitchKnown)) decision.enabled = side;
     if (both && item.renamed) decision.name = side;
+    if (both && item.roleDiff) decision.role = side;
     return decision;
 }
 
 function promptChoiceMatches(item, decision, side) {
     if (!PM.itemDecided(item, decision)) return false;
-    const switchOnly = item.mine && item.next && item.status === PM.STATUS.SAME && item.enabledDiff;
-    if (!switchOnly && decision.source !== side) return false;
+    if (PM.promptNeedsContentChoice(item) && decision.source !== side) return false;
+    if (item.roleDiff && decision.role !== side) return false;
     if ((item.enabledDiff || item.patchSwitchKnown) && (side === 'mine' ? item.mine : item.next)) {
         const expected = side === 'mine' ? item.mine.enabled : item.next.enabled;
         const selected = decision.enabled;
@@ -6053,15 +6054,14 @@ function decideProgress(it, dec) {
     const picked = (v) => v === 'mine' || v === 'next' || v === 'both';
     const contentDecided = whole ? changes.length : changes.filter(b => picked(bd[b.i])).length;
     const paired = !!(it && it.mine && it.next);
-    const textDiff = !!(it && it.diff && (it.diff.add || it.diff.del));
-    const switchOnly = paired && it.status === PM.STATUS.SAME && !!it.enabledDiff;
-    const needContent = paired ? (!switchOnly && (it.renamed ? (textDiff || !!it.mineChanged) : true)) : true;
+    const needContent = PM.promptNeedsContentChoice(it);
     let total = 0, decided = 0;
     if (needContent) {
         if (changes.length) { total += changes.length; decided += contentDecided; }
         else { total += 1; decided += dec.source ? 1 : 0; }   // 正文行级 diff 为 0、差在条目属性（指纹）那一档
     }
     if (paired && it.renamed) { total += 1; decided += (dec.name === 'mine' || dec.name === 'next') ? 1 : 0; }
+    if (it.roleDiff) { total += 1; decided += (dec.role === 'mine' || dec.role === 'next') ? 1 : 0; }
     if (paired && it.enabledDiff) { total += 1; decided += (dec.enabled === 'mine' || dec.enabled === 'next' || typeof dec.enabled === 'boolean') ? 1 : 0; }
     return { total, decided, left: Math.max(0, total - decided) };
 }
@@ -6121,7 +6121,7 @@ function expandableItem(it) {
     if (!it) return false;
     if (S.nextFrom === 'store' && typeof (it.next || it.mine)?.enabled === 'boolean') return true;
     if (it.mine && it.next) {
-        if (it.renamed || it.enabledDiff) return true;                 // 名字 / 开关那两维要挑
+        if (it.renamed || it.enabledDiff || it.roleDiff) return true;                 // 名字 / 开关那两维要挑
         if (it.diff && (it.diff.add || it.diff.del)) return true;      // 有内容差异
         return String(it.mine.text || '').trim().length > 0;           // 两边一样：正文有实字才值得展开
     }
@@ -6165,7 +6165,7 @@ function itemHtml(it) {
        ★`fieldDiff` 的判据 = "两边都有 + 内核要选 + 正文与名字都没动" —— 与内核 `entryFp()` 的口径同源
          （正文/角色/位置/深度），不自己另发明一套。 */
     const pureSwitch = !!it.enabledDiff && it.status === PM.STATUS.SAME;   // 只有开关不同（正文与属性都没动）
-    const fieldDiff = !!(it.mine && it.next) && sameContent && PM.needsChoice(it) && !pureSwitch;
+    const fieldDiff = !!(it.mine && it.next) && sameContent && PM.needsChoice(it) && PM.promptNeedsContentChoice(it) && !pureSwitch;
     const fieldDelta = (() => {                                  // 差异字段的"旧 → 新"人话（只用本地量，不开新顶层函数）
         if (!fieldDiff) return '';
         const L = [];
@@ -6174,13 +6174,11 @@ function itemHtml(it) {
            缺键与默认值在酒馆里等价（位置缺=0 相对、深度缺=4、角色缺=system），比对前先归一；
            绝对注入（位置≠0）时深度不生效 ⇒ 两侧都不参与比较。 */
         const numN = (v, d) => { if (v == null || v === '') return d; const n = Number(v); return Number.isFinite(n) ? n : d; };
-        const roleN = (v) => (typeof v === 'string' && v) ? v : 'system';
         const posM = numN(it.mine.pos, 0), posN = numN(it.next.pos, 0);
         const depM = posM === 0 ? numN(it.mine.depth, 4) : null;
         const depN = posN === 0 ? numN(it.next.depth, 4) : null;
         pair('注入深度', depM, depN);
         pair('注入位置', posM, posN);
-        pair('角色', roleN(it.mine.role), roleN(it.next.role));
         return L.join(' · ');
     })();
     if (it.next && it.mine) {
@@ -6207,7 +6205,7 @@ function itemHtml(it) {
         const enBtns = it.enabledDiff
             ? `<span class="ywpu-seg">${seg('opt-en-mine', '还原旧状态', dec.enabled === 'mine')}${seg('opt-en-next', '保持新状态', dec.enabled === 'next')}</span>`
             : '';
-        if (hasDiff || fieldDiff || (it.renamed && it.mineChanged)) {
+        if (hasDiff || fieldDiff || (it.renamed && it.mineChanged && PM.promptNeedsContentChoice(it))) {
             /* ★W99（自测抓到的真缺口）：条件里补上 `it.renamed && it.mineChanged` ——
                "改了名字、同时正文/角色/注入位置/深度也变了（但正文行级 diff 恰好为 0）"那种条目，
                名字那两颗之外**也得有内容这一维**（否则与内核 `itemDecided()` 的 `contentDim` 判据对不上：
@@ -6222,9 +6220,9 @@ function itemHtml(it) {
                "合二为一"就是"把不同之处按你点的顺序挑出来拼一条"，没有内容可挑的行（字段差 / 只改名字）
                点它只会得到"整条原样"的一片，属于凭空多给一颗按钮。 */
             const mergeOn = !!mergeSeqOf(dec);
-            acts = `<span class="ywpu-seg">${seg('opt-mine', '用我的', ch.mineOn)}${seg('opt-keep-both', '保存为两版', ch.bothOn)}`
+            acts = `<span class="ywpu-seg">${seg('opt-mine', '用我的', ch.mineOn && (!it.roleDiff || dec.role === 'mine'))}${seg('opt-keep-both', '保存为两版', ch.bothOn && (!it.roleDiff || dec.role === 'next'))}`
                 + (hasDiff ? seg('opt-merge-one', '合二为一', mergeOn) : '')
-                + `${seg('opt-next', '用新版', ch.nextOn)}</span>`;
+                + `${seg('opt-next', '用新版', ch.nextOn && (!it.roleDiff || dec.role === 'next'))}</span>`;
             if (ch.kind === 'both') {
                 /* ★W124-甲：把"新版那条会改名"写出来（一眼可见、免惊奇）——后缀来源唯一（`S.store.author`），
                    没有作者名时如实说一句（只在"真有个包"的路上说，普通两份预设互比不提这事）。 */
@@ -6410,7 +6408,7 @@ function dimChoiceHtml(it, dec) {
     if (!it || !it.mine || !it.next) return '';
     const grp = (dim, which, value) => {
         const same = it.mine.enabled === it.next.enabled;
-        const selected = dim === 'name' ? dec.name : dec.enabled;
+        const selected = dec[dim === 'en' ? 'enabled' : dim];
         const on = selected === which || (dim === 'en' && (
             typeof selected === 'boolean' && !same && selected === (which === 'mine' ? it.mine.enabled : it.next.enabled)
             || selected == null && same && (!it.patchState || it.patchSwitchKnown) && which === 'next'));
@@ -6429,6 +6427,14 @@ function dimChoiceHtml(it, dec) {
         out.push('<div class="ywpu-patch ywpu-k-dim" data-dim="name" data-decided="' + ((dec.name === 'mine' || dec.name === 'next') ? 1 : 0) + '">'
             + '<span class="ywpu-patch-tag">名字</span><div class="ywpu-patch-body">'
             + grp('name', 'mine', it.mine.name || '（没名字）') + grp('name', 'next', it.next.name || '（没名字）')
+            + '</div></div>');
+    }
+    if (it.roleDiff) {
+        const roles = { user: '用户', system: '系统', assistant: 'AI 助手' };
+        const roleLabel = role => Object.hasOwn(roles, role || 'system') ? roles[role || 'system'] : role;
+        out.push('<div class="ywpu-patch ywpu-k-dim" data-dim="role" data-decided="' + ((dec.role === 'mine' || dec.role === 'next') ? 1 : 0) + '">'
+            + '<span class="ywpu-patch-tag">身份</span><div class="ywpu-patch-body">'
+            + grp('role', 'mine', roleLabel(it.mine.role)) + grp('role', 'next', roleLabel(it.next.role))
             + '</div></div>');
     }
     if (it.enabledDiff || (S.nextFrom === 'store' && typeof it.mine.enabled === 'boolean' && typeof it.next.enabled === 'boolean')) {
@@ -6981,7 +6987,8 @@ function handleItemAction(key, act) {
     if (act === 'opt-mine' || act === 'opt-next' || act === 'opt-keep-both') {
         const which = act === 'opt-mine' ? 'mine' : act === 'opt-next' ? 'next' : 'both';
         const ch = choiceOf(it, cur);
-        const on = which === 'mine' ? ch.mineOn : which === 'next' ? ch.nextOn : ch.bothOn;
+        const roleSide = which === 'both' ? 'next' : which;
+        const on = (which === 'mine' ? ch.mineOn : which === 'next' ? ch.nextOn : ch.bothOn) && (!it.roleDiff || cur.role === roleSide);
         const source = on ? null : which;
         // ★W124-乙：从「合二为一」换到这三颗任意一颗 ⇒ 合二为一那套账**整份清掉**（`mergeSeq` + 排除账）
         const nd = { ...cur, source, blockDecision: {}, customText: '', customEdited: false, mergeSeq: null, mergeExcluded: null };
@@ -6998,6 +7005,9 @@ function handleItemAction(key, act) {
              · `both`（保存为两版）不改开关 —— 它说的是"两条都留着"，开关取谁没有共识，
                保持"跟新版"这一内核默认（`enabledDiff` 时内核会读 `d.enabled`，这里不写 = 走默认）。
              取消（`on` = 真）时 `source` 变 null，开关那一位也一起清掉（否则"取消勾选"后开关还挂着一个旧决定）。 */
+        if (it.roleDiff) {
+            if (on) delete nd.role; else nd.role = roleSide;
+        }
         if (it && it.enabledDiff) {
             if (!on && (which === 'mine' || which === 'next')) nd.enabled = which;
             else delete nd.enabled;
@@ -7050,11 +7060,11 @@ function handleItemAction(key, act) {
         return;
     }
     // ★W99-甲：展开区那两组块（`dimChoiceHtml()` 产出的 `data-act="dim-<维>-<边>"`）—— 与上面两组同一口径
-    if (act === 'dim-en-mine' || act === 'dim-en-next' || act === 'dim-name-mine' || act === 'dim-name-next') {
-        const isName = act.indexOf('dim-name-') === 0;
-        const want = /-(mine|next)$/.exec(act)[1];
+    const dimension = /^dim-(en|name|role)-(mine|next)$/.exec(act);
+    if (dimension) {
+        const [, field, want] = dimension;
         const nd = { ...cur };
-        const k = isName ? 'name' : 'enabled';
+        const k = field === 'en' ? 'enabled' : field;
         if (nd[k] === want) delete nd[k]; else nd[k] = want;          // 再点同一组 = 取消
         S.decisions[key] = nd;
         commitItemEdit(key);

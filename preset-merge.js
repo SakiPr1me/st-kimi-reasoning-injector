@@ -1187,8 +1187,11 @@ export function analyze({ mine, next, base, unpairKeys = [], patchReport = null 
         // 注意：入参必须是 indexPreset 产出的**条目对象**（带 text/role/pos/depth），
         // 不能直接把条目对象喂给 entryFingerprint——那个函数认的是原始 prompt 的 content，
         // 喂错会两边都取到空串 → mineChanged 永远 false → 差异行数/「看差异」全部消失。
-        const patchFieldsChanged = !!patchReport && PATCH_PROMPT_FIELDS.some(k => JSON.stringify(p.mine.prompt[k]) !== JSON.stringify(p.next.prompt[k]));
-        const mineChanged = entryFp(p.mine) !== entryFp(p.next) || patchFieldsChanged;
+        const roleDiff = (p.mine.role || 'system') !== (p.next.role || 'system');
+        const otherPatchFieldsChanged = !!patchReport && PATCH_PROMPT_FIELDS.some(k => k !== 'role' && JSON.stringify(p.mine.prompt[k]) !== JSON.stringify(p.next.prompt[k]));
+        const patchFieldsChanged = otherPatchFieldsChanged || (!!patchReport && roleDiff);
+        const otherContentChanged = entryFp({ ...p.mine, role: p.next.role }) !== entryFp(p.next) || otherPatchFieldsChanged;
+        const mineChanged = roleDiff || otherContentChanged;
         if (patchFieldsChanged && status === STATUS.SAME) status = STATUS.BOTH_CHANGED;
         const enabledDiff = !!(p.mine.enabled !== null && p.next.enabled !== null && p.mine.enabled !== p.next.enabled);
         const mineEmpty = isEmptyEntry(p.mine.text);
@@ -1200,6 +1203,7 @@ export function analyze({ mine, next, base, unpairKeys = [], patchReport = null 
             next: p.next,
             base: baseEntry,
             mineChanged,
+            roleDiff, otherContentChanged,
             enabledDiff,
             orderDiff: false,          // 由 orderDiff() 统一填充（见下）
             orderMoved: false,
@@ -1309,6 +1313,7 @@ export function analyze({ mine, next, base, unpairKeys = [], patchReport = null 
  *  用户 2026-09-17 定：**不要有任何默认选择**，列表里显示"还剩几条要处理"。 */
 export function needsChoice(item) {
     if (!item) return false;
+    if (item.roleDiff) return true;
     if (item.mineEmpty && item.nextEmpty) return false;      // 两边都是分隔符/空 → 无关紧要
     if (!item.mine || !item.next) return true;               // 只有一方有 → 要选（保留 / 不要）
     if (item.status === STATUS.SAME) return !!(item.enabledDiff || item.renamed); // 内容一样但开关不同 / 名字不同 → 要选
@@ -1340,19 +1345,23 @@ export function recommendDecision(item) {
  *    （v3.9 用户："开关不同这里也要能处理完毕，不能一直挂着红圈"）
  *  · **逐处挑（`source:'custom'`）→ 每一处"变了的地方"都挑过才算完**（★W19A-3，2026-09-25 主 Agent 授权补）
  *  · 其余（内容有差异/只有一方有/改了名字）→ 有 source 才算完 */
+export function promptNeedsContentChoice(item) {
+    if (!item.mine || !item.next) return true;
+    if (item.roleDiff) return item.otherContentChanged;
+    if (item.status === STATUS.SAME && item.enabledDiff) return false;
+    return !item.renamed || !!item.mineChanged || !!(item.diff && (item.diff.add || item.diff.del));
+}
+
 export function itemDecided(item, d) {
     if (!item || !needsChoice(item)) return true;
     if (!d) return false;
-    const switchOnly = item.mine && item.next && item.status === STATUS.SAME && !!item.enabledDiff;
-    if (switchOnly) return d.enabled !== undefined && d.enabled !== null;
     /* ★W99-甲（自测抓到的真缺口）：**只有"这一条真有内容可挑"时才要求 `source`** ——
        名字 / 开关是**与内容并列的两维**（下面两道闸），而"只改了名字"那种条目（正文一字未动、
        指纹 `entryFp` 也只差名字）界面上**只给名字那两颗**（`itemHtml` 的 nameBtns 分支）
        ⇒ 再拿 `source` 卡它，这一条**永远处理不完**（W99 首跑 e2e 实测："点不动的: [📃创作契约📃]"）。
        判据与界面同源：两边都有 + 正文有差异或指纹有差异（正文/角色/注入位置/注入深度）→ 要内容这一维。 */
-    const textDiff = !!(item.diff && (item.diff.add || item.diff.del));
-    const contentDim = (!item.mine || !item.next) ? true : (item.renamed ? (textDiff || !!item.mineChanged) : true);
-    if (contentDim && !d.source) return false;
+    if (promptNeedsContentChoice(item) && !d.source) return false;
+    if (item.roleDiff && d.role !== 'mine' && d.role !== 'next') return false;
     /* ★★W99-甲（2026-10-06 · 作者原话）："那这个两边不同 **除了内容，前面还可以插入**：就是两边不同
        到底是**选择旧版开关、新版开关**，以及**选择旧版名字还是新版名字**…**要选完所有的**，
        它才能在这一个"两边不同"的地方变成"两边一样"……反正就是**得让用户通通选择才行**"。
@@ -2546,7 +2555,7 @@ export function buildMerged({ mine, next, items, decisions = {}, params = [], or
         if (protectedItem) return { ...d, source: d?.source || 'mine', enabled: d?.enabled ?? 'mine', name: d?.name ?? 'mine' };
         // ★v3.9：只有"开关不同"的条目，用户点完只写 enabled（没有 source）→ 这种也算"选过了"，
         //   不然会被当成没选而丢掉用户的开关选择（e2e ⑥ 抓到过）
-        if (d && (d.source || (d.enabled !== undefined && d.enabled !== null))) return d;
+        if (d && (d.source || d.role || (d.enabled !== undefined && d.enabled !== null))) return d;
         // 用户没选过的条目：合成时按"跟新版"兜底（UI 正常情况下会拦住，不让带着未选项生成）
         const it = items.find(x => x.key === key);
         return it ? fallbackDecision(it) : null;
@@ -2600,6 +2609,10 @@ export function buildMerged({ mine, next, items, decisions = {}, params = [], or
            没选（或这条名字两边一样）⇒ 一个字都不动（老行为：名字跟着内容那一步走）。
            `identifier` 绝不换（身份 → 顺序表 / 后续 op 定位都认它）；"保存为两版"另存的那条照旧是
            「你的名字（旧版）」，不受这一维影响。 */
+        if (it.roleDiff && (dec.role === 'mine' || dec.role === 'next')) {
+            const role = (dec.role === 'mine' ? it.mine.role : it.next.role) || 'system';
+            merged.prompts[targetIdx] = { ...merged.prompts[targetIdx], role };
+        }
         if (it.mine && it.next && it.renamed && (dec.name === 'mine' || dec.name === 'next')) {
             const nm = String((dec.name === 'mine' ? it.mine.name : it.next.name) ?? '');
             if (nm) merged.prompts[targetIdx] = { ...merged.prompts[targetIdx], name: nm };
