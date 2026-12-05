@@ -160,7 +160,7 @@ const EXT = 'preset_store';
    （VERSION/BUILD 两处 + index.js 的 storeBuild = 三处成对；主 Agent 接手 index.js 那一位）。 */
 /* ★★feedback12（2026-11-13 · 作者纠正）：更新对象是官方**补丁包**（真实 kind = ywp-entry / ywp-patch），
    不是整份 ywp-preset。2.2.121 → **2.2.122**（VERSION/BUILD 两处 + index.js storeBuild 成对）。 */
-const VERSION = '2.2.132';
+const VERSION = '2.2.133';
 // ★P12（2026-09-20）默认后端从本地假后端切到**已部署的 Cloudflare Pages 真后端** + 加"测试隔离覆盖口子"
 //   （见下面 STORE_API 的注释）→ 与 index.js 的 storeBuild 一起升到 v1.7.0
 // ★§21（2026-09-21 · 商店交互 v3）：卡片收紧+标题用主题引用色+更新日期 / 顶栏只剩 4 颗统一样式 /
@@ -10788,6 +10788,7 @@ function packTextOf(p) {
 const BASE_TTL = 10 * 60 * 1000;
 /** 整份预设的包上限 —— 与 `submitPayload()` 里那一处**同一个数**（两处各写一份迟早分叉） */
 const PACK_CAP_FULL = 1024 * 1024;
+const PACK_CAP_ENTRY = 1024 * 1024;
 
 /** 拉一次官方清单（`GET /base/list`）。**任何失败都不抛**：返回 null，调用方按"这次没有基准"处理。
  *  ★`/base/list` 一道 KV 读就够（Wave D 的 `fpFull` 就在索引里）；
@@ -12493,7 +12494,7 @@ async function submitPayload() {
        而不是 `POST /submit`（那会是一条**新卡**，正是作者说的"撤回再重传"那套）。 */
     const editId = String(S.editId || '');
     const size = BufferLike(pack);
-    const cap = pack.kind === 'ywp-preset' ? PACK_CAP_FULL : 512 * 1024;   // ★E1：整份那个数与 buildPayload 共用一处
+    const cap = pack.kind === 'ywp-preset' ? PACK_CAP_FULL : (pack.kind === 'ywp-entry' ? PACK_CAP_ENTRY : 512 * 1024);
     if (size > cap) { toast('error', '包太大了（' + Math.round(size / 1024) + ' KB > ' + Math.round(cap / 1024) + ' KB），少挑几条或换个小的预设'); return null; }
     // ★P11（审查 D3）：超时按包大小放大（8 秒对一个 1MB 的包必然不够 —— 见 uploadTimeoutOf 的注释）
     const tmo = uploadTimeoutOf(size);
