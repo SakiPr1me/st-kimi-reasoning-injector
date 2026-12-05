@@ -160,7 +160,7 @@ const EXT = 'preset_store';
    （VERSION/BUILD 两处 + index.js 的 storeBuild = 三处成对；主 Agent 接手 index.js 那一位）。 */
 /* ★★feedback12（2026-11-13 · 作者纠正）：更新对象是官方**补丁包**（真实 kind = ywp-entry / ywp-patch），
    不是整份 ywp-preset。2.2.121 → **2.2.122**（VERSION/BUILD 两处 + index.js storeBuild 成对）。 */
-const VERSION = '2.2.131';
+const VERSION = '2.2.132';
 // ★P12（2026-09-20）默认后端从本地假后端切到**已部署的 Cloudflare Pages 真后端** + 加"测试隔离覆盖口子"
 //   （见下面 STORE_API 的注释）→ 与 index.js 的 storeBuild 一起升到 v1.7.0
 // ★§21（2026-09-21 · 商店交互 v3）：卡片收紧+标题用主题引用色+更新日期 / 顶栏只剩 4 颗统一样式 /
@@ -262,7 +262,7 @@ const VERSION = '2.2.131';
    `syncCommentCount` 两处字面必须逐字相同）；② 整份预设卡底排四颗统一外形 + 收紧（CSS 一条 (0,3,0) 规则 +
    手机档给「缝入」补 32 热区）。 */
 /* ★W279a（2026-10-29 · 收口补救）：BUILD 从 v2.2.87 追平（W211 起多波只升 VERSION/storeBuild 漏了 BUILD；纯显示对齐，逻辑零改动）；★W279b 随发版升 v2.2.118 */
-const BUILD = 'v2.2.131';
+const BUILD = 'v2.2.132';
 const API_ID = 'openai';
 /** ★后端地址就这一处（P12 已切真后端）。两层含义：
  *  ① **默认值 = 作者部署的 Cloudflare Pages 后端**（★★2026-10-09 切换后 = **`https://ywp-store-b.pages.dev`（备胎/D1）**；旧默认 `https://ywp-store-sakiprime.pages.dev` = 数据源，留档不删）：
@@ -15815,17 +15815,12 @@ function officialPatchCards() {
     return (S.cards || []).filter(c => c && c.official
         && (String(c.kind) === 'ywp-entry' || String(c.kind) === 'ywp-patch'));
 }
-function computeOfficialNotice() {
-    const patches = officialPatchCards();
-    if (!patches.length) return { pending: false, ready: true, pendingCount: 0 };
-    /* 多包**不许假设最新包含旧的**：每一张官方补丁按自己的卡 id/rev 判完成；
-       只要还有没缝的就算 pending，返回**最新那个待处理包**（按 updatedAt 倒序）。 */
-    const pending = patches
-        .filter(c => !officialStitchedDone(c))
-        .sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
-    if (!pending.length) return { pending: false, ready: true, pendingCount: 0 };
+function computeOfficialNotice(pending, ready) {
+    if (!pending.length) return { pending: false, ready, pendingCount: 0 };
     const c = pending[0];
-    return { pending: true, ready: true, cardId: String(c.id), rev: revOf(c), pendingCount: pending.length };
+    const notes = pending.map(card => [mdPlain(card.title), mdPlain(card.why)]
+        .map(text => text.replace(/\s+/g, ' ').trim()).filter(Boolean).join(' · ')).filter(Boolean);
+    return { pending: true, ready, cardId: String(c.id), rev: revOf(c), pendingCount: pending.length, notes };
 }
 /** ★★feedback11：**首页官方更新提醒的唯一出口**（主 index 的桥直接调它）。
  *  @returns {{pending:boolean, ready:boolean, cardId?:string, rev?:number, pendingCount?:number}}
@@ -15833,19 +15828,12 @@ function computeOfficialNotice() {
  *      这时返回的是**上一次已知结果**（pending 原样保留），调用方据此决定"先别改显示 / 标一下"；
  *    · `ready:true` + `pending:false` = 可信地确认"最新官方预设已经缝到当前 rev"（或商店里没有官方整份预设）。 */
 export function getOfficialUpdateNotice() {
-    if (!officialListReady()) {
-        const last = S.officialNotice;
-        if (last && typeof last.pending === 'boolean') {
-            const out = { pending: !!last.pending, ready: false };
-            if (last.cardId) out.cardId = String(last.cardId);
-            if (Number(last.rev) > 0) out.rev = Number(last.rev);
-            return out;
-        }
-        return { pending: false, ready: false };
-    }
-    const n = computeOfficialNotice();
-    S.officialNotice = n;
-    return Object.assign({}, n);
+    const ready = officialListReady();
+    if (ready) S.officialNotice = officialPatchCards()
+        .sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
+    // 云端失败时保留可信清单，仍承认刚刚成功存下的本机缝入记录。
+    const pending = (S.officialNotice || []).filter(card => !officialStitchedDone(card));
+    return computeOfficialNotice(pending, ready);
 }
 /** ★★feedback11：列表成功 / 成功缝入后广播（首页只重画，不再发查询 ⇒ 不会形成刷新死循环）。
  *  `force=true` = 这一次是"数据源真的变了"（列表成功 / afterStitched），必发一次；

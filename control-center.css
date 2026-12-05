@@ -185,7 +185,7 @@
     white-space: nowrap;
 }
 
-/* 标题右侧独立宿主：PC 只往这里挂自己的「编辑布局/取消钉选」。 */
+/* 标题右侧承载当前页的编辑操作。 */
 #ywcc-root.ywcc-root .ywcc-head-tools {
     display: flex;
     flex: 0 1 auto;
@@ -450,10 +450,6 @@
     box-shadow: inset 3px 0 0 var(--ywcc-flame);
 }
 
-#ywcc-root.ywcc-root .ywcc-scheme-card.is-locked {
-    opacity: 0.84;
-}
-
 #ywcc-root.ywcc-root .ywcc-scheme-card.is-busy {
     opacity: 0.62;
 }
@@ -568,17 +564,6 @@
     min-height: 0;
 }
 
-#ywcc-root.ywcc-root .ywcc-hero > .ywcc-home-tools {
-    position: relative;
-    z-index: 1;
-    grid-column: 1;
-    grid-row: 2;
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-    gap: 2px 14px;
-}
-
 /* 整理态不再单独占一行、也不加外框：只在当前预设卡右上角换成「完成」。 */
 #ywcc-root.ywcc-root .ywcc-home-tools.is-editing {
     justify-content: flex-end;
@@ -669,49 +654,15 @@
     box-shadow: 0 0 0 3px var(--ywcc-flame-soft);
 }
 
-/* ---------- 首页：预设信息下方的紧凑横排入口 ---------- */
-
-/* 编辑入口留右上，提醒使用完整底行，长句也不用挤占预设名称。 */
-#ywcc-root.ywcc-root .ywcc-hero > .ywcc-home-tools.is-stacked {
-    display: flex;
-}
-
-#ywcc-root.ywcc-root .ywcc-hero > .ywcc-home-tools .ywcc-home-edit-btn {
-    grid-column: 2;
-    grid-row: 1;
-    align-self: start;
-    justify-self: end;
-    padding-inline: 0;
-}
-
-/* 条目编辑紧随首页修改，沿用文字入口，不挤占当前预设名称。 */
-#ywcc-root.ywcc-root .ywcc-hero > .ywcc-home-tools .ywcc-home-content-edit {
-    grid-column: 2;
-    grid-row: 2;
-    justify-self: end;
-    min-height: 32px;
-    padding: 0;
-    border: 0;
-    background: transparent;
-    color: var(--ywcc-flame-ink);
-    font-weight: 500;
-}
-#ywcc-root.ywcc-root .ywcc-hero > .ywcc-home-tools .ywcc-home-content-edit:hover {
-    color: var(--ywcc-flame);
-    text-decoration: underline;
-    text-underline-offset: 3px;
-}
 #ywcc-root.ywcc-root[data-ywcc-theme="light"] .ywcc-home-content-edit {
     color: color-mix(in srgb, var(--ywcc-flame-ink) 70%, var(--ywcc-ink) 30%);
 }
 
-/* 只留一句可点击文字；独占完整底行，手机也完整单行显示。 */
+/* 更新行的链接和说明共用一行。 */
 #ywcc-root.ywcc-root .ywcc-home-store-btn {
     position: relative;
     z-index: 1;
-    grid-column: 1 / -1;
-    grid-row: 3;
-    justify-self: end;
+    flex: none;
     max-width: 100%;
     min-height: 32px;
     margin-top: 0;
@@ -743,16 +694,6 @@
     text-align: center;
 }
 
-#ywcc-root.ywcc-root .ywcc-home-store-dot {
-    display: none;
-    flex: none;
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: var(--ywcc-flame);
-    box-shadow: 0 0 0 3px var(--ywcc-flame-soft);
-}
-
 #ywcc-root.ywcc-root .ywcc-home-store-btn.is-update {
     color: var(--ywcc-flame-ink);
     font-weight: 500;
@@ -776,9 +717,6 @@
     color: color-mix(in srgb, var(--ywcc-flame-ink) 70%, var(--ywcc-ink) 30%);
 }
 
-#ywcc-root.ywcc-root .ywcc-home-store-btn.is-update .ywcc-home-store-dot {
-    display: inline-block;
-}
 
 /* 编辑态：常用区整体套一层很薄的强调框，明显但不加层高。 */
 #ywcc-root.ywcc-root .ywcc-home.is-editing .ywcc-home-common {
@@ -900,6 +838,178 @@
     font-weight: 700;
     letter-spacing: 0.1em;
     line-height: 1.3;
+}
+
+#ywcc-root.ywcc-root .ywcc-home-fold > summary,
+#ywcc-root.ywcc-root .ywcc-home-common .ywpc-sec-head {
+    align-items: center;
+    gap: 6px;
+    min-height: 25px;
+    padding: 0;
+    cursor: pointer;
+    list-style: none;
+}
+#ywcc-root.ywcc-root .ywcc-home-fold > summary::-webkit-details-marker {
+    display: none;
+}
+#ywcc-root.ywcc-root .ywcc-home-fold > summary::after,
+#ywcc-root.ywcc-root .ywcc-home-common .ywpc-sec-head::after {
+    content: '›';
+    display: grid;
+    place-items: center;
+    flex: 0 0 16px;
+    width: 16px;
+    height: 16px;
+    color: var(--ywcc-muted);
+    font-size: 15px;
+    line-height: 1;
+    margin-left: auto;
+    margin-inline-end: 4px;
+}
+#ywcc-root.ywcc-root .ywcc-home-fold[open] > summary {
+    margin-bottom: 3px;
+}
+#ywcc-root.ywcc-root .ywcc-home-fold[open] > summary::after {
+    transform: rotate(90deg);
+}
+#ywcc-root.ywcc-root .ywcc-home .ywcc-home-section-icon,
+#ywcc-root.ywcc-root .ywcc-home-common .ywpc-sec-icon {
+    flex: 0 0 18px;
+    width: 18px;
+    text-align: center;
+    font-size: 13px;
+    line-height: 1;
+}
+#ywcc-root.ywcc-root .ywcc-home-common .ywpc-sec-title {
+    margin: 0;
+    color: var(--ywcc-muted);
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    line-height: 1.3;
+}
+#ywcc-root.ywcc-root .ywcc-home-common .ywpc-sec {
+    border: 0;
+    padding: 0;
+}
+#ywcc-root.ywcc-root .ywcc-home-common .ywpc-sec-body {
+    margin-top: 3px;
+}
+#ywcc-root.ywcc-root .ywpc-home-section-with-sort {
+    position: relative;
+    min-width: 0;
+}
+#ywcc-root.ywcc-root .ywpc-home-reorder {
+    display: grid;
+    gap: 4px;
+    margin-top: 4px;
+}
+#ywcc-root.ywcc-root .ywpc-home-reorder[hidden] { display: none; }
+#ywcc-root.ywcc-root .ywpc-home-reorder-row {
+    display: flex;
+    align-items: stretch;
+    min-width: 0;
+    border-radius: 7px;
+    background: var(--ywcc-surface-2);
+}
+#ywcc-root.ywcc-root .ywpc-home-reorder-label {
+    flex: 1;
+    align-self: center;
+    padding: 5px 8px;
+    overflow-wrap: anywhere;
+}
+#ywcc-root.ywcc-root .ywpc-home-reorder-move {
+    flex: 0 0 32px;
+    min-height: 34px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--ywcc-ink);
+    cursor: pointer;
+}
+#ywcc-root.ywcc-root .ywpc-home-reorder-move:disabled { opacity: .35; cursor: default; }
+#ywcc-root.ywcc-root .ywpc-home-reorder-move:hover:not(:disabled) { background: var(--ywcc-surface-3); }
+#ywcc-root.ywcc-root .ywpc-home-section-with-sort:has(> .ywcc-scheme-sort:not([hidden])) > details[open] > summary > :is(h3,.ywpc-control-label) {
+    margin-inline-end: 28px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+#ywcc-root.ywcc-root .ywcc-scheme-sort {
+    position: absolute;
+    inset-inline-end: 23px;
+    top: 1px;
+    display: grid;
+    place-items: center;
+    inline-size: 26px;
+    block-size: 23px;
+    padding: 0;
+    margin: 0;
+    border: 0;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--ywcc-muted);
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 400;
+    line-height: 1;
+    cursor: pointer;
+}
+#ywcc-root.ywcc-root .ywcc-scheme-sort[hidden],
+#ywcc-root.ywcc-root .ywpc-home-section-with-sort > details:not([open]) + .ywcc-scheme-sort {
+    display: none;
+}
+#ywcc-root.ywcc-root .ywpc-home-widget-head { display: flex; align-items: center; min-width: 0; }
+#ywcc-root.ywcc-root .ywpc-home-widget-head > .ywcc-scheme-sort { position: static; margin-inline-start: auto; flex: none; }
+#ywcc-root.ywcc-root .ywpc-home-section-with-sort.is-inline > .ywcc-scheme-sort { inset-inline-end: 3px; }
+#ywcc-root.ywcc-root .ywpc-home-section-with-sort.is-inline > .ywpc-control > .ywpc-control-label {
+    display: block;
+    min-height: 25px;
+    padding-inline-end: 32px;
+    overflow-wrap: anywhere;
+}
+#ywcc-root.ywcc-root .ywcc-patch-notice {
+    color: var(--ywcc-muted);
+    font-size: 11.5px;
+    line-height: 1.45;
+}
+#ywcc-root.ywcc-root .ywcc-patch-notice[hidden] { display: none; }
+#ywcc-root.ywcc-root .ywcc-patch-viewport {
+    flex: 1 1 0;
+    min-width: 0;
+    overflow: hidden;
+    container-type: inline-size;
+    white-space: nowrap;
+}
+#ywcc-root.ywcc-root .ywcc-patch-line {
+    display: inline-block;
+    animation: ywcc-patch-roll var(--ywcc-patch-speed, 18s) linear infinite;
+}
+#ywcc-root.ywcc-root .ywcc-patch-viewport:hover .ywcc-patch-line { animation-play-state: paused; }
+#ywcc-root.ywcc-root .ywcc-patch-viewport:focus { overflow-x: auto; scrollbar-width: none; }
+#ywcc-root.ywcc-root .ywcc-patch-viewport:focus .ywcc-patch-line { animation: none; }
+@keyframes ywcc-patch-roll {
+    from { transform: translateX(100cqw); }
+    to { transform: translateX(-100%); }
+}
+@media (prefers-reduced-motion: reduce) {
+    #ywcc-root.ywcc-root .ywcc-patch-viewport { overflow-x: auto; scrollbar-width: none; }
+    #ywcc-root.ywcc-root .ywcc-patch-line { animation: none; }
+}
+#ywcc-root.ywcc-root .ywcc-scheme-sort:is(:hover, :focus-visible, [aria-pressed="true"]) {
+    color: var(--ywcc-flame-ink);
+    background: var(--ywcc-surface-2);
+}
+#ywcc-root.ywcc-root .ywcc-widget-single-column :is(.ywcc-fav-grid,.ywcc-scheme-list) {
+    grid-template-columns: minmax(0, 1fr);
+}
+#ywcc-root.ywcc-root .ywcc-scheme-list.is-sorting {
+    grid-template-columns: minmax(0, 1fr);
+}
+#ywcc-root.ywcc-root .ywcc-scheme-list.is-sorting .ywcc-scheme-act {
+    width: 40px;
+    min-height: 36px;
 }
 
 /* ---------- 首页收藏：统一等宽两列（含右侧动作），不再按内容宽 ---------- */
@@ -2302,22 +2412,41 @@
 
 /* 首页紧凑330 */
 #ywcc-root.ywcc-root .ywcc-home { gap: 8px; }
-#ywcc-root.ywcc-root .ywcc-home:not(.is-editing) .ywcc-home-common { margin-block: -4px; }
+#ywcc-root.ywcc-root .ywcc-home:not(.is-editing) > .ywcc-home-common,
+#ywcc-root.ywcc-root .ywcc-home:not(.is-editing) > .ywcc-home-common > .ywpc-root,
+#ywcc-root.ywcc-root .ywcc-home:not(.is-editing) > .ywcc-home-common > .ywpc-root > .ywpc-body { display: contents; }
 #ywcc-root.ywcc-root .ywcc-scheme-list,
 #ywcc-root.ywcc-root .ywcc-fav-grid { gap: 4px; }
 
-/* 三个入口同排、同图标与文字比例；长更新提醒仅在空间不足时换行。 */
-#ywcc-root.ywcc-root .ywcc-hero > .ywcc-home-tools > .ywcc-home-tool {
-    min-height: 32px;
-    padding: 0;
-    font-size: 12px;
+/* 标题栏文字入口与预设条目页的轻款操作一致。 */
+#ywcc-root.ywcc-root .ywcc-head-tools .ywcc-home-tool {
+    min-height: 30px;
+    padding: 2px 3px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    color: var(--ywcc-flame-ink);
+    font-size: 11.5px;
+    font-weight: 500;
+    white-space: nowrap;
     flex: 0 0 auto;
 }
-#ywcc-root.ywcc-root .ywcc-hero > .ywcc-home-tools > .ywcc-home-store-btn {
-    flex: 0 1 auto;
-    min-width: 0;
-    white-space: normal;
+#ywcc-root.ywcc-root .ywcc-head-tools .ywcc-home-tool:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
 }
+#ywcc-root.ywcc-root .ywcc-head-tools .ywcc-home-tool .ywcc-ico svg { width: 12px; height: 12px; }
+#ywcc-root.ywcc-root .ywcc-home-update {
+    position: relative;
+    z-index: 1;
+    grid-column: 1 / -1;
+    grid-row: 3;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-width: 0;
+}
+#ywcc-root.ywcc-root .ywcc-home-update > .ywcc-home-store-btn { font-size: 11.5px; }
 #ywcc-root.ywcc-root .ywcc-home-store-btn .ywcc-home-store-icon {
     display: inline-flex;
     width: 14px;
@@ -2325,13 +2454,12 @@
     color: var(--ywcc-flame);
 }
 #ywcc-root.ywcc-root .ywcc-home-store-btn .ywcc-home-store-icon svg {
-    width: 14px;
-    height: 14px;
+    width: 12px;
+    height: 12px;
 }
 
 /* 首页右上 tips：默认仅入口，主动点击才展开卡片。 */
 #ywcc-root.ywcc-root .ywcc-hero { grid-template-columns: minmax(0, 1fr) auto; }
-#ywcc-root.ywcc-root .ywcc-hero > .ywcc-home-tools { grid-column: 1 / -1; grid-row: 3; }
 #ywcc-root.ywcc-root .ywcc-tips-trigger {
     position: relative; z-index: 1; grid-column: 2; grid-row: 1;
     display: inline-flex; align-items: center; justify-content: flex-end; gap: 3px;
@@ -2433,6 +2561,18 @@
     #ywcc-root.ywcc-root .ywpc-sec-count { font-size: 10.5px; }
     #ywcc-root.ywcc-root .ywpc-toggle-sub,
     #ywcc-root.ywcc-root .ywpc-seg-sub { font-size: 10px; }
+
+    #ywcc-root.ywcc-root .ywcc-home { font-size: 12px; }
+    #ywcc-root.ywcc-root .ywcc-home .ywcc-hero { padding: 8px 9px 6px; }
+    #ywcc-root.ywcc-root .ywcc-home .ywcc-preset-name { font-size: 15px; }
+    #ywcc-root.ywcc-root .ywcc-home .ywcc-preset-name.is-muted { font-size: 12px; }
+    #ywcc-root.ywcc-root .ywcc-head-tools .ywcc-home-tools { gap: 4px; }
+    #ywcc-root.ywcc-root :is(.ywcc-head-tools,.ywcc-home-update) > .ywcc-home-tool,
+    #ywcc-root.ywcc-root .ywcc-head-tools .ywcc-home-tool { font-size: 10.5px; }
+    #ywcc-root.ywcc-root .ywcc-home :is(.ywcc-quick-label,.ywpc-sec-title,.ywpc-home-reorder-label) { font-size: 11px; }
+    #ywcc-root.ywcc-root .ywcc-home :is(.ywcc-scheme-name,.ywcc-fav-name,.ywpc-toggle-label,.ywpc-seg-label,.ywpc-control-label,.ywcc-patch-notice,.ywcc-tips-trigger,.ywcc-active-scheme) { font-size: 10.5px; }
+    #ywcc-root.ywcc-root .ywcc-home :is(.ywpc-toggle-sub,.ywpc-seg-sub,.ywcc-quick-sub) { font-size: 10px; }
+    #ywcc-root.ywcc-root .ywcc-home .ywpc-toggle-aside { font-size: 9px; }
 
     #ywcc-root.ywcc-root .ywcc-module-host { font-size: 13px; }
     #ywcc-root.ywcc-root .ywcc-module-host .ywcc-original-card.kimi-card[data-card] > .kimi-card-body {

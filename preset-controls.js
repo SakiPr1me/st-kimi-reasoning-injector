@@ -38,8 +38,9 @@ import {
   TOOLBOX_FLAG_RAND_HEAD,
   TOOLBOX_FLAG_RAND_NAME,
   TOOLBOX_FLAG_RESET_STYLE,
+  TOOLBOX_FLAG_NO_USER_HISTORY,
   TOOLBOX_FLAG_KEYS,
-} from './preset-control-defs.js?b=v1.4.36';
+} from './preset-control-defs.js?b=v1.4.48';
 import { readEditableLengthRule, replaceLengthRule } from './preset-length.js?b=v1.0.1';
 import { readStyleTags, openStyleTagsDialog } from './preset-style-tags.js?b=v1.0.1';
 import {
@@ -61,7 +62,7 @@ import {
   normalizeLayoutWidth,
   normalizeOptionLayout,
   resolveOptionLayout,
-} from './preset-layout.js?b=v1.4.0';
+} from './preset-layout.js?b=v1.4.2';
 
 export const PRESET_CONTROLS_VERSION_VALUE = PRESET_CONTROLS_VERSION;
 export const SAVE_DEBOUNCE_MS = 180;
@@ -74,7 +75,9 @@ export const HOME_FOLD_SETTINGS_KEY = 'presetControlHomeFold';
    也用于“常用里默认两项被用户移除后不再复活”。 */
 export const HOME_DEFAULTS_VERSION_KEY = 'presetControlHomeDefaultsVersion';
 export const COMMON_HIDDEN_SETTINGS_KEY = 'presetControlCommonHidden';
-const HOME_DEFAULTS_VERSION = 11;
+const HOME_DEFAULTS_VERSION = 12;
+const HOME_NO_USER_HISTORY = Object.freeze({ flag: TOOLBOX_FLAG_NO_USER_HISTORY, label: '不发送过往user输入' });
+const NEW_PRESET_CONTROL_IDS = new Set([ID.wAttraction, ID.wOneSided, ID.wLoveHate, ID.wForcePain, ID.nsfwMischief]);
 const HOME_THINKING_PIN = Object.freeze({ type: 'combo', key: 'think.model' });
 /* 默认首页的一枚半行空白块：放在 NSFW 状态快照之后、主线之前，让四项剧情开关
    从下一行开始。新装派生与 v7 一次性升级共用这一份定义；用户移走/删除后不复活。 */
@@ -100,6 +103,21 @@ const HOME_EXTRA_PIN_IDS = Object.freeze([ID.break1, ID.break2, ID.niah]);
 const HOME_RAND_HEAD_PIN = Object.freeze({ type: 'toolboxFlag', key: TOOLBOX_FLAG_RAND_HEAD });
 const HOME_NEW_FLAG_PINS = Object.freeze([TOOLBOX_FLAG_RESET_STYLE, TOOLBOX_FLAG_RAND_NAME].map(key => Object.freeze({ type: 'toolboxFlag', key })));
 const HOME_STYLE_TAG_PIN = Object.freeze({ type: 'prompt', id: ID.wStyleAuto });
+const SPECIAL_HOME_PINS = Object.freeze([
+  ...HOME_EXTRA_PIN_IDS.map(id => ({ type: 'prompt', id })),
+  HOME_RAND_HEAD_PIN, ...HOME_NEW_FLAG_PINS, HOME_STYLE_TAG_PIN,
+]);
+const HOME_WIDGETS = Object.freeze([
+  { id: 'schemes', label: '预设方案', icon: '🎛️' },
+  { id: 'favorites', label: '模块收藏', icon: '📌' },
+  { id: 'recent', label: '最近使用', icon: '🕘' },
+]);
+const HOME_PRESET_CONTENT_ICON = '🧩';
+const HOME_TITLE_ICONS_VERSION = 1;
+const HOME_SUBSECTIONS = Object.freeze([
+  { id: 'nsfw', label: 'NSFW' },
+  { id: 'plot', label: '剧情推进' },
+]);
 const STYLE_TAG_LABEL = '文风TAG';
 const STYLE_TAG_SECTION = 'style_tags';
 /* 2026-11-14 追加：NSFW 指南整组、轻G向、呻吟爱心、NSFW 状态快照、
@@ -141,6 +159,7 @@ const TOOLBOX_FLAG_BY_KEY = (() => {
       if (control && control.kind === 'toolboxFlag' && control.flag) map.set(control.flag, control);
     }
   }
+  map.set(HOME_NO_USER_HISTORY.flag, HOME_NO_USER_HISTORY);
   return map;
 })();
 const RAND_HEAD_DEF = TOOLBOX_FLAG_BY_KEY.get(TOOLBOX_FLAG_RAND_HEAD) || null;
@@ -282,6 +301,7 @@ export const PRESET_CONTROLS_CSS = `
   transition:transform .14s ease;
 }
 .ywpc-sec[open]>.ywpc-sec-head::after{transform:rotate(90deg)}
+.ywpc-compact .ywpc-sec-head::after{display:grid;place-items:center;width:14px;height:14px}
 .ywpc-sec-head:hover .ywpc-sec-title{
   color:var(--SmartThemeBodyColor,#222);
   text-decoration:underline;
@@ -292,6 +312,13 @@ export const PRESET_CONTROLS_CSS = `
 .ywpc-sec-count{margin-left:auto;color:var(--ywpc-muted);font-size:11px;white-space:nowrap}
 .ywpc-sec-note{margin:3px 0 0;color:var(--ywpc-muted);font-size:11.5px;line-height:1.45}
 .ywpc-sec-body{display:flex;flex-direction:column;gap:7px;margin-top:7px;min-width:0}
+.ywpc-home-pin-head{display:flex;align-items:center;justify-content:space-between;gap:6px;cursor:pointer;list-style:none;padding:2px 4px 2px 0}
+.ywpc-home-pin-head>.ywpc-control-label{min-width:0;overflow-wrap:anywhere}
+.ywpc-home-pin-head::-webkit-details-marker{display:none}
+.ywpc-home-pin-head::after{content:"›";display:grid;place-items:center;flex:0 0 16px;width:16px;height:16px;color:var(--ywpc-muted);font-size:14px;line-height:1}
+.ywpc-home-pin-fold[open]>.ywpc-home-pin-head::after{transform:rotate(90deg)}
+.ywpc-home-pin-fold[open]>:is(.ywpc-row,.ywpc-grid12){margin-top:4px}
+.ywpc-shared-common.ywpc-grid12 .ywpc-toggle{min-height:36px;padding:5px 8px}
 .ywpc-row{display:flex;flex-direction:column;gap:5px;min-width:0}
 .ywpc-note:empty,.ywpc-toggle-sub:empty,.ywpc-seg-sub:empty{display:none}
 .ywpc-control-label{color:var(--ywpc-muted);font-size:11.5px;letter-spacing:.02em}
@@ -397,6 +424,8 @@ export const PRESET_CONTROLS_CSS = `
 .ywpc-word-hint{margin:0;color:var(--ywpc-muted);font-size:11px;line-height:1.4;min-height:1.4em}
 .ywpc-shortcuts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;min-width:0}
 .ywpc-shortcut{display:flex;align-items:stretch;gap:4px;min-width:0}
+.ywpc-shortcut>.ywpc-split{flex:1 1 0;min-width:0}
+.ywpc-split{width:100%;min-width:0}
 .ywpc-shortcut .ywpc-toggle{min-height:36px;padding:6px 8px}
 /* niah 与随机头部固定同一行：首页跨两列、完整页半行，两卡等宽。 */
 .ywpc-inline-pair{
@@ -404,6 +433,30 @@ export const PRESET_CONTROLS_CSS = `
   gap:6px;min-width:0;
 }
 .ywpc-inline-pair>.ywpc-shortcut{min-width:0}
+.ywpc-talk-action{gap:0}
+.ywpc-talk-action .ywpc-talk-hide{min-width:0;flex:1;border-start-end-radius:0;border-end-end-radius:0}
+.ywpc-talk-action:has(.ywpc-talk-hide[aria-pressed="true"]) .ywpc-toggle{
+  background:color-mix(in srgb,var(--ywpc-accent) 20%,var(--ywpc-surface));
+  border-color:color-mix(in srgb,var(--ywpc-accent) 48%,var(--ywpc-line));
+}
+.ywpc-talk-action .ywpc-talk-arrow{flex:0 0 38px;justify-content:center;border-inline-start:0;border-start-start-radius:0;border-end-start-radius:0}
+.ywpc-talk-action .ywpc-talk-arrow:hover{color:inherit}
+.ywpc-talk-dialog{box-sizing:border-box;width:min(440px,calc(100% - 24px));max-height:min(70dvh,540px);padding:14px;
+  background:var(--SmartThemeBlurTintColor,#24242a);color:var(--ywpc-ink);border:1px solid var(--ywpc-line);border-radius:12px;backdrop-filter:blur(20px)}
+.ywpc-talk-dialog[open]{display:flex;flex-direction:column;gap:8px}
+.ywpc-talk-dialog::backdrop{background:rgb(0 0 0/.42)}
+.ywpc-talk-head,.ywpc-talk-row{display:flex;justify-content:space-between;align-items:center;gap:8px;min-width:0}
+.ywpc-talk-head h3,.ywpc-talk-help{margin:0}
+.ywpc-talk-help,.ywpc-talk-status{color:var(--ywpc-muted);font-size:12px}
+.ywpc-talk-list{overflow:auto;overscroll-behavior:contain;min-height:0}
+.ywpc-talk-row{padding:5px 0;border-bottom:1px solid var(--ywpc-line)}
+.ywpc-talk-row span{overflow-wrap:anywhere}
+.ywpc-talk-row button{flex:none}
+.ywpc-talk-row button[data-mode="hide"]{background:color-mix(in srgb,var(--ywpc-accent) 20%,var(--ywpc-surface))}
+@media(max-width:560px){
+  .ywpc-talk-action .ywpc-talk-arrow{flex-basis:40px}
+  .ywpc-talk-action .ywpc-toggle,.ywpc-talk-row button{min-height:40px}
+}
 .ywpc-shortcut-tag{
   flex:none;align-self:center;color:var(--SmartThemeBodyColor,#222);font-size:10px;
   padding:1px 5px;border:1px solid var(--ywpc-line);border-radius:999px;
@@ -702,6 +755,23 @@ export const PRESET_CONTROLS_CSS = `
   text-shadow:none;box-shadow:none;white-space:nowrap;
 }
 .ywpc-header-actions .ywpc-edit-btn:hover{border-color:var(--ywpc-accent)}
+.ywpc-header-actions .ywpc-entry-tool,.ywpc-layout-entry .ywpc-edit-btn.ywpc-entry-tool{
+  gap:4px;min-height:28px;padding:2px 4px;border:0;background:transparent;color:var(--SmartThemeQuoteColor,currentColor);
+  font-size:11.5px;font-weight:500;white-space:nowrap;box-shadow:none
+}
+.ywpc-entry-tool:hover{text-decoration:underline;text-underline-offset:3px}
+.ywpc-entry-tool::before{content:'✎';font-size:12px;line-height:1}
+.ywpc-entry-tool[data-ywpc-action="layout-open"]::before{content:'▦'}
+.ywpc-prompt-edit{font:inherit;cursor:pointer}
+.ywpc-split{display:flex}
+.ywpc-root .ywpc-split .ywpc-style-tag-config{flex:0 0 22px;padding:0;justify-content:center;border:0;background:transparent}
+.ywpc-option-edit{display:flex;align-items:stretch;min-width:0}
+.ywpc-option-edit>.ywpc-seg-btn{flex:1;min-width:0}
+.ywpc-option-edit>.ywpc-option-pencil,.ywpc-word-edit-label>.ywpc-option-pencil{
+  flex:none;min-width:24px;padding:0 3px;border:0;background:transparent;color:inherit;cursor:pointer
+}
+.ywpc-option-pencil:hover{background:var(--ywpc-surface-2);color:var(--ywpc-accent)}
+.ywpc-word-edit-label{display:flex;align-items:center;gap:4px}
 .ywpc-header-actions .ywpc-header-state{color:var(--ywpc-muted);font-size:11.5px;line-height:1.3;white-space:nowrap}
 /* 正文编辑/选条目的 header 状态是新加小字：同提正文色；钉选/布局编辑旧状态不动。 */
 .ywpc-header-actions .ywpc-header-state[data-ywpc-content-state]{color:var(--SmartThemeBodyColor,#222)}
@@ -770,7 +840,7 @@ export const PRESET_CONTROLS_CSS = `
   .ywpc-root .ywpc-pin-drag{min-height:44px}
   .ywpc-root .ywpc-pin-btn{width:44px;min-height:44px}
   .ywpc-root .ywpc-pin-mode-hint{font-size:12px}
-  .ywpc-header-actions .ywpc-edit-btn{min-height:44px;font-size:12px}
+  .ywpc-header-actions .ywpc-edit-btn:not(.ywpc-entry-tool){min-height:44px;font-size:12px}
 }
 /* 十二格有序网格：按顺序排，不 dense 回填；空块只占宽度，不制造额外整行空隙。 */
 .ywpc-grid12{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:6px;min-width:0;grid-auto-flow:row}
@@ -1172,12 +1242,14 @@ function sectionTitle(section) {
 export function createPresetControls(deps = {}) {
   const doc = deps.document || (typeof document !== 'undefined' ? document : null);
   const win = deps.window || (typeof window !== 'undefined' ? window : null);
+  const pendingToolboxFlags = new Set();
 
   let root = null;
   let bodyEl = null;
   let statusEl = null;
   let badgeEl = null;
   let toastEl = null;
+  let talkDialog = null;
   let containerEl = null;
   let compact = false;
   let disposed = false;
@@ -1244,6 +1316,10 @@ export function createPresetControls(deps = {}) {
      - full + pinMode：点任何条目/选项先钉首页，不调用 apply*；
      - headerHost：cc 标题右侧的宿主节点，只放本模块自己的按钮，dispose 时移除。 */
   let homeEdit = false;
+  let homeWidgetNodes = null;
+  let homeWidgetSorts = null;
+  let editingHome = false;
+  let returnHomeAfterEdit = false;
   let homeEditNeedsOpen = false;
   let pinMode = false;
   let pinOnDone = null;
@@ -1275,6 +1351,8 @@ export function createPresetControls(deps = {}) {
     resolvePromptId,
     requestPresetSave,
     beginContentEdit,
+    editPromptTargets: enterContentTargets,
+    beginLayoutEdit: beginEdit,
   };
 
   /* ------------------------------------------------------------------------
@@ -1310,8 +1388,15 @@ export function createPresetControls(deps = {}) {
       && (typeof deps.toolboxFlagAvailable !== 'function' || safeCall(() => deps.toolboxFlagAvailable(text(key)), false) === true);
   }
 
+  function toolboxFlagPending(flag) {
+    if (pendingToolboxFlags.has(flag)) return true;
+    const regexFlags = [TOOLBOX_FLAG_RESET_STYLE, TOOLBOX_FLAG_NO_USER_HISTORY];
+    return regexFlags.includes(flag) && regexFlags.some(key => pendingToolboxFlags.has(key));
+  }
+
   function writeToolboxFlag(key, want) {
     const flag = text(key);
+    if (toolboxFlagPending(flag)) return false;
     if (!toolboxFlagAllowed(flag)) {
       showToast('这个工具箱开关不在支持列表里，已忽略。', 'warn');
       return false;
@@ -1323,8 +1408,14 @@ export function createPresetControls(deps = {}) {
     try {
       const result = deps.writeToolboxFlag(flag, !!want);
       if (result && typeof result.then === 'function') {
-        result.then(ok => { if (ok === false) showToast('开关没有写入。', 'error'); refresh({ reason: 'toolbox-flag' }); })
-          .catch(e => { showToast('开关写入失败：' + humanError(e), 'error'); refresh({ reason: 'toolbox-flag' }); });
+        pendingToolboxFlags.add(flag);
+        syncUI(model);
+        result.then(ok => { if (ok === false) showToast('开关没有写入。', 'error'); })
+          .catch(e => { showToast('开关写入失败：' + humanError(e), 'error'); })
+          .finally(() => {
+            pendingToolboxFlags.delete(flag);
+            refresh({ reason: 'toolbox-flag' });
+          });
         return true;
       }
       if (result === false) {
@@ -1552,23 +1643,6 @@ export function createPresetControls(deps = {}) {
     return null;
   }
 
-  function newCommonHomePins(previousSections, editedSections) {
-    const previous = (Array.isArray(previousSections) ? previousSections : [])
-      .find(section => section && section.id === 'common');
-    const next = (Array.isArray(editedSections) ? editedSections : [])
-      .find(section => section && section.id === 'common');
-    /* 没有旧 common 基准就不猜“哪些是新增”，避免把整组控件一次塞进首页。 */
-    if (!previous || !next) return [];
-    const previousUids = new Set((previous.controls || []).map(controlUid));
-    const out = [];
-    for (const control of next.controls || []) {
-      if (previousUids.has(controlUid(control))) continue;
-      const pin = homePinForLayoutControl(control);
-      if (pin) out.push(pin);
-    }
-    return out;
-  }
-
   function normalizeHomePins(list) {
     const out = [];
     const seenKeys = new Set();
@@ -1633,14 +1707,14 @@ export function createPresetControls(deps = {}) {
     }
   }
 
-  function storedHomePinsFor(settings, name, available, derivedPins, legacyPins) {
+  function storedHomePinsFor(settings, name, available, derivedPins, legacyPins, writingPins) {
     const store = homePinStoreOf(settings);
     if (!store) return null;
     const key = presetLayoutKey(name, CHARACTER_ID);
     if (!Object.prototype.hasOwnProperty.call(store, key)) return null;
     const raw = store[key];
     if (!Array.isArray(raw)) return null;
-    migrateHomePinsOnce(settings, key, raw, available, legacyPins, derivedPins);
+    migrateHomePinsOnce(settings, key, raw, available, legacyPins, derivedPins, writingPins);
     /* 只做视图归一：旧 option pin ⇒ 整组；显式重复实例保留。原数组留在设置里。 */
     return normalizeHomePins(raw);
   }
@@ -1654,7 +1728,7 @@ export function createPresetControls(deps = {}) {
      - v6 把旧版 niah 的自动伴生随机头补成显式 pin（紧接 niah 一次），
        兼容旧首页外观；之后用户在首页删掉它，版本已是 6，不会复活。
      空数组 = 用户明确清空，尊重不动（只标已升级）。 */
-  function migrateHomePinsOnce(settings, key, raw, available, derivedPins, nextDefaultPins) {
+  function migrateHomePinsOnce(settings, key, raw, available, derivedPins, nextDefaultPins, writingPins) {
     try {
       let marks = settings[HOME_DEFAULTS_VERSION_KEY];
       if (!isPlainObject(marks)) { marks = {}; settings[HOME_DEFAULTS_VERSION_KEY] = marks; }
@@ -1825,6 +1899,20 @@ export function createPresetControls(deps = {}) {
         raw.splice(after < 0 ? raw.length : after + 1, 0, { ...HOME_STYLE_TAG_PIN });
         changed = true;
       }
+      if (previous < 12 && raw.length) {
+        let previousAt = -1;
+        for (const [index, pin] of writingPins.entries()) {
+          const current = raw.findIndex(item => homePinMatchesDefault(item, pin));
+          if (current >= 0) { previousAt = current; continue; }
+          if (pin.type === 'prompt' && DEFAULT_COMMON_IDS.includes(pin.id)) continue;
+          const next = raw.findIndex((item, at) => at > previousAt
+            && writingPins.slice(index + 1).some(candidate => homePinMatchesDefault(item, candidate)));
+          const at = next >= 0 ? next : (previousAt >= 0 ? previousAt + 1 : raw.length);
+          raw.splice(at, 0, pin);
+          previousAt = at;
+          changed = true;
+        }
+      }
       persistSettings();
       return changed;
     } catch (e) {
@@ -1832,7 +1920,7 @@ export function createPresetControls(deps = {}) {
     }
   }
 
-  function derivedHomePinsFor(settings, shortcuts, sections, legacy = false, styleTagsAvailable = false) {
+  function derivedHomePinsFor(settings, shortcuts, sections, legacy = false, styleTagsAvailable = false, writingPins = []) {
     const out = [];
     const seen = new Set();
     const push = (pin) => {
@@ -1845,6 +1933,7 @@ export function createPresetControls(deps = {}) {
     };
     const addEditablePins = () => {
       const hidden = commonHiddenSet(settings);
+      for (const pin of writingPins) push(pin);
       for (const id of DEFAULT_COMMON_IDS) if (!hidden.has(id)) push({ type: 'prompt', id });
       for (const id of (Array.isArray(shortcuts) ? shortcuts : [])) push({ type: 'prompt', id, source: 'common' });
       const common = (Array.isArray(sections) ? sections : []).find(section => section && section.id === 'common');
@@ -1888,13 +1977,152 @@ export function createPresetControls(deps = {}) {
   }
 
   function effectiveHomePinsFor(settings, name, shortcuts, sections, available) {
-    const derived = derivedHomePinsFor(settings, shortcuts, sections, false, hasOwn(available, ID.wStyleAuto));
-    const stored = storedHomePinsFor(settings, name, available, derived,
-      () => derivedHomePinsFor(settings, shortcuts, sections, true));
+    const writingPins = homeWritingPins(settings, sections, available);
+    const styleTagsAvailable = hasOwn(available, ID.wStyleAuto);
+    const oldDefaults = derivedHomePinsFor(settings, shortcuts, sections, false, styleTagsAvailable);
+    const stored = storedHomePinsFor(settings, name, available, oldDefaults,
+      () => derivedHomePinsFor(settings, shortcuts, sections, true), writingPins);
     /* 已保存 pin 的用户顺序是唯一权威：不再按 niah/默认常用归位，也不补回已删项。
        派生默认仍按新装顺序，随机头是 niah 之后的独立 pin。 */
     if (stored) return { pins: stored, stored: true };
-    return { pins: derived, stored: false };
+    return { pins: derivedHomePinsFor(settings, shortcuts, sections, false, styleTagsAvailable, writingPins), stored: false };
+  }
+
+  function homeWritingPins(settings, sections, available) {
+    const writing = sections.find(section => section.id === 'writing')?.controls || [];
+    const narration = writing.findIndex(control => control.key === NARRATION_RADIO_KEY);
+    if (narration < 0) return [];
+    const hidden = commonHiddenSet(settings);
+    const pins = [];
+    for (const control of writing.slice(narration + 1)) {
+      const pin = homePinForLayoutControl(control);
+      if (!pin || (pin.type === 'prompt' && (!hasOwn(available, pin.id) || hidden.has(pin.id)))) continue;
+      if (!pins.some(existing => homePinMatchesDefault(existing, pin))) pins.push(pin);
+    }
+    return pins;
+  }
+
+  function splitHomePins(m) {
+    const pins = m.homePins;
+    let at = pins.findIndex(pin => homePinMatchesDefault(pin, { type: 'prompt', id: ID.loveUser }));
+    if (at < 0) {
+      const writing = homeWritingPins(m.settings, m.layoutSections, m.orderMap);
+      at = pins.findIndex(pin => writing.some(item => homePinMatchesDefault(pin, item)));
+    }
+    if (at < 0) at = pins.length;
+    return { special: pins.slice(0, at), common: pins.slice(at) };
+  }
+
+  function commonControlFromPin(m, pin, prefix = 'shared:') {
+    const uid = prefix + homePinKey(pin);
+    const width = homePinCellWidth(m, pin);
+    if (pin.type === 'spacer') {
+      return { kind: 'spacer', key: uid, _uid: uid, _ref: { type: 'spacer', key: uid }, width };
+    }
+    const source = sourceControlForPin(m, pin);
+    if (pin.type === 'prompt') {
+      return {
+        kind: isAvailable(m, pin.id) ? 'toggle' : 'missing',
+        id: pin.id,
+        label: source?.label || pinPromptLabel(m, pin.id),
+        sub: source?.sub || '', icon: source?.icon || '',
+        _uid: uid, _ref: { type: 'prompt', id: pin.id }, _custom: true,
+        _missingReason: '当前预设没有这项', width,
+      };
+    }
+    const control = source || definitionForKey(m, pin.key, [pin.type])
+      || (pin.type === 'toolboxFlag' ? TOOLBOX_FLAG_BY_KEY.get(pin.key) : null);
+    if (!control) return null;
+    const copy = { ...JSON.parse(JSON.stringify(control)), _uid: uid, width };
+    if (['radio', 'combo', 'comboToggle', 'multi'].includes(copy.kind)) {
+      copy.key = uid;
+      copy._ref = { type: 'custom', key: uid };
+      copy._custom = true;
+      copy._hasOverride = true;
+    } else {
+      const target = controlRef(control);
+      if (!target || target.type !== 'builtin') return null;
+      copy._ref = { type: 'alias', key: uid, target: target.key };
+    }
+    return copy;
+  }
+
+  function materializeSharedCommon(m) {
+    const section = m.layoutSections.find(item => item.id === 'common');
+    if (!section || !section.controls.some(control => control.kind === 'shortcuts')) return;
+    const existing = section.controls.filter(control => control.kind !== 'shortcuts');
+    const indexed = new Set(existing.map(control => homePinKey(homePinForLayoutControl(control))));
+    const common = splitHomePins(m).common.filter(pin => !specialHomePin(pin));
+    const legacy = common.map(pin => indexed.has(homePinKey(pin)) ? null : commonControlFromPin(m, pin)).filter(Boolean);
+    section.controls = section.controls.flatMap(control => control.kind === 'shortcuts' ? legacy : [control]);
+  }
+
+  function homeDisplayBlock(kind, definition) {
+    const key = kind + ':' + definition.id;
+    return { kind, key: definition.id, label: definition.label, _uid: key, _ref: { type: 'builtin', key }, width: 12 };
+  }
+
+  function specialHomePin(pin) {
+    return SPECIAL_HOME_PINS.some(item => homePinMatchesDefault(pin, item))
+      || (pin.type === 'prompt' && pin.id === ID.summon)
+      || (pin.type === 'toolboxFlag' && pin.key === HOME_NO_USER_HISTORY.flag);
+  }
+
+  function buildHomeLayout(m, saved) {
+    const widgets = HOME_WIDGETS.map(def => ({ ...def, controls: [homeDisplayBlock('homeWidget', def)] }));
+    const subsectionBlocks = HOME_SUBSECTIONS.map(def => homeDisplayBlock('homeGroup', def));
+    const common = m.layoutSections.find(section => section.id === 'common');
+    if (saved && Array.isArray(saved.sections)) {
+      const references = [...SECTIONS, ...m.layoutSections, ...widgets, { controls: subsectionBlocks }];
+      const { sections } = resolveLayout({ saved, referenceSections: references,
+        promptById: m.promptById, orderMap: m.orderMap, isOrdinaryPrompt });
+      return sections.map(section => {
+        if (section.id === 'common' && common) {
+          return { ...section, label: common.label, icon: common.icon || '⭐', controls: common.controls };
+        }
+        if (saved.titleIconsVersion !== HOME_TITLE_ICONS_VERSION) {
+          if (section.id === 'schemes' && section.icon === '🗂️') section.icon = HOME_WIDGETS[0].icon;
+          if (section.id === 'preset_content' && section.icon === '📝') section.icon = HOME_PRESET_CONTENT_ICON;
+        }
+        return section;
+      });
+    }
+
+    const preset = { id: 'preset_content', label: '预设内容', icon: HOME_PRESET_CONTENT_ICON, controls: [] };
+    const nsfw = { id: 'home-nsfw', label: 'NSFW', controls: [] };
+    const plot = { id: 'home-plot', label: '剧情推进', controls: [] };
+    const nested = m.layoutSections.find(section => section.id === 'nsfw');
+    const nsfwControls = nested ? visibleControls(m, nested).filter(control => control.key !== 'nsfw.orientation') : [];
+    const snapshot = layoutControlsOf(m).find(item => item.control.id === ID.nsfwSnapshot)?.control;
+    if (snapshot && isAvailable(m, ID.nsfwSnapshot) && !nsfwControls.some(control => control.id === ID.nsfwSnapshot)) nsfwControls.push(snapshot);
+    const plotSource = m.layoutSections.find(section => section.id === 'plot');
+    const plotControls = plotSource ? visibleControls(m, plotSource).filter(control => PLOT_LINE_TOGGLE_IDS.has(control.id)) : [];
+    const groupedIds = new Set(nsfwControls.flatMap(controlIds));
+    for (const [group, controls] of [[nsfw, nsfwControls], [plot, plotControls]]) {
+      group.controls = controls.map(control => {
+        const pin = homePinForLayoutControl(control);
+        if (!pin) return null;
+        const copy = commonControlFromPin(m, pin, group.id + ':');
+        if (copy) copy.width = explicitLayoutWidth(control.width) || 6;
+        return copy;
+      }).filter(Boolean);
+    }
+    const pins = splitHomePins(m).special.filter(pin => !specialHomePin(pin) && !homePinMatchesDefault(pin, HOME_MAINLINE_SPACER_PIN));
+    const addGroup = (section, block) => {
+      if (section.controls.length && !preset.controls.includes(block)) preset.controls.push(block);
+    };
+    const hasGuide = pins.some(pin => pin.key === 'nsfw.orientation');
+    for (const pin of pins) {
+      if (PLOT_LINE_TOGGLE_IDS.has(pin.id)) { addGroup(plot, subsectionBlocks[1]); continue; }
+      if (groupedIds.has(pin.id)) { if (!hasGuide) addGroup(nsfw, subsectionBlocks[0]); continue; }
+      if (pin.key === 'plot.pace_base') addGroup(plot, subsectionBlocks[1]);
+      const control = commonControlFromPin(m, pin, 'home:');
+      if (control) preset.controls.push(control);
+      if (pin.key === 'nsfw.orientation') addGroup(nsfw, subsectionBlocks[0]);
+    }
+    addGroup(nsfw, subsectionBlocks[0]);
+    addGroup(plot, subsectionBlocks[1]);
+    return [widgets[0], preset, ...(common ? [{ ...common, icon: common.icon || '⭐' }] : []), ...widgets.slice(1), nsfw, plot];
   }
 
   /* 完整预设页 think_meta：Part2 → niah → 随机头部；其它控件相对序不变。
@@ -2002,10 +2230,34 @@ export function createPresetControls(deps = {}) {
     return control && control.ref ? refKey(control.ref) : '';
   }
 
+  function insertNewPresetControls(controls, baseSection, usedRefs, removedRefs) {
+    const next = controls.slice();
+    const ordered = baseSection.controls || [];
+    for (const [index, control] of ordered.entries()) {
+      if (!NEW_PRESET_CONTROL_IDS.has(control.id)) continue;
+      const ref = controlRef(control);
+      const key = refKey(ref);
+      if (usedRefs.has(key) || removedRefs.has(key)) continue;
+      const later = new Set(ordered.slice(index + 1).map(item => refKey(controlRef(item))));
+      const at = next.findIndex(item => later.has(savedControlKey(item)));
+      next.splice(at < 0 ? next.length : at, 0, { uid: controlUid(control), ref });
+    }
+    return next.length === controls.length ? controls : next;
+  }
+
   function migrateSavedLayoutForDefs(saved, sections) {
     if (!saved || !Array.isArray(saved.sections)) return saved;
     const baseList = Array.isArray(sections) ? sections : [];
     const baseSectionById = new Map(baseList.map(section => [text(section.id), section]));
+    const usedRefs = new Set(saved.sections.flatMap(section => Array.isArray(section?.controls) ? section.controls.map(savedControlKey) : []));
+    const removedRefs = new Set(Array.isArray(saved.removedControls) ? saved.removedControls : []);
+    let suppressDuplicate = false;
+    for (const id of [ID.loveUser, ID.antiSunshine, ...NEW_PRESET_CONTROL_IDS]) {
+      const builtin = 'builtin:toggle:' + id;
+      if (!usedRefs.has('prompt:' + id) || usedRefs.has(builtin) || removedRefs.has(builtin)) continue;
+      removedRefs.add(builtin);
+      suppressDuplicate = true;
+    }
     const homeOfRef = new Map();
     for (const section of baseList) {
       for (const control of section.controls || []) {
@@ -2132,7 +2384,9 @@ export function createPresetControls(deps = {}) {
         if (target && target !== sid) { changed = true; continue; }
         kept.push(control);
       }
-      outSections.push(kept.length === controls.length ? section : { ...section, controls: kept });
+      const positioned = insertNewPresetControls(kept, baseSection, usedRefs, removedRefs);
+      if (positioned !== kept) changed = true;
+      outSections.push(positioned.length === controls.length && positioned === kept ? section : { ...section, controls: positioned });
     }
     const ids = outSections.map(section => (section ? text(section.id) : ''));
     let orderChanged = false;
@@ -2152,22 +2406,22 @@ export function createPresetControls(deps = {}) {
         orderChanged = true;
       }
     }
-    const present = new Set(outSections.flatMap(section => (section.controls || []).map(savedControlKey)));
-    const removed = new Set(Array.isArray(saved.removedControls) ? saved.removedControls : []);
+    const present = new Set(outSections.flatMap(section => Array.isArray(section?.controls) ? section.controls.map(savedControlKey) : []));
     const thinkAt = outSections.findIndex(section => section && section.id === 'think_meta' && section.custom !== true);
     if (thinkAt >= 0) {
       const section = outSections[thinkAt], controls = (section.controls || []).slice();
       let at = controls.findIndex(control => savedControlKey(control) === 'builtin:toolbox:' + TOOLBOX_FLAG_RAND_HEAD);
       if (at >= 0) for (const pin of HOME_NEW_FLAG_PINS) {
         const key = 'builtin:toolbox:' + pin.key;
-        if (present.has(key) || removed.has(key)) continue;
+        if (present.has(key) || removedRefs.has(key)) continue;
         const def = TOOLBOX_FLAG_BY_KEY.get(pin.key);
         controls.splice(++at, 0, { uid: key, ref: { type: 'builtin', key: 'toolbox:' + pin.key }, title: def.label, sub: '', icon: '' });
         changed = true;
       }
       if (controls.length !== (section.controls || []).length) outSections[thinkAt] = { ...section, controls };
     }
-    return changed || orderChanged ? { ...saved, sections: outSections } : saved;
+    if (!changed && !orderChanged && !suppressDuplicate) return saved;
+    return { ...saved, sections: outSections, removedControls: [...removedRefs] };
   }
 
   function buildModel() {
@@ -2287,7 +2541,7 @@ export function createPresetControls(deps = {}) {
     }
     const homePins = effectiveHomePinsFor(settings, name, shortcuts, layoutSections, orderMap);
 
-    return {
+    const result = {
       oai,
       scenario,
       scenarioFound: !!scenario,
@@ -2322,8 +2576,15 @@ export function createPresetControls(deps = {}) {
       layoutMissing,
       hasSavedLayout: !!savedLayout,
       layoutKey: presetLayoutKey(name, CHARACTER_ID),
-      layoutSignature: layoutSignature(layoutSections),
+      savedRemovedControls: Array.isArray(effectiveSavedLayout?.removedControls) ? effectiveSavedLayout.removedControls : [],
+      savedRemovedSections: Array.isArray(effectiveSavedLayout?.removedSections) ? effectiveSavedLayout.removedSections : [],
     };
+    materializeSharedCommon(result);
+    result.hasSavedHome = Array.isArray(savedLayout?.home?.sections);
+    result.homeSections = buildHomeLayout(result, savedLayout?.home);
+    result.layoutSignature = layoutSignature(layoutSections);
+    result.homeLayoutSignature = layoutSignature(result.homeSections);
+    return result;
   }
 
   function modelKey(m) {
@@ -2347,6 +2608,7 @@ export function createPresetControls(deps = {}) {
       m.availableIds.slice().sort().join(','),
       Object.entries(m.actualIds || {}).map(([id, actual]) => id + '=' + actual).sort().join(','),
       m.layoutSignature || '',
+      m.homeLayoutSignature || '',
       editing ? 'E1' : 'E0',
       editSectionId,
       editOpenUid,
@@ -2413,7 +2675,8 @@ export function createPresetControls(deps = {}) {
 
   function findLayoutControl(m, key, kinds) {
     const allowed = kinds ? new Set(kinds) : null;
-    for (const section of (m && m.layoutSections) || []) {
+    const sources = m ? [...m.layoutSections, ...(m.homeSections || [])] : [];
+    for (const section of sources) {
       for (const control of section.controls || []) {
         if (!control || control.key !== key) continue;
         if (allowed && !allowed.has(control.kind)) continue;
@@ -3259,6 +3522,7 @@ export function createPresetControls(deps = {}) {
     const contentBtn = createEl(doc, 'button', 'ywpc-edit-btn');
     contentBtn.type = 'button';
     contentBtn.textContent = '条目编辑';
+    contentBtn.classList.add('ywpc-entry-tool');
     contentBtn.setAttribute('data-ywpc-action', 'content-edit-open');
     contentBtn.setAttribute('data-ywpc-focus-key', 'content:open');
     append(headerEl, contentBtn);
@@ -3266,6 +3530,7 @@ export function createPresetControls(deps = {}) {
     const btn = createEl(doc, 'button', 'ywpc-edit-btn');
     btn.type = 'button';
     btn.textContent = '编辑布局';
+    btn.classList.add('ywpc-entry-tool');
     btn.setAttribute('data-ywpc-action', 'layout-open');
     btn.setAttribute('data-ywpc-focus-key', 'layout:open');
     append(headerEl, btn);
@@ -3405,6 +3670,34 @@ export function createPresetControls(deps = {}) {
     part(source.slice(start), false);
   }
 
+  function promptEditButton(m, ids, title, cls, glyph = '') {
+    const button = createEl(doc, 'button', cls + ' ywpc-prompt-edit');
+    button.type = 'button';
+    button.setAttribute('data-ywpc-edit-prompt', ids[0] || '');
+    button.title = '编辑：' + title;
+    button.setAttribute('aria-label', button.title);
+    button.disabled = !ids.some(id => actualContentTarget(m, id));
+    if (glyph) button.textContent = glyph;
+    button.addEventListener('click', event => {
+      if (editing || pinMode) return;
+      event.stopPropagation();
+      if (compact) deps.openPromptTargets?.(title, ids);
+      else enterContentTargets(title, ids);
+    });
+    return button;
+  }
+
+  function finishPromptSwitch(m, ids, title, main, btn) {
+    const card = createEl(doc, 'div', 'ywpc-split');
+    const edit = promptEditButton(m, ids, title, 'ywpc-nav-btn');
+    append(edit, main);
+    btn.classList.add('ywpc-split-toggle');
+    btn.setAttribute('aria-label', '切换：' + title);
+    append(card, edit);
+    append(card, btn);
+    return card;
+  }
+
   function makeToggle(m, id, label, options) {
     const opts = options || {};
     label = part2DisplayLabel(id, label);
@@ -3440,9 +3733,8 @@ export function createPresetControls(deps = {}) {
     const sw = createEl(doc, 'span', 'ywpc-switch');
     sw.setAttribute('aria-hidden', 'true');
     append(sw, createEl(doc, 'span', 'ywpc-knob'));
-    append(btn, main);
     append(btn, sw);
-    return btn;
+    return finishPromptSwitch(m, [id], realName, main, btn);
   }
 
   function makeSectionHead(section, m, visible) {
@@ -3501,6 +3793,20 @@ export function createPresetControls(deps = {}) {
     return btn;
   }
 
+  function withOptionEditor(m, option, btn) {
+    if (!option.ids?.some(id => actualContentTarget(m, id))) return btn;
+    const wrap = createEl(doc, 'div', 'ywpc-option-edit');
+    const label = btn.querySelector('.ywpc-seg-label');
+    const text = label?.textContent || option.label;
+    const glyph = emojiPrefix(text);
+    if (glyph && label) appendToggleLabel(label, null, text.slice(glyph.length).trimStart());
+    append(wrap, promptEditButton(m, option.ids, option.label, 'ywpc-option-pencil', glyph || '✎'));
+    if (btn.hasAttribute('data-ywpc-w')) wrap.setAttribute('data-ywpc-w', btn.getAttribute('data-ywpc-w'));
+    wrap.setAttribute('data-ywpc-value', option.value);
+    append(wrap, btn);
+    return wrap;
+  }
+
   function renderRadio(m, control) {
     const wrap = createEl(doc, 'div', 'ywpc-row');
     wrap.setAttribute('data-ywpc-pin-group', 'radio:' + control.key);
@@ -3527,13 +3833,13 @@ export function createPresetControls(deps = {}) {
         const btn = makeRadioOptionButton(m, control, entry.option);
         btn.setAttribute('aria-checked', selected === entry.option.value ? 'true' : 'false');
         btn.setAttribute('data-ywpc-w', String(optionWidthOf(control, entry.option, entry)));
-        append(seg, btn);
+        append(seg, withOptionEditor(m, entry.option, btn));
       }
     } else {
       for (const option of control.options) {
         const btn = makeRadioOptionButton(m, control, option);
         btn.setAttribute('aria-checked', selected === option.value ? 'true' : 'false');
-        append(seg, btn);
+        append(seg, withOptionEditor(m, option, btn));
       }
     }
     append(wrap, seg);
@@ -3611,13 +3917,13 @@ export function createPresetControls(deps = {}) {
         const btn = makeComboOptionButton(m, control, entry.option);
         btn.setAttribute('aria-checked', selected === entry.option.value ? 'true' : 'false');
         btn.setAttribute('data-ywpc-w', String(optionWidthOf(control, entry.option, entry)));
-        append(grid, btn);
+        append(grid, withOptionEditor(m, entry.option, btn));
       }
     } else {
       for (const option of control.options) {
         const btn = makeComboOptionButton(m, control, option);
         btn.setAttribute('aria-checked', selected === option.value ? 'true' : 'false');
-        append(grid, btn);
+        append(grid, withOptionEditor(m, option, btn));
       }
     }
     append(wrap, grid);
@@ -3663,9 +3969,8 @@ export function createPresetControls(deps = {}) {
     const sw = createEl(doc, 'span', 'ywpc-switch');
     sw.setAttribute('aria-hidden', 'true');
     append(sw, createEl(doc, 'span', 'ywpc-knob'));
-    append(btn, main);
     append(btn, sw);
-    return btn;
+    return finishPromptSwitch(m, control.members, displayLabel(m, control), main, btn);
   }
 
   function renderMulti(m, control) {
@@ -3684,7 +3989,7 @@ export function createPresetControls(deps = {}) {
       const on = available && isOn(m, id);
       const gated = !parentOn;
       if (gated && on) conflicts += 1;
-      const chip = createEl(doc, 'button', 'ywpc-chip');
+      const chip = createEl(doc, 'button', 'ywpc-toggle');
       chip.type = 'button';
       chip.setAttribute('role', 'switch');
       chip.setAttribute('data-ywpc-toggle', id);
@@ -3705,14 +4010,14 @@ export function createPresetControls(deps = {}) {
       } else {
         chip.title = PROMPT_NAMES[id] || control.labels[index] || id;
       }
-      const check = createEl(doc, 'span', 'ywpc-chip-check');
+      const check = createEl(doc, 'span', 'ywpc-switch');
       check.setAttribute('aria-hidden', 'true');
-      const name = createEl(doc, 'span', 'ywpc-chip-name');
+      append(check, createEl(doc, 'span', 'ywpc-knob'));
+      const name = createEl(doc, 'span', 'ywpc-toggle-label');
       const chipLabel = (control.labels && control.labels[index]) || shortLabelFor(id);
       appendToggleLabel(name, null, emojiPrefix(chipLabel) ? chipLabel : withEmoji(emojiPrefix(PROMPT_NAMES[id]), chipLabel));
       append(chip, check);
-      append(chip, name);
-      append(grid, chip);
+      append(grid, finishPromptSwitch(m, [id], chipLabel, name, chip));
     });
     append(wrap, grid);
 
@@ -3782,12 +4087,23 @@ export function createPresetControls(deps = {}) {
     return input;
   }
 
-  function renderWord(m) {
+  function renderWord(m, control) {
     const wrap = createEl(doc, 'div', 'ywpc-row');
     wrap.setAttribute('data-ywpc-word-box', '1');
     const label = createEl(doc, 'span', 'ywpc-control-label');
-    label.textContent = '正文字数';
+    const wordLabel = control?.label || '正文字数';
+    const glyph = emojiPrefix(wordLabel);
+    label.classList.add('ywpc-word-edit-label');
+    append(label, promptEditButton(m, [LENGTH_PROMPT_ID], wordLabel, 'ywpc-option-pencil', glyph || '✎'));
+    const name = createEl(doc, 'span');
+    name.textContent = glyph ? wordLabel.slice(glyph.length).trimStart() : wordLabel;
+    append(label, name);
     append(wrap, label);
+    if (control?.sub) {
+      const description = createEl(doc, 'span', 'ywpc-toggle-sub');
+      description.textContent = control.sub;
+      append(wrap, description);
+    }
     const usable = m.wordState === 'ok' && !pinMode;
     const mode = wordModeOf(m);
 
@@ -3990,9 +4306,8 @@ export function createPresetControls(deps = {}) {
     const sw = createEl(doc, 'span', 'ywpc-switch');
     sw.setAttribute('aria-hidden', 'true');
     append(sw, createEl(doc, 'span', 'ywpc-knob'));
-    append(btn, main);
     append(btn, sw);
-    append(card, btn);
+    append(card, finishPromptSwitch(m, control.members, control.label || '组合开关', main, btn));
     return card;
   }
 
@@ -4026,10 +4341,8 @@ export function createPresetControls(deps = {}) {
     const reason = !present ? '当前预设没有这项' : (!ordinary ? '系统条目，不可切换' : '');
     const label = customLabel || (fixed ? shortLabelFor(id) : realName);
     const styleTags = compact && id === ID.wStyleAuto;
-    if (id === ID.niah || styleTags) {
-      /* 2026-11-15：插小说防道歉 = 前面导航 + 后面拨钮两颗并列按钮；
-         前面只导航到工具箱注入段（deps.openInjectionSection('wrap4a')），
-         后面拨钮保持 applyToggle 原写入路径。 */
+    if (styleTags) {
+      /* 文风标签的独立配置箭头仍可进入 TAG 面板。 */
       card.classList.add('ywpc-split');
       const section = styleTags ? STYLE_TAG_SECTION : INJECTION_SECTION_NIAH;
       const nav = makeInjectionNavButton(section, {
@@ -4057,6 +4370,11 @@ export function createPresetControls(deps = {}) {
        钉首页时另生成 pin.uid，两者不混用。并列卡挂在外层 wrapper 上，
        导航/拨钮两颗按钮都能被钉选识别。 */
       if (sourceUid) card.setAttribute('data-ywpc-source-uid', String(sourceUid));
+      const edit = promptEditButton(m, [id], STYLE_TAG_LABEL, 'ywpc-nav-btn');
+      const main = nav.querySelector('.ywpc-toggle-main');
+      if (main) append(edit, main);
+      nav.classList.add('ywpc-style-tag-config');
+      append(card, edit);
       append(card, nav);
       append(card, swBtn);
     } else {
@@ -4137,8 +4455,8 @@ export function createPresetControls(deps = {}) {
     appendToggleLabel(labelEl, null, definition.label || '随机头部');
     const subEl = createEl(doc, 'span', 'ywpc-toggle-sub');
     subEl.setAttribute('data-ywpc-sub', '1');
-    subEl.setAttribute('data-ywpc-sub-default', stateText);
-    subEl.textContent = stateText;
+    subEl.setAttribute('data-ywpc-sub-default', definition.sub || stateText);
+    subEl.textContent = definition.sub || stateText;
     append(main, labelEl);
     append(main, subEl);
     const sw = createEl(doc, 'span', 'ywpc-switch');
@@ -4156,6 +4474,129 @@ export function createPresetControls(deps = {}) {
     append(row, first);
     append(row, second);
     return row;
+  }
+
+  function renderTalkActions(m) {
+    const summon = renderShortcutCard(m, ID.summon, false, false, '喊余小温出来', '');
+    const actions = createEl(doc, 'div', 'ywpc-shortcut ywpc-talk-action');
+    const hide = createEl(doc, 'button', 'ywpc-toggle ywpc-talk-hide');
+    hide.type = 'button';
+    const main = createEl(doc, 'span', 'ywpc-toggle-main');
+    const label = createEl(doc, 'span', 'ywpc-toggle-label');
+    append(main, label);
+    append(hide, main);
+    hide.setAttribute('data-ywpc-focus-key', 'talk:hide');
+    syncTalkAction(hide);
+    hide.addEventListener('click', async () => {
+      hide.disabled = true;
+      const result = await deps.talkFloors.change(deps.talkFloors.scope());
+      hide.disabled = false;
+      syncTalkAction(root?.querySelector('.ywpc-talk-hide'));
+      if (!result.ok && hide.isConnected) showToast(result.message, 'error');
+    });
+    const arrow = createEl(doc, 'button', 'ywpc-toggle ywpc-talk-arrow');
+    arrow.type = 'button';
+    const glyph = createEl(doc, 'span', 'ywpc-nav-go');
+    glyph.setAttribute('aria-hidden', 'true');
+    glyph.textContent = '›';
+    append(arrow, glyph);
+    arrow.title = '管理本体楼层';
+    arrow.setAttribute('aria-label', arrow.title);
+    arrow.setAttribute('aria-haspopup', 'dialog');
+    arrow.setAttribute('data-ywpc-focus-key', 'talk:manage');
+    arrow.addEventListener('click', () => openTalkDialog(arrow));
+    append(actions, hide);
+    append(actions, arrow);
+    return renderInlinePair(summon, actions);
+  }
+
+  function syncTalkAction(button) {
+    if (!button) return;
+    const hidden = deps.talkFloors.hiddenByDefault(deps.talkFloors.scope());
+    const label = button.querySelector('.ywpc-toggle-label');
+    const next = hidden ? '本体楼层（隐藏中）' : '本体楼层（显示中）';
+    button.setAttribute('aria-pressed', String(hidden));
+    if (label.textContent !== next) appendToggleLabel(label, null, next);
+  }
+
+  function openTalkDialog(opener) {
+    if (talkDialog) return;
+    const target = deps.talkFloors.scope();
+    if (!target) {
+      showToast('请先打开要操作的聊天。', 'info');
+      return;
+    }
+    const dialog = createEl(doc, 'dialog', 'ywpc-talk-dialog');
+    const head = createEl(doc, 'div', 'ywpc-talk-head');
+    const title = createEl(doc, 'h3');
+    title.textContent = '本体楼层';
+    dialog.setAttribute('aria-label', title.textContent);
+    const close = createEl(doc, 'button', 'ywpc-edit-btn');
+    close.type = 'button';
+    close.textContent = '关闭';
+    close.addEventListener('click', () => dialog.close());
+    append(head, title);
+    append(head, close);
+    append(dialog, head);
+    const help = createEl(doc, 'p', 'ywpc-talk-help');
+    help.textContent = '自动跟随外面的开关。逐层可选隐藏或显示。隐藏的楼层还看得到，但不会发给 AI。';
+    append(dialog, help);
+    const list = createEl(doc, 'div', 'ywpc-talk-list');
+    append(dialog, list);
+    const status = createEl(doc, 'div', 'ywpc-talk-status');
+    status.setAttribute('role', 'status');
+    append(dialog, status);
+
+    function paint(activeMessage) {
+      const scroll = list.scrollTop;
+      clearNode(list);
+      let nextFocus = close;
+      const entries = deps.talkFloors.list(target);
+      if (!entries.length) {
+        const empty = createEl(doc, 'p', 'ywpc-talk-help');
+        empty.textContent = '当前聊天还没有本体楼层。';
+        append(list, empty);
+      }
+      for (const entry of entries) {
+        const row = createEl(doc, 'div', 'ywpc-talk-row');
+        const info = createEl(doc, 'span');
+        const state = entry.talk ? (entry.hidden ? '隐藏中' : '显示中') : '当前分支无讨论';
+        info.textContent = '#' + entry.id + ' ' + text(entry.message.name) + ' · ' + state;
+        const button = createEl(doc, 'button', 'ywpc-edit-btn');
+        button.type = 'button';
+        button.textContent = { auto: '自动', hide: '隐藏', show: '显示' }[entry.mode];
+        button.dataset.mode = entry.mode;
+        button.setAttribute('aria-label', '第 ' + entry.id + ' 楼 · ' + button.textContent + '（点击切换）');
+        button.addEventListener('click', async () => {
+          button.disabled = true;
+          const result = await deps.talkFloors.change(target, entry);
+          if (!dialog.open) return;
+          status.textContent = result.ok ? '' : result.message;
+          syncTalkAction(root?.querySelector('.ywpc-talk-hide'));
+          paint(entry.message);
+        });
+        if (activeMessage === entry.message) nextFocus = button;
+        append(row, info);
+        append(row, button);
+        append(list, row);
+      }
+      list.scrollTop = scroll;
+      if (activeMessage) nextFocus.focus({ preventScroll: true });
+    }
+
+    const unsubscribeDialog = deps.subscribeChanges?.(() => {
+      if (!deps.talkFloors.isCurrent(target)) dialog.close();
+    });
+    dialog.addEventListener('close', () => {
+      unsubscribeDialog?.();
+      dialog.remove();
+      if (talkDialog === dialog) talkDialog = null;
+      if (opener.isConnected) opener.focus({ preventScroll: true });
+    }, { once: true });
+    talkDialog = dialog;
+    append(root, dialog);
+    paint();
+    dialog.showModal();
   }
 
   function pinPromptLabel(m, id) {
@@ -4222,79 +4663,37 @@ export function createPresetControls(deps = {}) {
      单选/组合整组复用预设页的 renderRadio/renderCombo（组小标题 + 全部选项）。
      随机头部现在也是普通 pin：按它在数组里的位置单独占一格，不再跟 niah 绑成一行。
      每格宽度优先继承来源控件的显式 width；来源未显式设宽时保持首页旧默认。 */
-  function renderPinBoard(m, section) {
-    const wrap = createEl(doc, 'div', 'ywpc-row ywpc-shortcut-wrap');
-    wrap.setAttribute('data-ywpc-pin-board', '1');
-    const grid = createEl(doc, 'div', 'ywpc-grid12 ywpc-home-grid');
-    grid.setAttribute('data-ywpc-shortcut-grid', '1');
-    for (const pin of m.homePins) {
-      const width = homePinCellWidth(m, pin);
-      if (pin.type === 'spacer') {
-        appendGridCell(grid, makeSpaceBlock(false), width);
-        continue;
-      }
-      let node = null;
-      if (pin.type === 'prompt') {
-        node = renderShortcutCard(m, pin.id, false, false, pinPromptLabel(m, pin.id), '');
-      } else if (pin.type === 'toolboxFlag') {
-        const def = TOOLBOX_FLAG_BY_KEY.get(pin.key) || null;
-        node = def ? renderToolboxFlagCard(m, def) : renderMissingShortcutCard({
-          key: pin.key,
-          label: '工具箱开关',
-          _ref: { type: 'builtin', key: 'toolbox:' + pin.key },
-          _missingReason: '这个工具箱开关已不在当前布局',
-        });
-      } else if (pin.type === 'comboToggle') {
-        const def = definitionForKey(m, pin.key, ['comboToggle']);
-        node = def ? renderShortcutComboCard(m, def) : renderMissingShortcutCard({
-          key: pin.key,
-          label: '组合开关',
-          _ref: { type: 'builtin', key: 'group:' + pin.key },
-          _missingReason: '这个组合已不在当前布局',
-        });
-      } else if (pin.type === 'word') {
-        node = createEl(doc, 'div', 'ywpc-pin-word');
-        const resolved = resolveHomePin(m, pin);
-        if (resolved.available) {
-          /* compact 首页复用原字数控件：改动仍走 commitWordRule 原保存链。 */
-          append(node, renderWord(m));
-        } else {
-          append(node, renderMissingShortcutCard({
-            _ref: { type: 'builtin', key: 'word:' + pin.id },
-            label: '🔢 正文字数',
-            _missingReason: resolved.sub || '字数控件当前不可用',
-          }));
-        }
-      } else if (pin.type === 'radio' || pin.type === 'combo') {
-        /* 整组 pin：复用完整预设页的 renderRadio/renderCombo，组小标题一起搬到首页；
-           316 旧 option pin 已在模型归一成这种整组 pin，不再画单选项卡。 */
-        const def = definitionForKey(m, pin.key, [pin.type]);
-        node = createEl(doc, 'div', 'ywpc-pin-group');
-        node.setAttribute('data-ywpc-pin-group-holder', pin.type + ':' + pin.key);
-        if (def && def.kind === pin.type) {
-          append(node, pin.type === 'radio' ? renderRadio(m, def) : renderCombo(m, def));
-        } else {
-          append(node, renderMissingShortcutCard({
-            key: pin.key,
-            label: '选择组',
-            _ref: { type: 'builtin', key: 'group:' + pin.type + ':' + pin.key },
-            _missingReason: '这个选择组已不在当前布局',
-          }));
-        }
-      } else {
-        node = renderPinOptionCard(m, pin);
-      }
-      if (node) appendGridCell(grid, node, width);
-    }
-    append(wrap, grid);
-    if (!m.homePins.length) {
-      const empty = createEl(doc, 'p', 'ywpc-empty');
-      empty.textContent = '首页还没有常用；用主控的「添加」去钉选。';
-      append(wrap, empty);
-    }
-    /* 显式钉选数组只画 pin：空数组就是空，不默默追加 common 里没钉的控件。 */
-    if (typeof pinModeRequest === 'function') append(wrap, pinAddButton());
-    return wrap;
+  function makeHomeControlFold(id, label, content) {
+    const fold = createEl(doc, 'details', 'ywpc-home-pin-fold');
+    fold.setAttribute('data-ywpc-home-fold', id);
+    const head = createEl(doc, 'summary', 'ywpc-home-pin-head');
+    append(head, label);
+    append(fold, head);
+    append(fold, content);
+    setSectionOpen(fold, compactHomeOpenPreference(id));
+    head.addEventListener('click', event => {
+      event.preventDefault();
+      setSectionOpen(fold, !sectionOpen(fold));
+      saveCompactHomeOpen(fold, id);
+    });
+    return fold;
+  }
+
+  function specialHomeBlocks(m, pins) {
+    const items = pins.map(pin => {
+      const flag = TOOLBOX_FLAG_BY_KEY.get(pin.key);
+      const label = pin.id ? pinPromptLabel(m, pin.id) : flag?.label || '';
+      const node = pin.id ? renderShortcutCard(m, pin.id, false, false, label, '') : renderToolboxFlagCard(m, flag);
+      return { key: homePinKey(pin), label, node, width: 6 };
+    });
+    if (deps.talkFloors) items.unshift({ key: 'talk', label: '喊余小温出来／本体楼层', node: renderTalkActions(m), width: 12 });
+    const history = renderToolboxFlagCard(m, HOME_NO_USER_HISTORY);
+    history.setAttribute('data-ywpc-home-history', '1');
+    items.push({ key: 'history', label: HOME_NO_USER_HISTORY.label, node: history, width: 6 });
+    const byKey = new Map(items.map(item => [item.key, item]));
+    const saved = m.settings?.presetControlSpecialOrder?.[m.layoutKey];
+    const order = Array.isArray(saved) ? saved : [];
+    return [...new Set([...order, ...byKey.keys()])].map(key => byKey.get(key)).filter(Boolean);
   }
 
   function attachDataAttrs(node, attrs) {
@@ -4517,6 +4916,8 @@ export function createPresetControls(deps = {}) {
 
   function layoutKindLabel(control) {
     const kind = control && control.kind;
+    if (kind === 'homeGroup') return '分组';
+    if (kind === 'homeWidget') return '首页区块';
     if (kind === 'radio') return '单选';
     if (kind === 'combo') return '组合';
     if (kind === 'comboToggle') return '开关组';
@@ -4558,13 +4959,13 @@ export function createPresetControls(deps = {}) {
     return out;
   }
 
-  function cloneEditSections(m) {
-    const source = (m && m.layoutSections) || [];
+  function cloneEditSections(source) {
     return source.map(section => ({
       id: String(section.id || ''),
       label: String(section.label || ''),
       note: String(section.note || ''),
       icon: String(section.icon || ''),
+      hidden: !!section.hidden,
       builtin: !!section.builtin,
       custom: !!section.custom,
       controls: (section.controls || []).map(control => ({
@@ -4575,6 +4976,7 @@ export function createPresetControls(deps = {}) {
         sub: String(control.sub || ''),
         icon: String(control.icon || ''),
         width: explicitLayoutWidth(control.width) || undefined,
+        display: control.display,
         optionLayout: cloneOptionLayout(control),
         options: Array.isArray(control.options)
           ? control.options.map(option => ({
@@ -4758,7 +5160,7 @@ export function createPresetControls(deps = {}) {
     return used;
   }
 
-  function beginEdit() {
+  function beginEdit(preferredSection = '', scope = 'preset', returnHome = false) {
     if (compact || pinMode) return false;
     if (contentEdit || contentPick) {
       showToast('先退出条目正文编辑，再编辑布局。', 'warn');
@@ -4776,9 +5178,11 @@ export function createPresetControls(deps = {}) {
     }
     editToken = token;
     editing = true;
-    editSections = cloneEditSections(m);
-    editRemovedControls = [];
-    editRemovedSections = [];
+    editingHome = scope === 'home';
+    returnHomeAfterEdit = editingHome && returnHome;
+    editSections = cloneEditSections(editingHome ? m.homeSections : m.layoutSections);
+    editRemovedControls = Array.from(new Set([...m.savedRemovedControls, 'builtin:shortcuts']));
+    editRemovedSections = m.savedRemovedSections.slice();
     layoutError = '';
     layoutQuery = '';
     layoutAddTarget = '';
@@ -4787,7 +5191,8 @@ export function createPresetControls(deps = {}) {
     const sections = editSectionsOfModel();
     const remembered = lastActiveSectionName === m.name ? lastActiveSectionId : '';
     const fromDom = visibleSectionIdFromDom();
-    let preferred = remembered && sections.some(section => section.id === remembered)
+    let preferred = sections.some(section => section.id === preferredSection) ? preferredSection
+      : remembered && sections.some(section => section.id === remembered)
       ? remembered
       : (fromDom && sections.some(section => section.id === fromDom) ? fromDom : '');
     if (!preferred) preferred = sections[0] ? sections[0].id : '';
@@ -4830,6 +5235,14 @@ export function createPresetControls(deps = {}) {
     editToken = null;
     refresh({ force: true, reason: 'layout-edit-cancel' });
     showToast('已取消布局编辑；没有保存任何布局改动。', 'info');
+    finishHomeLayoutEdit();
+  }
+
+  function finishHomeLayoutEdit() {
+    const returnHome = returnHomeAfterEdit;
+    editingHome = false;
+    returnHomeAfterEdit = false;
+    if (returnHome) deps.returnToHome?.();
   }
 
   /* ------------------------------------------------------------------------
@@ -5865,6 +6278,51 @@ export function createPresetControls(deps = {}) {
     return request;
   }
 
+  function serializeEditedHome(m, sections, meta) {
+    const common = sections.find(section => section.id === 'common');
+    const regular = m.layoutSections.map(section => section.id === 'common' && common
+      ? { ...section, label: common.label, icon: common.icon, controls: common.controls } : section);
+    const layout = serializeLayout(regular, meta);
+    layout.home = serializeLayout(sections.map(section => section.id === 'common' ? { ...section, controls: [] } : section),
+      { name: meta.name, characterId: meta.characterId });
+    layout.home.titleIconsVersion = HOME_TITLE_ICONS_VERSION;
+    return layout;
+  }
+
+  async function saveHomeSectionOrder(m, section, order) {
+    const token = captureToken();
+    const settings = readSettings();
+    if (!settings || !token || !tokenCurrent(token) || token.name !== m.name) throw Error('当前预设已切换');
+    if (section.id === 'special') {
+      const before = settings.presetControlSpecialOrder;
+      const next = { ...before, [m.layoutKey]: order };
+      settings.presetControlSpecialOrder = next;
+      try { await awaitLayoutSave(layoutSaveRequest()); }
+      catch (err) {
+        if (settings.presetControlSpecialOrder === next) settings.presetControlSpecialOrder = before;
+        throw err;
+      }
+      return;
+    }
+    const current = buildModel();
+    const live = current.homeSections.find(item => item.id === section.id);
+    const byId = new Map(live?.controls.map(item => [controlUid(item), item]));
+    if (!live || order.length !== byId.size || !order.every(id => byId.has(id))) throw Error('分组内容有变化，请重新打开排序');
+    const sections = current.homeSections.map(item => item === live ? { ...item, controls: order.map(id => byId.get(id)) } : item);
+    const meta = { name: token.name, characterId: CHARACTER_ID, removedSections: current.savedRemovedSections,
+      removedControls: [...new Set([...current.savedRemovedControls, 'builtin:shortcuts'])] };
+    const layout = serializeEditedHome(current, sections, meta);
+    const store = layoutStoreOf(settings);
+    const before = store?.[current.layoutKey];
+    writeSavedLayout(settings, token.name, CHARACTER_ID, layout);
+    const written = layoutStoreOf(settings)?.[current.layoutKey];
+    try { await awaitLayoutSave(layoutSaveRequest()); }
+    catch (err) {
+      rollbackLayoutSetting(settings, current.layoutKey, before, written);
+      throw err;
+    }
+  }
+
   async function saveLayoutEdits() {
     if (editSaving) return false;
     const m = model || buildModel();
@@ -5892,35 +6350,23 @@ export function createPresetControls(deps = {}) {
       return false;
     }
     const token = editToken;
-    /* 显式排序例外只在保存时落一次：think_meta 的 Part2→niah→随机头，
-       其它控件相对序不变；common 新增控件同时追加首页 pin。 */
-    const editedSections = orderSpecialThinkSections(editSectionsOfModel());
-    const layout = serializeLayout(editedSections, {
+    /* 显式排序例外只在保存时落一次：think_meta 的 Part2→niah→随机头。 */
+    const editedSections = editSectionsOfModel();
+    const meta = {
       name: token.name,
       characterId: CHARACTER_ID,
       removedControls: editRemovedControls,
       removedSections: editRemovedSections,
-    });
+    };
+    const layout = editingHome ? serializeEditedHome(m, editedSections, meta) : serializeLayout(orderSpecialThinkSections(editedSections), meta);
     const store = layoutStoreOf(settings);
     const key = presetLayoutKey(token.name, CHARACTER_ID);
     const before = store && Object.prototype.hasOwnProperty.call(store, key)
       ? JSON.parse(JSON.stringify(store[key]))
       : undefined;
+    if (!editingHome && before?.home) layout.home = before.home;
     if (!store) settings[LAYOUT_SETTINGS_KEY] = {};
     settings[LAYOUT_SETTINGS_KEY][key] = layout;
-
-    const addedCommonPins = newCommonHomePins(m.layoutSections, editedSections);
-    let pinsBefore;
-    let pinsOurs;
-    if (addedCommonPins.length) {
-      const pinStore = homePinStoreOf(settings);
-      pinsBefore = pinStore && Object.prototype.hasOwnProperty.call(pinStore, key)
-        ? JSON.parse(JSON.stringify(pinStore[key]))
-        : undefined;
-      for (const pin of addedCommonPins) appendHomePinForCommon(settings, pin);
-      pinsOurs = pinStore && Object.prototype.hasOwnProperty.call(pinStore, key)
-        ? pinStore[key] : undefined;
-    }
 
     editSaving = true;
     let request = null;
@@ -5929,7 +6375,6 @@ export function createPresetControls(deps = {}) {
       if (!request) throw new Error('设置保存接口没就绪');
       await awaitLayoutSave(request);
     } catch (error) {
-      if (pinsOurs !== undefined) rollbackHomePinSetting(settings, key, pinsBefore, pinsOurs);
       rollbackLayoutSetting(settings, key, before, layout);
       editSaving = false;
       layoutError = '保存设置失败：' + humanError(error) + '；布局没有保存，编辑内容还在。';
@@ -5939,7 +6384,6 @@ export function createPresetControls(deps = {}) {
     editSaving = false;
     if (!editing || !tokenCurrent(token)) {
       /* 保存等待期间切走了：撤回这次写入，避免把旧预设布局错存到当前视图。 */
-      if (pinsOurs !== undefined) rollbackHomePinSetting(settings, key, pinsBefore, pinsOurs);
       rollbackLayoutSetting(settings, key, before, layout);
       try {
         if (typeof deps.saveSettingsNow === 'function') {
@@ -5977,6 +6421,7 @@ export function createPresetControls(deps = {}) {
       showToast('布局已记住，正在保存设置；如果酒馆稍后提示保存失败，请再点一次保存。', 'warn');
     }
     refresh({ force: true, reason: 'layout-saved' });
+    finishHomeLayoutEdit();
     return true;
   }
 
@@ -6007,13 +6452,19 @@ export function createPresetControls(deps = {}) {
     const before = store && Object.prototype.hasOwnProperty.call(store, key)
       ? JSON.parse(JSON.stringify(store[key]))
       : undefined;
-    if (!before) {
+    if (!before || (editingHome && !before.home)) {
       layoutError = '当前预设本来就是内置默认布局，没有可恢复的保存布局。';
       restoreConfirm = false;
       refresh({ force: true, reason: 'layout-restore' });
       return false;
     }
-    clearSavedLayout(settings, m.name, CHARACTER_ID);
+    if (editingHome) {
+      const restored = { ...before };
+      delete restored.home;
+      store[key] = restored;
+    } else if (before.home) {
+      store[key] = { ...before, sections: [], removedControls: [], removedSections: [] };
+    } else clearSavedLayout(settings, m.name, CHARACTER_ID);
     editSaving = true;
     let request = null;
     try {
@@ -6050,6 +6501,7 @@ export function createPresetControls(deps = {}) {
       showToast('已恢复当前预设默认布局，正在保存设置；别的预设没有动。', 'warn');
     }
     refresh({ force: true, reason: 'layout-restored' });
+    finishHomeLayoutEdit();
     return true;
   }
 
@@ -6355,6 +6807,7 @@ export function createPresetControls(deps = {}) {
     const hit = findEditControl(uid);
     const targetSection = findEditSection(targetSectionId);
     if (!hit || !targetSection) return false;
+    if (editingHome && !canPlaceHomeControl(hit.control, targetSection)) return false;
     hit.section.controls.splice(hit.index, 1);
     const index = Math.max(0, Math.min(Number(targetIndex), targetSection.controls.length));
     targetSection.controls.splice(index, 0, hit.control);
@@ -6370,7 +6823,7 @@ export function createPresetControls(deps = {}) {
     if (controlUid(hit.control) === editOpenUid) editOpenUid = '';
     if (controlUid(hit.control) === editSelectedUid) editSelectedUid = '';
     if (editSelectedOption && editSelectedOption.uid === controlUid(hit.control)) editSelectedOption = null;
-    if (ref && ref.type === 'builtin') {
+    if (ref && ref.type === 'builtin' && (!editingHome || hit.section.id === 'common')) {
       const key = refKey(ref);
       if (!editRemovedControls.includes(key)) editRemovedControls.push(key);
     }
@@ -6439,7 +6892,8 @@ export function createPresetControls(deps = {}) {
       return false;
     }
     /* 同一条可以再加一份；每个实例有自己的 uid，删除/移动只影响这一份。 */
-    const uid = nextPromptInstanceUid(editSectionsOfModel(), id);
+    const allSections = editingHome ? [...editSectionsOfModel(), ...m.layoutSections] : editSectionsOfModel();
+    const uid = nextPromptInstanceUid(allSections, id);
     const control = {
       kind: 'toggle',
       id,
@@ -6504,9 +6958,10 @@ export function createPresetControls(deps = {}) {
     if (!section) return false;
     if (!['radio', 'combo', 'comboToggle', 'multi'].includes(kind)) return false;
     let seq = 1;
+    const prefix = editingHome ? 'custom.home.' : 'custom.';
     while (editSectionsOfModel().some(item => (item.controls || []).some(control =>
-      control.key === 'custom.' + kind + '.' + seq))) seq += 1;
-    const key = 'custom.' + kind + '.' + seq;
+      control.key === prefix + kind + '.' + seq))) seq += 1;
+    const key = prefix + kind + '.' + seq;
     const label = kind === 'radio' ? '新建单选组'
       : (kind === 'combo' ? '新建组合选择'
         : (kind === 'comboToggle' ? '新建组合开关' : '新建多选组'));
@@ -6619,13 +7074,13 @@ export function createPresetControls(deps = {}) {
 
   function renderLayoutEntry(m) {
     const bar = createEl(doc, 'section', 'ywpc-layout-entry');
-    const contentBtn = createEl(doc, 'button', 'ywpc-edit-btn');
+    const contentBtn = createEl(doc, 'button', 'ywpc-edit-btn ywpc-entry-tool');
     contentBtn.type = 'button';
     contentBtn.textContent = '条目编辑';
     contentBtn.setAttribute('data-ywpc-action', 'content-edit-open');
     contentBtn.setAttribute('data-ywpc-focus-key', 'content:open');
     append(bar, contentBtn);
-    const btn = createEl(doc, 'button', 'ywpc-edit-btn');
+    const btn = createEl(doc, 'button', 'ywpc-edit-btn ywpc-entry-tool');
     btn.type = 'button';
     btn.textContent = '编辑布局';
     btn.setAttribute('data-ywpc-action', 'layout-open');
@@ -6641,7 +7096,7 @@ export function createPresetControls(deps = {}) {
     bar.setAttribute('data-ywpc-layout-editor', '1');
     const row = createEl(doc, 'div', 'ywpc-canvas-head-row');
     const title = createEl(doc, 'span', 'ywpc-canvas-title');
-    title.textContent = '布局';
+    title.textContent = editingHome ? '首页布局' : '布局';
     title.title = '只改主控显示，不改原预设和开关状态';
     append(row, title);
     const state = createEl(doc, 'span', 'ywpc-canvas-state');
@@ -6692,11 +7147,11 @@ export function createPresetControls(deps = {}) {
     const restoreRow = createEl(doc, 'div', 'ywpc-canvas-more-row');
     const restore = createEl(doc, 'button', 'ywpc-edit-btn ywpc-edit-warn ywpc-edit-small');
     restore.type = 'button';
-    restore.textContent = restoreConfirm ? '确认恢复默认' : '恢复默认布局';
-    restore.title = '只恢复「当前预设」的内置默认布局，别的预设不动';
+    restore.textContent = restoreConfirm ? '确认恢复默认' : (editingHome ? '恢复默认首页排布' : '恢复默认布局');
+    restore.title = editingHome ? '恢复当前预设的首页分组和排布，保留共用常用内容' : '只恢复「当前预设」的内置默认布局，别的预设不动';
     restore.setAttribute('data-ywpc-action', 'layout-restore');
     restore.setAttribute('data-ywpc-focus-key', 'layout:restore');
-    if (!m.hasSavedLayout) {
+    if (editingHome ? !m.hasSavedHome : !m.hasSavedLayout) {
       restore.disabled = true;
       restore.title = '当前预设本来就是内置默认布局';
     }
@@ -6763,6 +7218,22 @@ export function createPresetControls(deps = {}) {
       if (index >= total - 1) down.disabled = true;
       append(groupRow, down);
       append(panel, groupRow);
+      if (editingHome) {
+        const options = createEl(doc, 'div', 'ywpc-canvas-more-row');
+        const icon = createEl(doc, 'input', 'ywpc-edit-input');
+        icon.type = 'text';
+        icon.value = current.icon || '';
+        icon.placeholder = '标题图标';
+        attachDataAttrs(icon, { 'layout-input': 'section-icon', 'section-id': current.id });
+        icon.setAttribute('aria-label', '分组标题图标');
+        append(options, icon);
+        const show = createEl(doc, 'button', 'ywpc-edit-btn ywpc-edit-small');
+        show.type = 'button';
+        show.textContent = current.hidden ? '在首页显示此组' : '在首页隐藏此组';
+        attachDataAttrs(show, { action: 'home-section-visibility', 'section-id': current.id });
+        append(options, show);
+        append(panel, options);
+      }
     }
 
     return panel;
@@ -6792,7 +7263,7 @@ export function createPresetControls(deps = {}) {
     for (const section of items) {
       const btn = createEl(doc, 'button', 'ywpc-gnav-chip');
       btn.type = 'button';
-      btn.textContent = section.label || section.id;
+      btn.textContent = (section.label || section.id) + (editingHome && section.hidden ? '（隐藏）' : '');
       btn.title = section.label || section.id;
       btn.setAttribute('data-ywpc-action', 'layout-select-section');
       btn.setAttribute('data-ywpc-section-id', section.id);
@@ -7107,6 +7578,11 @@ export function createPresetControls(deps = {}) {
     return box;
   }
   function renderCanvasControl(m, section, control) {
+    if (control.kind === 'homeGroup' || control.kind === 'homeWidget') {
+      const preview = createEl(doc, 'span', 'ywpc-field-static');
+      preview.textContent = control.kind === 'homeGroup' ? '到对应分组编辑里面的内容' : '这里会显示你在酒馆中的实际内容';
+      return preview;
+    }
     if (control.kind === 'spacer') return makeSpaceBlock(true, '空白');
     if (control.kind === 'missing') return renderMissingControl(control);
     if (control.kind === 'word') return renderCanvasWord(m);
@@ -7210,12 +7686,69 @@ export function createPresetControls(deps = {}) {
     append(head, close);
     append(pane, head);
 
+    if (editingHome || section.id === 'common') {
+      append(pane, settingField('宽度', makeWidthButtons(controlCellWidth(section.id, control), 'layout-control-width', { uid })));
+      const order = createEl(doc, 'div', 'ywpc-wbtns');
+      for (const [delta, label] of [[-1, '上移'], [1, '下移']]) {
+        const button = createEl(doc, 'button', 'ywpc-edit-btn');
+        button.type = 'button';
+        button.textContent = label;
+        button.disabled = index + delta < 0 || index + delta >= section.controls.length;
+        attachDataAttrs(button, { action: 'layout-control-move', uid, delta: String(delta) });
+        append(order, button);
+      }
+      append(pane, settingField('顺序', order));
+    }
+
+    if (editingHome) appendHomeBlockFields(pane, section, control);
+
     if (control.kind === 'spacer') {
       appendDeleteRow(pane, control, uid);
       return pane;
     }
     append(pane, renderControlEditor(m, section, control, index));
     return pane;
+  }
+
+  function canPlaceHomeControl(control, section) {
+    return !['homeGroup', 'homeWidget'].includes(control.kind)
+      || (section.id !== 'common' && !isHomeSubsection(section.id));
+  }
+
+  function appendHomeBlockFields(pane, section, control) {
+    const uid = controlUid(control);
+    if (control.kind === 'homeGroup') {
+      const contents = createEl(doc, 'button', 'ywpc-edit-btn');
+      contents.type = 'button';
+      contents.textContent = '编辑组内内容';
+      attachDataAttrs(contents, { action: 'layout-select-section', 'section-id': 'home-' + control.key });
+      append(pane, contents);
+    }
+    const formatLabels = control.kind === 'homeWidget' ? ['默认排列', '单列'] : ['可折叠', '直接展开'];
+    if (['radio', 'combo', 'homeGroup', 'homeWidget'].includes(control.kind)) {
+      const format = createEl(doc, 'select', 'ywpc-edit-select');
+      format.setAttribute('data-ywpc-home-format', uid);
+      format.setAttribute('aria-label', '展示格式');
+      for (const [index, label] of formatLabels.entries()) {
+        const option = createEl(doc, 'option');
+        option.value = index === 1 ? 'inline' : '';
+        option.textContent = label;
+        append(format, option);
+      }
+      format.value = control.display || '';
+      append(pane, settingField('格式', format));
+    }
+    const targets = editSectionsOfModel().filter(target => target.id !== section.id && canPlaceHomeControl(control, target));
+    const move = createEl(doc, 'select', 'ywpc-edit-select');
+    move.setAttribute('data-ywpc-home-move', uid);
+    move.setAttribute('aria-label', '移动到分组');
+    for (const target of [{ id: '', label: '选择分组…' }, ...targets]) {
+      const option = createEl(doc, 'option');
+      option.value = target.id;
+      option.textContent = target.label;
+      append(move, option);
+    }
+    append(pane, settingField('移到', move));
   }
   function renderEditCanvas(m, section, index, total) {
     const wrap = createEl(doc, 'div', 'ywpc-canvas');
@@ -7316,6 +7849,33 @@ export function createPresetControls(deps = {}) {
       append(kinds, btn);
     }
     append(panel, kinds);
+    if (editingHome && !isHomeSubsection(section.id) && section.id !== 'common') {
+      const usedKeys = new Set(editSectionsOfModel().flatMap(item => item.controls.map(controlUid)));
+      const blocks = [...HOME_WIDGETS.map(def => homeDisplayBlock('homeWidget', def)),
+        ...HOME_SUBSECTIONS.map(def => homeDisplayBlock('homeGroup', def))];
+      for (const block of blocks) {
+        if (usedKeys.has(controlUid(block))) continue;
+        const button = createEl(doc, 'button', 'ywpc-addmenu-kind');
+        button.type = 'button';
+        button.textContent = block.label;
+        attachDataAttrs(button, { action: 'home-add-block', 'section-id': section.id, uid: controlUid(block) });
+        append(kinds, button);
+      }
+    }
+    if (editingHome) {
+      const picker = createEl(doc, 'select', 'ywpc-edit-select');
+      picker.setAttribute('data-ywpc-home-source', section.id);
+      picker.setAttribute('aria-label', '添加已有预设控件');
+      for (const item of [{ id: '', label: '添加已有预设控件…' }, ...homeSourceControls(m).map(control => ({
+        id: controlUid(control), label: control.label,
+      }))]) {
+        const option = createEl(doc, 'option');
+        option.value = item.id;
+        option.textContent = item.label;
+        append(picker, option);
+      }
+      append(panel, picker);
+    }
 
     const searchRow = createEl(doc, 'div', 'ywpc-addmenu-searchrow');
     const search = createEl(doc, 'input', 'ywpc-picker-search');
@@ -7383,6 +7943,12 @@ export function createPresetControls(deps = {}) {
       more.textContent = '还有 ' + (total - shown) + ' 条没列出；输入关键词缩小范围。';
       append(list, more);
     }
+  }
+
+  function homeSourceControls(m) {
+    return layoutControlsOf(m).map(item => item.control).filter(control =>
+      ['radio', 'combo', 'comboToggle', 'word'].includes(control.kind)
+      && homePinForLayoutControl(control));
   }
   function memberName(m, id) {
     const prompt = m.promptById.get(id);
@@ -7665,9 +8231,22 @@ export function createPresetControls(deps = {}) {
         break;
       case 'radio': node = renderRadio(m, control); break;
       case 'combo': node = renderCombo(m, control); break;
-      case 'comboToggle': node = renderComboToggle(m, control); break;
+      case 'comboToggle': {
+        node = renderComboToggle(m, control);
+        const tail = control.key === 'meta.summary' ? ID.metaSummaryTail
+          : control.key === 'meta.outline' ? ID.metaOutlineTail : null;
+        if (tail && control.members.includes(tail) && isAvailable(m, tail)) {
+          const wrap = createEl(doc, 'div', 'ywpc-row');
+          const note = createEl(doc, 'p', 'ywpc-note');
+          note.textContent = 'Gemini 需要将尾部的「用户」改为「系统」提示词。';
+          append(wrap, node);
+          append(wrap, note);
+          node = wrap;
+        }
+        break;
+      }
       case 'multi': node = renderMulti(m, control); break;
-      case 'word': node = renderWord(m); break;
+      case 'word': node = renderWord(m, control); break;
       case 'toolboxFlag':
         node = (isAvailable(m, ID.niah) && layoutHasPromptControl(m, ID.niah))
           ? renderToolboxFlagCard(m, control) : null;
@@ -7691,20 +8270,204 @@ export function createPresetControls(deps = {}) {
     return head;
   }
 
-  function renderCompactCommon(m, commonSection) {
-    /* compact 首页不依赖布局里 common 是否还保留 shortcuts 控件：
-       - 无显式钉选键：按派生 pins 画（四常用 + 段落整组 + 旧追加 + common 新增）；
-       - 有显式钉选键：严格按保存顺序画（空数组就是空）；
-       - 整理模式：只画无开关的排序行，绝不调用 apply*。 */
+  function renderCompactSection(m, section, fill) {
     const sec = createEl(doc, 'details', 'ywpc-sec');
-    sec.setAttribute('data-ywpc-section', 'common');
+    sec.setAttribute('data-ywpc-section', section.id);
     setSectionOpen(sec, false);
-    append(sec, makeSectionHead(commonSection, m, []));
+    const heading = makeSectionHead(section, m, []);
+    if (compact) heading.title = section.label + '（点击展开或收起）';
+    append(sec, heading);
     const body = createEl(doc, 'div', 'ywpc-sec-body');
-    if (homeEdit) append(body, renderPinEditor(m));
-    else append(body, renderPinBoard(m, commonSection));
+    fill(body);
     append(sec, body);
     return sec;
+  }
+
+  function isHomeSubsection(id) {
+    return HOME_SUBSECTIONS.some(item => id === 'home-' + item.id);
+  }
+
+  function wrapHomeSort(details, button) {
+    const wrap = createEl(doc, 'div', 'ywpc-home-section-with-sort');
+    if (details.tagName !== 'DETAILS') wrap.classList.add('is-inline');
+    wrap.hidden = details.hidden;
+    append(wrap, details);
+    append(wrap, button);
+    return wrap;
+  }
+
+  function withHomeSectionSort(m, section, details, normalBody, items) {
+    if (items.length < 2) return details;
+    const button = createEl(doc, 'button', 'ywcc-scheme-sort');
+    button.type = 'button';
+    button.textContent = '⇅';
+    button.setAttribute('data-ywpc-section-sort', section.id);
+    const buttonTitle = '调整' + section.label + '顺序';
+    const setLabel = active => {
+      button.title = active ? '完成排序' : buttonTitle;
+      button.setAttribute('aria-label', button.title);
+      button.setAttribute('aria-pressed', String(active));
+    };
+    setLabel(false);
+    let draft = null;
+    const rows = createEl(doc, 'div', 'ywpc-home-reorder');
+    rows.hidden = true;
+    append(details, rows);
+    const renderRows = focus => {
+      clearNode(rows);
+      draft.forEach((item, index) => {
+        const row = createEl(doc, 'div', 'ywpc-home-reorder-row');
+        row.setAttribute('data-ywpc-reorder-row', item.key);
+        const label = createEl(doc, 'span', 'ywpc-home-reorder-label');
+        label.textContent = item.label;
+        append(row, label);
+        for (const dir of [-1, 1]) {
+          const move = createEl(doc, 'button', 'ywpc-home-reorder-move');
+          move.type = 'button';
+          move.textContent = dir < 0 ? '↑' : '↓';
+          move.setAttribute('aria-label', (dir < 0 ? '上移 ' : '下移 ') + item.label);
+          move.disabled = !draft[index + dir];
+          move.addEventListener('click', () => {
+            const other = draft[index + dir];
+            if (button.disabled || !other) return;
+            draft[index] = other;
+            draft[index + dir] = item;
+            renderRows(item.key);
+          });
+          append(row, move);
+        }
+        append(rows, row);
+        if (focus === item.key) row.querySelector('button:not(:disabled)')?.focus({ preventScroll: true });
+      });
+    };
+    button.addEventListener('click', async () => {
+      if (!draft) {
+        draft = items.slice();
+        rows.hidden = false;
+        normalBody.style.display = 'none';
+        setLabel(true);
+        renderRows();
+        return;
+      }
+      if (draft.every((item, index) => item === items[index])) {
+        draft = null;
+        rows.hidden = true;
+        normalBody.style.display = '';
+        setLabel(false);
+        return;
+      }
+      button.disabled = true;
+      try {
+        await saveHomeSectionOrder(m, section, draft.map(item => item.key));
+        if (button.isConnected) refresh({ force: true, reason: 'home-quick-sort' });
+      } catch (err) {
+        if (button.isConnected) showToast('顺序没有保存：' + humanError(err), 'error');
+      } finally { button.disabled = false; }
+    });
+    return wrapHomeSort(details, button);
+  }
+
+  function homeSortEntries(section) {
+    return section.controls.map(control => ({ key: controlUid(control), label: control.label || '空白' }));
+  }
+
+  function renderHomeGrid(m, section) {
+    const grid = createEl(doc, 'div', 'ywpc-grid12');
+    if (section.id === 'common') grid.classList.add('ywpc-shared-common');
+    for (const control of section.controls) {
+      let node = null;
+      if (control.kind === 'homeGroup' && !isHomeSubsection(section.id)) {
+        const nested = m.homeSections.find(item => item.id === 'home-' + control.key);
+        if (!nested || nested.hidden) continue;
+        const content = renderHomeGrid(m, nested);
+        const label = createEl(doc, 'span', 'ywpc-control-label');
+        label.textContent = control.label;
+        if (control.display === 'inline') {
+          const inline = createEl(doc, 'div', 'ywpc-control');
+          append(inline, label);
+          append(inline, content);
+          node = withHomeSectionSort(m, nested, inline, content, homeSortEntries(nested));
+        } else {
+          const fold = makeHomeControlFold('special:' + control.key, label, content);
+          node = withHomeSectionSort(m, nested, fold, content, homeSortEntries(nested));
+        }
+      } else if (control.kind === 'homeWidget') {
+        const widget = homeWidgetNodes?.[control.key];
+        if (!widget) continue;
+        widget.classList.toggle('ywcc-widget-single-column', control.display === 'inline');
+        node = createEl(doc, 'div', 'ywpc-row');
+        if (section.id !== control.key || section.controls.length > 1
+          || control.label !== HOME_WIDGETS.find(item => item.id === control.key)?.label) {
+          const label = createEl(doc, 'span', 'ywpc-control-label');
+          label.textContent = control.label;
+          const head = createEl(doc, 'div', 'ywpc-home-widget-head');
+          append(head, label);
+          if (section.controls.length > 1 && homeWidgetSorts?.[control.key]) append(head, homeWidgetSorts[control.key]);
+          append(node, head);
+        }
+        append(node, widget);
+      } else if (control.kind === 'toolboxFlag') {
+        node = renderToolboxFlagCard(m, control);
+      } else {
+        node = renderGridControlNode(m, section, control);
+        const label = node?.querySelector(':scope > .ywpc-control-label');
+        if (label && (control.kind === 'radio' || control.kind === 'combo') && control.display !== 'inline') {
+          const key = section.id === 'common' ? 'common:' + controlUid(control) : 'pin:' + controlUid(control).replace(/^home:/, '');
+          node = makeHomeControlFold(key, label, node);
+        }
+      }
+      if (node) {
+        if (control.sub && (control.kind === 'homeGroup' || control.kind === 'homeWidget')) {
+          const description = createEl(doc, 'p', 'ywpc-note');
+          description.textContent = control.sub;
+          append(node, description);
+        }
+        const cell = appendGridCell(grid, node, controlCellWidth(section.id, control));
+        if (control.kind === 'homeWidget' && section.controls.length !== 1) cell.hidden = !!homeWidgetNodes[control.key].hidden;
+      }
+    }
+    return grid;
+  }
+
+  function renderCompactHome(m) {
+    const specialPins = SPECIAL_HOME_PINS.map(defaultPin => m.homePins.find(pin => homePinMatchesDefault(pin, defaultPin))).filter(Boolean);
+    const specialSection = { id: 'special', label: '特殊内容', icon: '✨' };
+    const pins = deps.talkFloors ? specialPins : [{ type: 'prompt', id: ID.summon }, ...specialPins];
+    const specialBlocks = specialHomeBlocks(m, pins);
+    const special = renderCompactSection(m, specialSection, body => {
+      const grid = createEl(doc, 'div', 'ywpc-grid12 ywpc-home-grid');
+      grid.setAttribute('data-ywpc-shortcut-grid', '1');
+      for (const item of specialBlocks) appendGridCell(grid, item.node, item.width);
+      append(body, grid);
+    });
+    const sections = m.homeSections.filter(section => !section.hidden && !isHomeSubsection(section.id));
+    const nodes = sections.map(section => {
+      const rendered = renderCompactSection(m, section, body => append(body, renderHomeGrid(m, section)));
+      if (section.controls.length === 1 && section.controls[0].kind === 'homeWidget') {
+        const key = section.controls[0].key;
+        rendered.setAttribute('data-ywpc-home-dynamic', key);
+        rendered.hidden = !!homeWidgetNodes?.[key]?.hidden;
+        if (homeWidgetSorts?.[key]) return wrapHomeSort(rendered, homeWidgetSorts[key]);
+      }
+      return withHomeSectionSort(m, section, rendered, rendered.querySelector(':scope > .ywpc-sec-body'), homeSortEntries(section));
+    });
+    nodes.splice(1, 0, withHomeSectionSort(m, specialSection, special, special.querySelector(':scope > .ywpc-sec-body'), specialBlocks));
+    for (const node of nodes) append(bodyEl, node);
+  }
+
+  function sharedCommonEditButton() {
+    const button = createEl(doc, 'button', 'ywpc-edit-btn');
+    button.type = 'button';
+    button.textContent = '编辑常用布局';
+    button.setAttribute('data-ywpc-action', 'layout-open');
+    button.setAttribute('data-ywpc-section-id', 'common');
+    return button;
+  }
+
+  function renderSharedCommon(m, section) {
+    const grid = renderOrderedGrid(m, section, visibleControls(m, section));
+    grid.classList.add('ywpc-shared-common');
+    return grid;
   }
 
   function controlRendersInGrid(m, section, control) {
@@ -7745,7 +8508,10 @@ export function createPresetControls(deps = {}) {
     visible.forEach((control, index) => {
       const node = renderGridControlNode(m, section, control);
       if (!node) return;
-      appendGridCell(grid, node, controlCellWidth(section.id, control));
+      const label = section.id === 'common' ? node.querySelector(':scope > .ywpc-control-label') : null;
+      const display = label && control.display !== 'inline' && (control.kind === 'radio' || control.kind === 'combo')
+        ? makeHomeControlFold('common:' + controlUid(control), label, node) : node;
+      appendGridCell(grid, display, controlCellWidth(section.id, control));
       if (index === narrationAt && showRestHeading) {
         const heading = renderWritingRestHeading();
         appendGridCell(grid, heading, 12);
@@ -7757,6 +8523,10 @@ export function createPresetControls(deps = {}) {
   function renderSection(m, section, index, total) {
     /* 编辑态统一由 buildBody 的可视化画布渲染；这里只画普通浏览态。 */
     if (editing) return null;
+    if (section.id === 'common') return renderCompactSection(m, section, body => {
+      append(body, renderSharedCommon(m, section));
+      if (!pinMode && !contentPick) append(body, sharedCommonEditButton());
+    });
     const visible = visibleControls(m, section);
     if (!visible.length) return null;
     const customGrid = sectionHasCustomGrid(section);
@@ -7874,13 +8644,7 @@ export function createPresetControls(deps = {}) {
     const sourceSections = activeSections(m) || [];
     let sections = 0;
     if (compact) {
-      const commonSection = sourceSections.find(section => section.id === 'common') || {
-        id: 'common',
-        label: '常用',
-        icon: '⭐',
-        controls: [{ kind: 'shortcuts' }],
-      };
-      append(bodyEl, renderCompactCommon(m, commonSection));
+      renderCompactHome(m);
       sections += 1;
     } else {
       if (contentEdit) {
@@ -8132,17 +8896,20 @@ export function createPresetControls(deps = {}) {
     }
   }
 
-  function compactCommonOpenPreference() {
+  function compactHomeOpenPreference(id) {
     const settings = readSettings();
     const name = text(safeCall(deps.getCurrentPresetName, '') || '').trim();
     const store = settings && settings[HOME_FOLD_SETTINGS_KEY];
     const key = presetLayoutKey(name, CHARACTER_ID);
-    return name && isPlainObject(store) && hasOwn(store, key) && typeof store[key] === 'boolean'
-      ? store[key] : true;
+    const saved = name && isPlainObject(store) ? store[key] : undefined;
+    if (isPlainObject(saved) && typeof saved[id] === 'boolean') return saved[id];
+    if (HOME_WIDGETS.some(widget => widget.id === id)) return settings?.controlCenter?.homeFold?.[id] !== false;
+    if (id === 'preset_content' && isPlainObject(saved) && typeof saved.special === 'boolean') return saved.special;
+    return id === 'common' || id === 'special' || id === 'preset_content' ? saved !== false : true;
   }
 
-  function saveCompactCommonOpen(details) {
-    if (!compact || homeEdit || editing || !details || details.getAttribute('data-ywpc-section') !== 'common') return;
+  function saveCompactHomeOpen(details, id) {
+    if ((!compact && !id?.startsWith('common:')) || homeEdit || editing || !details || !id) return;
     const token = captureToken();
     if (!token || !token.name || !tokenCurrent(token)) return;
     const settings = readSettings();
@@ -8150,9 +8917,15 @@ export function createPresetControls(deps = {}) {
     const store = isPlainObject(settings[HOME_FOLD_SETTINGS_KEY]) ? settings[HOME_FOLD_SETTINGS_KEY] : {};
     const key = presetLayoutKey(token.name, CHARACTER_ID);
     const open = sectionOpen(details);
-    if (store[key] === open) return;
-    settings[HOME_FOLD_SETTINGS_KEY] = { ...store, [key]: open };
-    persistSettings();
+    const saved = store[key];
+    const groups = isPlainObject(saved) ? { preset_content: saved.special !== false, ...saved }
+      : (typeof saved === 'boolean' ? { common: saved, special: saved, preset_content: saved } : {});
+    if (groups[id] === open) return;
+    settings[HOME_FOLD_SETTINGS_KEY] = { ...store, [key]: { ...groups, [id]: open } };
+    if (typeof deps.saveSettingsNow !== 'function') { persistSettings(); return; }
+    Promise.resolve().then(() => deps.saveSettingsNow()).catch(error => {
+      showToast('折叠状态没有保存：' + humanError(error), 'error');
+    });
   }
 
   function restoreOpenSections(map, samePreset) {
@@ -8166,6 +8939,10 @@ export function createPresetControls(deps = {}) {
       }
       return;
     }
+    if (compact && !homeEdit) {
+      for (const node of nodes) setSectionOpen(node, compactHomeOpenPreference(node.getAttribute('data-ywpc-section')));
+      return;
+    }
     if (samePreset) {
       /* 同级手风琴：重建后最多保留一个展开；原本全收着就保持全收。 */
       const openId = Object.keys(map || {}).reverse().find(id => map[id]) || '';
@@ -8174,9 +8951,7 @@ export function createPresetControls(deps = {}) {
       }
       return;
     }
-    /* 首页按预设恢复用户折叠偏好；完整预设页仍默认第一组。 */
-    const defaultId = compact ? (compactCommonOpenPreference() ? 'common' : '')
-      : (nodes[0] ? nodes[0].getAttribute('data-ywpc-section') : '');
+    const defaultId = nodes[0]?.getAttribute('data-ywpc-section') || '';
     for (const node of nodes) {
       setSectionOpen(node, node.getAttribute('data-ywpc-section') === defaultId);
     }
@@ -8265,6 +9040,7 @@ export function createPresetControls(deps = {}) {
   function syncUI(m) {
     if (!root || !m) return;
     if (!bodyEl) return;
+    syncTalkAction(root.querySelector('.ywpc-talk-hide'));
 
     const toggleNodes = root.querySelectorAll('[data-ywpc-toggle]');
     for (const node of toggleNodes) {
@@ -8316,14 +9092,17 @@ export function createPresetControls(deps = {}) {
     for (const node of toolboxNodes) {
       const flag = node.getAttribute('data-ywpc-toolbox-flag');
       const usable = canUseToolboxFlag(flag);
+      const pending = toolboxFlagPending(flag);
       const on = usable && readToolboxFlag(flag);
       node.setAttribute('aria-checked', on ? 'true' : 'false');
+      if (pending) node.setAttribute('aria-busy', 'true');
+      else node.removeAttribute('aria-busy');
       if (!usable) {
         node.disabled = true;
         node.setAttribute('aria-disabled', 'true');
         node.classList.add('ywpc-missing');
       } else {
-        node.disabled = false;
+        node.disabled = pending;
         node.removeAttribute('aria-disabled');
         node.classList.remove('ywpc-missing');
       }
@@ -10365,6 +11144,34 @@ export function createPresetControls(deps = {}) {
     const uid = actionEl.getAttribute('data-ywpc-uid') || '';
     const sectionId = actionEl.getAttribute('data-ywpc-section-id') || '';
     if (action === 'layout-save') { saveLayoutEdits(); return true; }
+    if (action === 'home-section-visibility') {
+      const section = editingHome ? findEditSection(sectionId) : null;
+      if (section) {
+        section.hidden = !section.hidden;
+        refresh({ force: true, reason: 'home-section-visibility' });
+      }
+      return true;
+    }
+    if (action === 'home-add-block') {
+      const section = editingHome ? findEditSection(sectionId) : null;
+      const block = [...HOME_WIDGETS.map(def => homeDisplayBlock('homeWidget', def)),
+        ...HOME_SUBSECTIONS.map(def => homeDisplayBlock('homeGroup', def))].find(item => controlUid(item) === uid);
+      if (section && block && canPlaceHomeControl(block, section) && !findEditControl(uid)) {
+        section.controls.splice(insertIndexFor(section), 0, block);
+        layoutAddTarget = '';
+        refresh({ force: true, reason: 'home-block-add' });
+      }
+      return true;
+    }
+    if (action === 'layout-control-move') {
+      const hit = findEditControl(uid);
+      const delta = Number(actionEl.getAttribute('data-ywpc-delta'));
+      const index = hit ? hit.index + delta : -1;
+      if (hit && (delta === -1 || delta === 1) && index >= 0 && index < hit.section.controls.length) {
+        moveControlToIndex(uid, hit.section.id, index);
+      }
+      return true;
+    }
     if (action === 'layout-cancel') { cancelEdit(); return true; }
     if (action === 'layout-restore') { restoreCurrentLayout(); return true; }
     if (action === 'layout-restore-cancel') {
@@ -10509,8 +11316,11 @@ export function createPresetControls(deps = {}) {
     if (summaryEl && summaryEl.parentElement) {
       if (typeof event.preventDefault === 'function') event.preventDefault();
       noteActiveSection(summaryEl);
-      toggleAccordion(summaryEl.parentElement);
-      saveCompactCommonOpen(summaryEl.parentElement);
+      const details = summaryEl.parentElement;
+      if (compact && !homeEdit) {
+        setSectionOpen(details, !sectionOpen(details));
+        saveCompactHomeOpen(details, details.getAttribute('data-ywpc-section'));
+      } else toggleAccordion(details);
       return;
     }
     /* 普通态：只记录用户点过的分组，供「编辑布局」进入当前组。 */
@@ -10575,7 +11385,7 @@ export function createPresetControls(deps = {}) {
       const sectionId = actionEl.getAttribute('data-ywpc-section-id') || '';
       if (action === 'content-edit-open') { beginContentEdit(); return; }
       if (action === 'content-pick-cancel') { exitContentPick(); return; }
-      if (action === 'layout-open') { beginEdit(); return; }
+      if (action === 'layout-open') { beginEdit(sectionId); return; }
       if (action === 'pin-mode-open') {
         if (typeof pinModeRequest === 'function') {
           try { pinModeRequest(); } catch (error) { showToast('打开钉选失败：' + humanError(error), 'error'); }
@@ -10747,6 +11557,10 @@ export function createPresetControls(deps = {}) {
         const section = findEditSection(target.getAttribute('data-ywpc-section-id'));
         if (section) {
           section.label = value;
+          if (editingHome && isHomeSubsection(section.id)) {
+            const block = findEditControl('homeGroup:' + section.id.slice(5));
+            if (block) block.control.label = value;
+          }
           /* 不重建：只把当前分组标题与分页小标签就地改字，避免输入时丢焦点。 */
           try {
             const canvasTitle = root && root.querySelector('.ywpc-canvas-section');
@@ -10757,11 +11571,20 @@ export function createPresetControls(deps = {}) {
         }
         return;
       }
+      if (field === 'section-icon' && editingHome) {
+        const section = findEditSection(target.getAttribute('data-ywpc-section-id'));
+        if (section) section.icon = value;
+        return;
+      }
       if (field === 'control-title' || field === 'control-sub') {
         const hit = findEditControl(target.getAttribute('data-ywpc-uid'));
         if (hit) {
           if (field === 'control-title') {
             hit.control.label = value;
+            if (editingHome && hit.control.kind === 'homeGroup') {
+              const section = findEditSection('home-' + hit.control.key);
+              if (section) section.label = value;
+            }
             try {
               const uid = target.getAttribute('data-ywpc-uid');
               const title = root && root.querySelector('[data-ywpc-edit-block="' + uid.replace(/"/g, '\\"')
@@ -10819,6 +11642,39 @@ export function createPresetControls(deps = {}) {
   function onChange(event) {
     const target = event.target;
     if (!target) return;
+    if (editingHome && target.hasAttribute?.('data-ywpc-home-source') && target.value) {
+      const section = findEditSection(target.getAttribute('data-ywpc-home-source'));
+      const m = model || buildModel();
+      const source = homeSourceControls(m).find(control => controlUid(control) === target.value);
+      if (section && source) {
+        const pin = { ...homePinForLayoutControl(source), sourceUid: controlUid(source) };
+        let sequence = 1;
+        let control = commonControlFromPin(m, pin, 'home:added:');
+        while (control && findEditControl(controlUid(control))) {
+          pin.uid = 'copy-' + (++sequence);
+          control = commonControlFromPin(m, pin, 'home:added:');
+        }
+        if (control) {
+          section.controls.splice(insertIndexFor(section), 0, control);
+          editSelectedUid = controlUid(control);
+          editOpenUid = editSelectedUid;
+          layoutAddTarget = '';
+          refresh({ force: true, reason: 'home-source-add' });
+        }
+      }
+      return;
+    }
+    if (editingHome && target.hasAttribute?.('data-ywpc-home-format')) {
+      const hit = findEditControl(target.getAttribute('data-ywpc-home-format'));
+      if (hit) hit.control.display = target.value === 'inline' ? 'inline' : undefined;
+      return;
+    }
+    if (editingHome && target.hasAttribute?.('data-ywpc-home-move')) {
+      const destination = findEditSection(target.value);
+      const uid = target.getAttribute('data-ywpc-home-move');
+      if (destination && moveControlToIndex(uid, destination.id, destination.controls.length)) selectEditSection(destination.id);
+      return;
+    }
     if (target.hasAttribute && target.hasAttribute('data-ywpc-layout-rebind')) {
       if (editing && target.value) rebindEditControl(target.getAttribute('data-ywpc-layout-rebind'), target.value);
       return;
@@ -10943,6 +11799,8 @@ export function createPresetControls(deps = {}) {
     mounted = true;
     containerEl = container;
     compact = !!(options && options.compact);
+    homeWidgetNodes = compact ? options.homeWidgets || null : null;
+    homeWidgetSorts = compact ? options.homeWidgetSorts || null : null;
     homeEdit = compact && !!(options && options.homeEdit);
     homeEditNeedsOpen = homeEdit;
     pinMode = !compact && !!(options && options.pinMode);
@@ -10972,6 +11830,8 @@ export function createPresetControls(deps = {}) {
     lastPresetName = '';
     lastScenarioRef = null;
     editing = false;
+    editingHome = false;
+    returnHomeAfterEdit = false;
     editSections = null;
     editRemovedControls = [];
     editRemovedSections = [];
@@ -11156,6 +12016,7 @@ export function createPresetControls(deps = {}) {
   }
 
   function teardown() {
+    talkDialog?.close();
     styleTagsDialog?.dispose();
     flushPendingSaveOnTeardown();
     disposed = true;
@@ -11251,6 +12112,8 @@ export function createPresetControls(deps = {}) {
     pinOnDone = null;
     pinModeRequest = null;
     headerHostEl = null;
+    homeWidgetNodes = null;
+    homeWidgetSorts = null;
     pinSaving = false;
     pinDrag = null;
     pinDragGuardUntil = 0;

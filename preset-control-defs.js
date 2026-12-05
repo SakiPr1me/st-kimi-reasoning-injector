@@ -6,7 +6,7 @@
      本文件里的 enabled 一律不写死。
    ========================================================================== */
 
-export const PRESET_CONTROLS_VERSION = '1.4.36';
+export const PRESET_CONTROLS_VERSION = '1.4.48';
 export const CHARACTER_ID = 100001;
 export const LENGTH_PROMPT_ID = 'e54f6cda-5eee-421c-921f-1bb405f9e968';
 export const LENGTH_PROMPT_NAME = '🔢字数要求';
@@ -23,7 +23,8 @@ export const LENGTH_SENTENCE = /- 字数要求:正文的字数控制在(\d+)字�
 export const TOOLBOX_FLAG_RAND_HEAD = 'randHeadEnabled';
 export const TOOLBOX_FLAG_RAND_NAME = 'randNameEnabled';
 export const TOOLBOX_FLAG_RESET_STYLE = 'resetStyleRegex';
-export const TOOLBOX_FLAG_KEYS = Object.freeze([TOOLBOX_FLAG_RAND_HEAD, TOOLBOX_FLAG_RESET_STYLE, TOOLBOX_FLAG_RAND_NAME]);
+export const TOOLBOX_FLAG_NO_USER_HISTORY = 'noUserHistoryRegex';
+export const TOOLBOX_FLAG_KEYS = Object.freeze([TOOLBOX_FLAG_RAND_HEAD, TOOLBOX_FLAG_RESET_STYLE, TOOLBOX_FLAG_RAND_NAME, TOOLBOX_FLAG_NO_USER_HISTORY]);
 
 export const ID = Object.freeze({
   // 常用
@@ -53,8 +54,13 @@ export const ID = Object.freeze({
   wDaily: 'c76e04ab-4bb0-4c93-b5bc-5f3c99a6cd87',
   wFavor: 'c751cbfb-c88c-460b-93f9-6e74c2b4c4a8',
   wIntimate: 'ae2e16f2-2705-4dc5-829d-e40c2eb18775',
+  wAttraction: '19a443d0-4fae-42dd-a324-1b5d050b2f17',
   wSlow: 'ead4571d-dd55-4a41-9245-9c4de08652bd',
   wNp: '03be0c42-f8c2-4fcb-9631-0b20165e8ff3',
+  wOneSided: 'a4cd0a89-c4d5-4b77-9881-d2c9eda84fa9',
+  wLoveHate: '4c85e6dd-fa4a-4796-8aeb-86a2a0cd32cc',
+  wForcePain: 'bd2f6ba5-5b8f-47e2-94bd-01cd5495498c',
+  nsfwMischief: '8843ff3d-f495-444c-98ef-f4d6e7bddc65',
   wFocusUser: 'e978d3cf-6752-42a5-b540-e425b3636ead',
   wJinjiang: '946d9fab-6419-4b75-846f-fdf9e0a55825',
   wOutfit: '57dfe7af-dde1-4f3a-9053-6f7abf769f30',
@@ -242,8 +248,12 @@ export const WRITING_PROMPTS = Object.freeze([
   [ID.wDaily, '🫧日常色气'],
   [ID.wFavor, '💫在意偏爱'],
   [ID.wIntimate, '🧸亲昵暧昧'],
+  [ID.wAttraction, '🫀爱慕吸引'],
   [ID.wSlow, '🐢情感慢热'],
   [ID.wNp, '💘NP自由'],
+  [ID.wOneSided, '🏹单向粗箭头'],
+  [ID.wLoveHate, '❤️‍🩹爱恨嗔痴'],
+  [ID.wForcePain, '🩸强制与痛感'],
   [ID.acid, '🫂酸涩矫正/祛魅char'],
   [ID.wFocusUser, '❤️凝user(或自改)'],
   [ID.wJinjiang, '💢晋江风味包(慎开)'],
@@ -262,6 +272,7 @@ export const WRITING_PROMPTS = Object.freeze([
    反刻板 47 → 闲适 48 → XP 49 → 轻G 54（用户枚举顺序不是排序依据）。
    运行期 sectionsForOrder 仍按当前预设真实 order 排，静态顺序只作缺 order 的兜底。 */
 export const NSFW_WRITING_PROMPTS = Object.freeze([
+  [ID.nsfwMischief, '🤤恶趣味来袭！'],
   [ID.wAntiStereo, '🔓反刻板原则'],
   [ID.wEdge, '🤏闲适边缘互动'],
   [ID.wXp, '🔥小火苗的XP'],

@@ -227,6 +227,7 @@ export function refKey(ref) {
   if (!ref || !ref.type) return '';
   if (ref.type === 'prompt') return 'prompt:' + String(ref.id || '');
   if (ref.type === 'custom') return 'custom:' + String(ref.key || '');
+  if (ref.type === 'alias') return 'alias:' + String(ref.key || '');
   if (ref.type === 'spacer') return 'spacer:' + String(ref.key || '');
   return 'builtin:' + String(ref.key || '');
 }
@@ -327,6 +328,9 @@ function applyControlLayoutMeta(control, savedControl, fallbackControl) {
   if (width === undefined && fallback) width = normalizeLayoutWidth(fallback.width);
   if (width !== undefined) control.width = width;
   else delete control.width;
+  const display = saved?.display || fallback?.display;
+  if (display === 'inline') control.display = display;
+  else delete control.display;
 
   let rawOptionLayout;
   if (saved && Object.prototype.hasOwnProperty.call(saved, 'optionLayout')) {
@@ -471,6 +475,9 @@ function materializeSavedControl(savedControl, builtins) {
   if (savedControl.ref.type === 'spacer') return materializeSpacer(savedControl);
   if (savedControl.ref.type === 'prompt') return materializePrompt(savedControl, builtins.ctx);
   if (savedControl.ref.type === 'custom') return materializeCustomGroup(savedControl);
+  if (savedControl.ref.type === 'alias') {
+    return materializeBuiltin(savedControl, builtins.controlByKey.get('builtin:' + savedControl.ref.target));
+  }
   const key = refKey(savedControl.ref);
   return materializeBuiltin(savedControl, builtins.controlByKey.get(key));
 }
@@ -480,7 +487,7 @@ export function resolveLayout(options) {
   const sections = Array.isArray(opts.sections) ? opts.sections : [];
   const base = createBaseLayout(sections);
   const saved = opts.saved;
-  const baseIndex = indexBuiltins(sections);
+  const baseIndex = indexBuiltins([...sections, ...(opts.referenceSections || [])]);
   const ctx = {
     promptById: opts.promptById || new Map(),
     orderMap: opts.orderMap || Object.create(null),
@@ -541,6 +548,7 @@ export function resolveLayout(options) {
       label: text(savedSection.title) || (baseSection && baseSection.label) || '未命名分组',
       note: savedSection.note !== undefined ? text(savedSection.note) : text((baseSection && baseSection.note) || ''),
       icon: savedSection.icon !== undefined ? text(savedSection.icon) : text((baseSection && baseSection.icon) || ''),
+      hidden: savedSection.hidden === true,
       builtin: !!baseSection,
       custom: !baseSection,
       controls: [],
@@ -702,6 +710,7 @@ export function serializeLayout(sections, meta) {
     title: text(section.label || section.title),
     note: text(section.note || ''),
     icon: text(section.icon || ''),
+    ...(section.hidden ? { hidden: true } : {}),
     order: sectionIndex,
     ...(section.custom ? { custom: true } : { builtin: true }),
     controls: (section.controls || []).map((control, controlIndex) => {
@@ -720,6 +729,7 @@ export function serializeLayout(sections, meta) {
         icon: text(control.icon || ''),
         order: controlIndex,
         ...(width !== undefined ? { width } : {}),
+        ...(control.display === 'inline' ? { display: 'inline' } : {}),
         ...(optionLayout !== undefined ? { optionLayout } : {}),
       };
       /* 空块没有组成员关系，不写 override；其它控件保持旧保存行为。 */
@@ -746,6 +756,7 @@ export function layoutSignature(sections) {
   const parts = [];
   for (const section of sections || []) {
     parts.push('S' + text(section.id) + ':' + text(section.label || section.title) + ':' + text(section.icon));
+    if (section.hidden) parts.push('H');
     for (const control of section.controls || []) {
       const ids = (control.options || []).map(option => option.value + '=' + unique(option.ids || []).join('+')).join(';');
       let part = 'C' + controlUid(control) + ':' + control.kind + ':' + text(control.label) + ':' + text(control.sub)
@@ -756,6 +767,7 @@ export function layoutSignature(sections) {
       const isSpacer = !!ref && ref.type === 'spacer';
       const width = isSpacer ? spacerWidthOf(control) : normalizeLayoutWidth(control.width);
       if (width !== undefined) part += ':w=' + width;
+      if (control.display === 'inline') part += ':inline';
       if (Array.isArray(control.optionLayout)) {
         const layoutSig = optionLayoutSignatureOf(control.optionLayout, control.options);
         part += ':l=' + layoutSig;

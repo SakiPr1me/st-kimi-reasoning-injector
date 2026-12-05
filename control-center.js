@@ -5,7 +5,7 @@
    - 不写业务数据；只通过 getSettings/saveSettings 保存 controlCenter.favorites/recent。
    ========================================================================== */
 
-export const CONTROL_CENTER_VERSION = '1.3.22';
+export const CONTROL_CENTER_VERSION = '1.3.33';
 export const PANEL_SELECTOR = '#ywcc-root .ywcc-panel';
 
 const ROOT_ID = 'ywcc-root';
@@ -17,7 +17,7 @@ const RECENT_LIMIT = 6;
 const ACTION_REENTRY_MS = 350;
 /* 首页 hero 的商店入口文案：pending 只由主模块的只读桥决定（未就绪/失败一律 false）。 */
 const STORE_ENTRY_TEXT = '条目商店';
-const STORE_ENTRY_UPDATE_TEXT = '预设有更新！点我去一键缝合';
+const STORE_ENTRY_UPDATE_TEXT = '一键缝合更新！';
 
 const ICONS = {
     flame: '<svg viewBox="0 0 16 16" width="20" height="20" aria-hidden="true" focusable="false"><path fill="currentColor" d="M7 1h2v2h1v2h1v2h1v3h-1v2h-1v1H6v-1H5v-2H4V8h1V6h1V4h1z"/><path fill="var(--ywcc-flame-core,#fff3db)" d="M7 6h2v2h1v3H6V9h1z"/></svg>',
@@ -92,11 +92,7 @@ export function createControlCenter(options) {
         settingsMounts: new Map(),
         registrySig: '',
         actionRuns: new Map(),
-        /* 首页整理 / 预设钉选（1.3.0）：
-           - homeEdit：首页「整理首页」模式，compact 预设控件重挂时带 homeEdit；
-           - pinMode：full 预设页的钉选模式，由 PC 负责选条目，完成后回调 onPin 回首页；
-           - headerHost：cc 标题右侧独立宿主，PC 自己往里挂/拆按钮。 */
-        homeEdit: false,
+        homeSort: '',
         pinMode: false,
         headerHost: null,
         schemeBusy: '',
@@ -200,7 +196,7 @@ export function createControlCenter(options) {
     }
 
     function favoriteSigOf(favs, result) {
-        return (state.homeEdit ? 'E' : 'N') + '\u0003' + favs.join('\u0002') + '\u0003' + registrySigOf(result);
+        return (state.homeSort === 'favorites' ? 'E' : 'N') + '\u0003' + favs.join('\u0002') + '\u0003' + registrySigOf(result);
     }
 
     function moduleById(id) {
@@ -485,7 +481,7 @@ export function createControlCenter(options) {
         title.id = 'ywcc-title';
         const sub = H('p', 'ywcc-sub', '');
         headText.append(title, sub);
-        /* 标题右侧独立宿主：只给 PC 放「编辑布局/取消钉选」，cc 不碰里面的节点。 */
+        /* 当前页的标题栏操作，切页时清空。 */
         const headTools = H('div', 'ywcc-head-tools');
         headTools.setAttribute('data-ywcc-head-tools', '');
         headTools.setAttribute('data-ywcc-nodrag', '');
@@ -648,6 +644,7 @@ export function createControlCenter(options) {
         releasePage();
         /* 离开预设页就退出钉选；headerHost 只属于 full 预设挂载，切页时清掉 PC 残留节点。 */
         if (page !== 'preset') state.pinMode = false;
+        if (page !== 'home') state.homeSort = '';
         if (state.headerHost) state.headerHost.replaceChildren();
         state.page = page;
         state.moduleId = moduleId || null;
@@ -717,6 +714,7 @@ export function createControlCenter(options) {
         releasePage();
         state.open = false;
         state.pinMode = false;
+        state.homeSort = '';
         if (state.headerHost) state.headerHost.replaceChildren();
         if (state.root) {
             state.root.classList.remove('ywcc-is-open');
@@ -911,7 +909,7 @@ export function createControlCenter(options) {
 
     /* 首页整理模式：收藏的 ↑/↓ 只改 settings.controlCenter.favorites 的相邻顺序，
        不动成员、不执行模块动作；保存成功后按同一份数组就地挪 DOM，焦点不丢。 */
-    function favoriteMoveButton(id, dir, label, disabled) {
+    function favoriteMoveButton(id, dir, label, disabled, move = moveFavorite) {
         const btn = iconButton(dir < 0 ? 'up' : 'down', label);
         btn.classList.add('ywcc-fav-move');
         btn.setAttribute('data-ywcc-move-id', id);
@@ -924,7 +922,7 @@ export function createControlCenter(options) {
         btn.addEventListener('click', function (ev) {
             ev.preventDefault();
             ev.stopPropagation();
-            moveFavorite(id, dir);
+            move(id, dir);
         });
         ['pointerdown', 'mousedown', 'touchstart'].forEach(function (type) {
             btn.addEventListener(type, function (ev) { ev.stopPropagation(); }, { passive: true });
@@ -1116,6 +1114,23 @@ export function createControlCenter(options) {
         }
     }
 
+    function moveRecent(id, dir) {
+        const settings = settingsObject();
+        const before = listFrom(settings, 'recent');
+        const favorites = new Set(listFrom(settings, 'favorites'));
+        const visible = before.filter(item => !favorites.has(item));
+        const index = visible.indexOf(id);
+        const adjacent = index >= 0 ? visible[index + dir] : null;
+        if (!adjacent) return;
+        const next = before.map(item => item === id ? adjacent : (item === adjacent ? id : item));
+        if (!setListOn(settings, 'recent', next)) return;
+        if (persist(error => {
+            if (sameList(listFrom(settings, 'recent'), next)) setListOn(settings, 'recent', before);
+            renderHomeRecent();
+            flash('最近使用顺序没有保存：' + messageOf(error));
+        })) renderHomeRecent();
+    }
+
     function runAction(item) {
         if (!item || item.kind !== 'action' || typeof item.run !== 'function') return false;
         const now = Date.now();
@@ -1148,14 +1163,6 @@ export function createControlCenter(options) {
         if (state.headerHost) state.headerHost.replaceChildren();
         renderPage();
         updateChrome();
-    }
-
-    function setHomeEdit(on) {
-        const next = !!on;
-        if (state.homeEdit === next) return;
-        state.homeEdit = next;
-        if (!next) state.pinMode = false;
-        rerenderPage();
     }
 
     /* 首页「整理首页」里的唯一入口：交给 PC 画「添加首页常用」，
@@ -1292,7 +1299,7 @@ export function createControlCenter(options) {
         return list.map(function (item) {
             return [item.id, item.name, item.icon, item.iconData, item.active ? '1' : '0',
                 item.configure ? '1' : '0', item.overwrite ? '1' : '0'].join('\u0001');
-        }).join('\u0002') + '\u0003' + (state.homeEdit ? 'E' : 'N') + state.schemeBusy;
+        }).join('\u0002') + '\u0003' + (state.homeSort === 'schemes' ? 'E' : 'N') + state.schemeBusy;
     }
 
     function schemeIconEl(item) {
@@ -1360,7 +1367,7 @@ export function createControlCenter(options) {
     }
 
     function runScheme(item, card) {
-        if (state.schemeBusy || state.homeEdit) return;
+        if (state.schemeBusy || state.homeSort === 'schemes') return;
         state.schemeBusy = item.id;
         /* busy 变化不进签名时，finish 会因签名相同跳过重画、按钮一直灰着。 */
         state.schemeSig = '';
@@ -1396,21 +1403,37 @@ export function createControlCenter(options) {
         }
     }
 
-    function schemeCard(item) {
+    function schemeMoveButton(item, dir, disabled) {
+        const btn = iconButton(dir < 0 ? 'up' : 'down', (dir < 0 ? '上移 ' : '下移 ') + item.name, 'ywcc-scheme-act');
+        btn.dataset.ywccSchemeMove = String(dir);
+        btn.disabled = disabled || !!state.schemeBusy;
+        btn.addEventListener('click', function () {
+            if (!deps.moveHomeScheme?.(item.id, dir)) {
+                flash('方案顺序没有改动。');
+                return;
+            }
+            renderHomeSchemes();
+            const host = state.refs.homeSchemesHost;
+            const card = Array.from(host.querySelectorAll('[data-ywcc-scheme]')).find(node => node.dataset.ywccScheme === item.id);
+            const preferred = card?.querySelector('[data-ywcc-scheme-move="' + dir + '"]:not(:disabled)');
+            (preferred || card?.querySelector('[data-ywcc-scheme-move]:not(:disabled)'))?.focus({ preventScroll: true });
+        });
+        return btn;
+    }
+
+    function schemeCard(item, index, count) {
+        const sorting = state.homeSort === 'schemes';
         const card = H('div', 'ywcc-scheme-card'
             + (item.active ? ' is-active' : '')
-            + (state.homeEdit ? ' is-locked' : '')
             + (state.schemeBusy === item.id ? ' is-busy' : ''));
         card.dataset.ywccScheme = item.id;
-        const main = H('button', 'ywcc-scheme-main');
-        main.type = 'button';
+        const main = H(sorting ? 'span' : 'button', 'ywcc-scheme-main');
         main.appendChild(schemeIconEl(item));
         main.appendChild(H('span', 'ywcc-scheme-name', item.name));
         if (item.active) main.setAttribute('aria-current', 'true');
-        if (state.homeEdit) {
-            main.disabled = true;
-            main.title = '整理中，先点完成';
-        } else {
+        if (!sorting) {
+            main.type = 'button';
+            main.disabled = !!state.schemeBusy;
             main.title = '切换到 ' + item.name;
             main.addEventListener('click', function (ev) {
                 ev.stopPropagation();
@@ -1420,8 +1443,12 @@ export function createControlCenter(options) {
         }
         card.appendChild(main);
         const actions = H('div', 'ywcc-scheme-actions');
-        actions.appendChild(schemeActionButton(item, 'configure', '设置方案 ' + item.name, !state.schemeBusy));
-        actions.appendChild(schemeActionButton(item, 'overwrite', '用当前状态更新 ' + item.name, !state.homeEdit && !state.schemeBusy));
+        if (sorting) {
+            actions.append(schemeMoveButton(item, -1, index === 0), schemeMoveButton(item, 1, index === count - 1));
+        } else {
+            actions.appendChild(schemeActionButton(item, 'configure', '设置方案 ' + item.name, !state.schemeBusy));
+            actions.appendChild(schemeActionButton(item, 'overwrite', '用当前状态更新 ' + item.name, !state.schemeBusy));
+        }
         card.appendChild(actions);
         return card;
     }
@@ -1430,17 +1457,18 @@ export function createControlCenter(options) {
         const host = state.refs.homeSchemesHost;
         if (!host || !host.isConnected) return;
         const list = getHomeSchemesSafe();
+        if (list.length < 2 && state.homeSort === 'schemes') state.homeSort = '';
         const sig = schemesSignatureOf(list);
-        const section = state.refs.homeSchemesSection;
-        if (section) section.hidden = !list.length;
+        setHomeWidgetVisibility(host, !!list.length);
+        syncHomeSortButton('schemes', typeof deps.moveHomeScheme === 'function' ? list.length : 0, '调整方案顺序', !!state.schemeBusy);
         /* 换了页面容器（重新 renderHome）时 host 是空的，签名相同也必须重画。 */
         if (!host.firstChild) state.schemeSig = '';
         if (sig === state.schemeSig) return;
         state.schemeSig = sig;
         host.replaceChildren();
         if (!list.length) return;
-        const grid = H('div', 'ywcc-scheme-list');
-        list.forEach(function (item) { grid.appendChild(schemeCard(item)); });
+        const grid = H('div', 'ywcc-scheme-list' + (state.homeSort === 'schemes' ? ' is-sorting' : ''));
+        list.forEach(function (item, index) { grid.appendChild(schemeCard(item, index, list.length)); });
         host.appendChild(grid);
     }
 
@@ -1452,7 +1480,8 @@ export function createControlCenter(options) {
             if (typeof fn !== 'function') return { pending: false };
             const raw = fn();
             /* 只认严格的 true：bridge 未就绪/失败可能给 null、{}、'true'，一律当没有更新。 */
-            return { pending: !!(raw && typeof raw === 'object' && raw.pending === true) };
+            return { pending: raw?.pending === true,
+                notes: Array.isArray(raw?.notes) ? raw.notes.filter(note => typeof note === 'string' && note.trim()) : [] };
         } catch (err) {
             console.error('[余小温主控] 读取商店更新提醒失败', err);
             return { pending: false };
@@ -1461,7 +1490,7 @@ export function createControlCenter(options) {
 
     function storeEntryLabel(pending) {
         return pending
-            ? '预设有更新！点我去一键缝合（打开条目商店）'
+            ? STORE_ENTRY_UPDATE_TEXT + '（打开条目商店）'
             : '打开条目商店';
     }
 
@@ -1485,6 +1514,19 @@ export function createControlCenter(options) {
         const btn = state.refs.homeStoreEntry;
         if (!btn || !btn.isConnected) return;
         applyStoreEntryState(btn, state.refs.homeStoreEntryText, getStoreUpdateNoticeSafe().pending);
+    }
+
+    function updateHomePatchNotice() {
+        const banner = state.refs.homePatchNotice;
+        if (!banner?.isConnected) return;
+        const notice = getStoreUpdateNoticeSafe();
+        const text = notice.pending ? notice.notes?.join('　｜　') || '' : '';
+        banner.hidden = !text;
+        const line = banner.querySelector('.ywcc-patch-line');
+        if (line.textContent === text) return;
+        line.textContent = text;
+        line.style.setProperty('--ywcc-patch-speed', Math.max(12, 9 + Array.from(text).length / 5) + 's');
+        banner.title = text;
     }
 
     function openOfficialStoreFromHome() {
@@ -1512,26 +1554,13 @@ export function createControlCenter(options) {
     }
 
     function renderHomeTools() {
-        const bar = H('div', 'ywcc-home-tools' + (state.homeEdit ? ' is-editing' : ' is-stacked'));
+        const bar = H('div', 'ywcc-home-tools');
         bar.setAttribute('data-ywcc-home-tools', '');
-        if (state.homeEdit) {
-            const stateEl = H('span', 'ywcc-home-edit-state');
-            stateEl.appendChild(H('span', 'ywcc-home-edit-dot'));
-            stateEl.appendChild(H('span', '', '整理中'));
-            bar.appendChild(stateEl);
-            const done = H('button', 'ywcc-home-tool ywcc-home-done');
-            done.type = 'button';
-            done.appendChild(icon('check'));
-            done.appendChild(H('span', '', '完成'));
-            done.addEventListener('click', function () { setHomeEdit(false); });
-            bar.appendChild(done);
-            return bar;
-        }
         const edit = H('button', 'ywcc-home-tool ywcc-home-edit-btn');
         edit.type = 'button';
         edit.appendChild(icon('edit'));
         edit.appendChild(H('span', '', '首页修改'));
-        edit.addEventListener('click', function () { setHomeEdit(true); });
+        edit.addEventListener('click', function () { deps.openHomeLayoutEditor?.(); });
         bar.appendChild(edit);
 
         const contentEdit = H('button', 'ywcc-home-tool ywcc-home-content-edit');
@@ -1548,24 +1577,22 @@ export function createControlCenter(options) {
             } catch (err) { flash(messageOf(err)); }
         });
         bar.appendChild(contentEdit);
+        return bar;
+    }
 
-        /* 作者要求：首页修改下面再一颗“条目商店 / 预设有更新”广播入口。
-           pending 只读主模块的 getStoreUpdateNotice()；点击只走 openOfficialStore()。 */
+    function renderHomeStoreButton() {
         const notice = getStoreUpdateNoticeSafe();
         const store = H('button', 'ywcc-home-tool ywcc-home-store-btn');
         store.type = 'button';
         store.dataset.ywccStoreEntry = 'official';
-        const dot = H('span', 'ywcc-home-store-dot');
-        dot.setAttribute('aria-hidden', 'true');
         const storeText = H('span', 'ywcc-home-store-text', notice.pending ? STORE_ENTRY_UPDATE_TEXT : STORE_ENTRY_TEXT);
         const cart = icon('cart');
         cart.classList.add('ywcc-home-store-icon');
         cart.setAttribute('aria-hidden', 'true');
-        store.append(dot, cart, storeText);
+        store.append(cart, storeText);
         applyStoreEntryState(store, storeText, notice.pending);
         store.addEventListener('click', openOfficialStoreFromHome);
-        bar.appendChild(store);
-        return bar;
+        return store;
     }
 
     function renderApologyTips(hero) {
@@ -1609,7 +1636,7 @@ export function createControlCenter(options) {
     function renderHome() {
         const preset = currentPresetName();
         const result = getModulesSafe();
-        const page = H('div', 'ywcc-page ywcc-home' + (state.homeEdit ? ' is-editing' : ''));
+        const page = H('div', 'ywcc-page ywcc-home');
 
         const hero = H('section', 'ywcc-hero');
         const heroText = H('div', 'ywcc-hero-text');
@@ -1623,9 +1650,16 @@ export function createControlCenter(options) {
         heroText.appendChild(activeName);
         hero.appendChild(heroText);
         renderApologyTips(hero);
-        /* 三个入口紧凑横排在预设信息下方。 */
-        const tools = renderHomeTools();
-        hero.appendChild(tools);
+        state.headerHost?.appendChild(renderHomeTools());
+        const updateRow = H('div', 'ywcc-home-update');
+        const store = renderHomeStoreButton();
+        const banner = H('div', 'ywcc-patch-notice ywcc-patch-viewport');
+        banner.hidden = true;
+        banner.tabIndex = 0;
+        banner.setAttribute('aria-label', '补丁更新说明');
+        banner.appendChild(H('span', 'ywcc-patch-line'));
+        updateRow.append(store, banner);
+        hero.appendChild(updateRow);
         page.appendChild(hero);
 
         const quick = H('div', 'ywcc-quick');
@@ -1636,31 +1670,21 @@ export function createControlCenter(options) {
         quick.appendChild(quickCard('settings', '设置', '', function () { open('settings'); }));
         page.appendChild(quick);
 
-        /* 预设方案：只做桥渲染，数据/回调全部来自 index 的 getHomeSchemes。 */
-        const schemeSec = makeSection('预设方案');
         const schemeHost = H('div', 'ywcc-schemes');
-        schemeSec.el.appendChild(schemeHost);
-        page.appendChild(schemeSec.el);
-
-        /* 紧凑预设控件自带可折叠的「常用」分区头，外层不再加重复标题。
-           整理模式重新 mount 并带 homeEdit；唯一的「添加首页常用」由 PC 画，
-           CC 只在 PC 点它时把 full 页切成 pinMode。 */
+        const sortButtons = Object.fromEntries(['schemes', 'favorites', 'recent'].map(group => {
+            const sort = H('button', 'ywcc-scheme-sort', '⇅');
+            sort.type = 'button';
+            sort.hidden = true;
+            sort.addEventListener('click', function () { setHomeSort(group); });
+            return [group, sort];
+        }));
+        const favHost = H('div', 'ywcc-host');
+        const recentHost = H('div', 'ywcc-host');
         const commonHost = H('div', 'ywcc-host ywcc-home-common');
         page.appendChild(commonHost);
-        const presetOpts = { compact: true, homeEdit: state.homeEdit };
-        if (state.homeEdit) presetOpts.onPinModeRequest = enterPinMode;
+        const presetOpts = { compact: true, homeWidgets: { schemes: schemeHost, favorites: favHost, recent: recentHost }, homeWidgetSorts: sortButtons };
         const cleanup = mountPresetInto(commonHost, presetOpts, '常用项');
         state.pageCleanup = cleanup;
-
-        const favSec = makeSection('模块收藏');
-        const favHost = H('div', 'ywcc-host');
-        favSec.el.appendChild(favHost);
-        page.appendChild(favSec.el);
-
-        const recentSec = makeSection('最近使用');
-        const recentHost = H('div', 'ywcc-host');
-        recentSec.el.appendChild(recentHost);
-        page.appendChild(recentSec.el);
 
         /* 先挂进文档再画收藏/最近：renderHomeFavorites 用 isConnected 防误画，
            顺序反了会让首绘静默跳过（作者看到的“收藏后首页漏显 / 刷新像丢了”）。 */
@@ -1668,22 +1692,21 @@ export function createControlCenter(options) {
         state.refs = {
             homeName: name,
             homeActiveName: activeName,
-            homeTools: tools,
-            homeStoreEntry: tools.querySelector('[data-ywcc-store-entry]'),
-            homeStoreEntryText: tools.querySelector('.ywcc-home-store-text'),
+            homeStoreEntry: store,
+            homeStoreEntryText: store.querySelector('.ywcc-home-store-text'),
             homePage: page,
             homeQuickModulesSub: moduleCard.querySelector('.ywcc-quick-sub'),
             homeSchemesHost: schemeHost,
-            homeSchemesSection: schemeSec.el,
+            homeSortButtons: sortButtons,
+            homePatchNotice: banner,
             homeCommonHost: commonHost,
             homeFavHost: favHost,
-            homeFavSection: favSec.el,
-            homeRecentHost: recentHost,
-            homeRecentSection: recentSec.el
+            homeRecentHost: recentHost
         };
         renderHomeSchemes();
         renderHomeFavorites();
         renderHomeRecent();
+        updateHomePatchNotice();
         state.registrySig = registrySigOf(result);
     }
 
@@ -1749,6 +1772,10 @@ export function createControlCenter(options) {
             glyph.textContent = '⚠';
             missing.append(glyph, H('span', 'ywcc-fav-name', '暂时没加载'));
             chip.appendChild(missing);
+        } else if (opts?.edit) {
+            const main = H('span', 'ywcc-fav-main');
+            main.append(moduleGlyph(mod), H('span', 'ywcc-fav-name', mod.label));
+            chip.appendChild(main);
         } else {
             const isAction = mod.kind === 'action';
             const main = H('button', 'ywcc-fav-main' + (isAction ? ' is-action' : ''));
@@ -1762,8 +1789,10 @@ export function createControlCenter(options) {
             chip.appendChild(main);
         }
         if (opts && opts.edit) {
-            chip.appendChild(favoriteMoveButton(id, -1, '上移 ' + entryLabel, opts.index === 0));
-            chip.appendChild(favoriteMoveButton(id, 1, '下移 ' + entryLabel, opts.index >= opts.total - 1));
+            const move = kind === 'recent' ? moveRecent : moveFavorite;
+            chip.appendChild(favoriteMoveButton(id, -1, '上移 ' + entryLabel, opts.index === 0, move));
+            chip.appendChild(favoriteMoveButton(id, 1, '下移 ' + entryLabel, opts.index >= opts.total - 1, move));
+            return chip;
         }
         const remove = !mod && kind === 'recent'
             ? iconButton('close', '移除 ' + id, 'ywcc-fav-remove')
@@ -1779,6 +1808,8 @@ export function createControlCenter(options) {
         if (!host || !host.isConnected) return;
         const settings = settingsObject();
         const favs = listFrom(settings, 'favorites');
+        if (favs.length < 2 && state.homeSort === 'favorites') state.homeSort = '';
+        syncHomeSortButton('favorites', favs.length, '调整收藏顺序');
         const favSet = new Set(favs);
         const result = getModulesSafe();
         /* 收藏顺序/整理态/模块清单都没变就保留现有 chip 节点：保存成功后的
@@ -1788,12 +1819,11 @@ export function createControlCenter(options) {
         if (sig === state.homeFavSig) return;
         state.homeFavSig = sig;
         const map = new Map(result.modules.map(function (m) { return [m.id, m]; }));
-        const section = state.refs.homeFavSection;
-        if (section) section.hidden = !favs.length;
+        setHomeWidgetVisibility(host, !!favs.length);
         host.replaceChildren();
         if (!favs.length) return;
         /* 整理模式用现有竖向列表容器（一项一行，箭头放得下）；普通首页保持两列网格。 */
-        const edit = state.homeEdit;
+        const edit = state.homeSort === 'favorites';
         const grid = edit ? H('div', 'ywcc-mini-list') : H('div', 'ywcc-fav-grid');
         favs.forEach(function (id, index) {
             grid.appendChild(favoriteChip(id, map.get(id), favSet, 'fav',
@@ -1811,15 +1841,49 @@ export function createControlCenter(options) {
         /* 收藏区已经有一份的条目不再在「最近使用」重复出现；只过滤这次显示，
            不回写 settings.recent —— 取消收藏后原记录还在，能重新露出来。 */
         const visible = recent.filter(function (id) { return !favSet.has(id); });
+        if (visible.length < 2 && state.homeSort === 'recent') state.homeSort = '';
+        syncHomeSortButton('recent', visible.length, '调整最近使用顺序');
         const result = getModulesSafe();
         const map = new Map(result.modules.map(function (m) { return [m.id, m]; }));
-        const section = state.refs.homeRecentSection;
-        if (section) section.hidden = !visible.length;
+        setHomeWidgetVisibility(host, !!visible.length);
         host.replaceChildren();
         if (!visible.length) return;
-        const list = H('div', 'ywcc-fav-grid ywcc-recent-grid');
-        visible.forEach(function (id) { list.appendChild(favoriteChip(id, map.get(id), favSet, 'recent')); });
+        const edit = state.homeSort === 'recent';
+        const list = H('div', edit ? 'ywcc-mini-list' : 'ywcc-fav-grid ywcc-recent-grid');
+        visible.forEach(function (id, index) {
+            list.appendChild(favoriteChip(id, map.get(id), favSet, 'recent', edit ? { edit: true, index, total: visible.length } : null));
+        });
         host.appendChild(list);
+    }
+
+    function setHomeWidgetVisibility(host, visible) {
+        host.hidden = !visible;
+        const section = host.closest('[data-ywpc-home-dynamic]');
+        if (section) {
+            section.hidden = !visible;
+            if (section.parentElement?.classList.contains('ywpc-home-section-with-sort')) section.parentElement.hidden = !visible;
+        } else {
+            const cell = host.closest('.ywpc-cell');
+            if (cell) cell.hidden = !visible;
+        }
+    }
+
+    function setHomeSort(group) {
+        state.homeSort = state.homeSort === group ? '' : group;
+        renderHomeSchemes();
+        renderHomeFavorites();
+        renderHomeRecent();
+    }
+
+    function syncHomeSortButton(group, count, title, busy = false) {
+        const sort = state.refs.homeSortButtons?.[group];
+        if (!sort) return;
+        const sorting = state.homeSort === group;
+        sort.hidden = count < 2;
+        sort.disabled = busy;
+        sort.setAttribute('aria-pressed', String(sorting));
+        sort.title = sorting ? '完成排序' : title;
+        sort.setAttribute('aria-label', sort.title);
     }
 
     function renderPreset() {
@@ -2053,6 +2117,7 @@ export function createControlCenter(options) {
         }
         /* 商店广播只做文案/class 的最小更新；绝不能重画首页（PC 的滚动/焦点会丢）。 */
         updateStoreEntry();
+        updateHomePatchNotice();
         const active = getActiveSchemeSafe();
         const activeName = state.refs.homeActiveName;
         if (activeName && activeName.isConnected) {

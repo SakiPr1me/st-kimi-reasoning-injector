@@ -20,12 +20,13 @@ import { oai_settings } from "../../../openai.js"; // Cline cline-pass 前缀检
 import { createCustomModelManager } from './custom-models.js?b=v1.0.4';
 import { createSchemeSwitcher } from './scheme-api.js?b=v1.0.0';
 import { createSelfUpdater } from './self-update.js?b=v1.0.0';
-import { createControlCenter } from './control-center.js?b=v1.3.22';
-import { createPresetControls } from './preset-controls.js?b=v1.4.36';
+import { createControlCenter } from './control-center.js?b=v1.3.33';
+import { createPresetControls } from './preset-controls.js?b=v1.4.48';
+import { createTalkFloors } from './talk-floors.js?b=v1.1.1';
 import { createCompanion, COMPANION_DEFAULTS } from './companion.js?b=v1.3.4';
 import { applyConsoleHomeDefaults, HOME_ACTION_FAVORITES, HOME_SCHEME_IDS } from './console-home-defaults.js?b=v1.0.2';
 import { getChatCompletionPreset } from '../../../openai.js';
-import { ID as YW_PRESET_ID } from './preset-control-defs.js?b=v1.4.36';
+import { ID as YW_PRESET_ID, TOOLBOX_FLAG_NO_USER_HISTORY } from './preset-control-defs.js?b=v1.4.48';
 import { placeAfter, syncLinkedSetting, resolveChainFamily, planChainInjectionLink, selectStrictPromptScenario, resolveNsfwPresetLink, nsfwLinkSignature, shouldApplyNsfwLink, clearNsfwLinkState, applyNsfwDefaults, applyNsfwLink, applyNsfwMaster, planNsfwMasterAction, NSFW_SEND_POLICIES, NSFW_PROMPT_ID, NSFW_PROMPT_ALIAS_ID } from './console-linked-controls.js?b=v1.0.5';
 
 
@@ -382,7 +383,7 @@ function ywEnsureSwipesFallback(message) {
 /* ★W279b（2026-10-29 · 作者口令"推送记得升版本"）：1.46.147 → **1.46.148**（随 W279a 戳补救一起推；自更新触发靠本号 + manifest 成对升） */
 /* ★W288（2026-11-04 · 作者报「完整生成后又自己重来，横幅挂着 这次没生成出内容」）：1.46.148 → **1.46.149**
    （修 800ms 失败检查不取消 ⇒ 新一代开始后被旧定时器误判；见下方 __genSeq 注释） */
-const PLUGIN_VERSION = '1.46.442'; // 与 manifest.json version 同步。
+const PLUGIN_VERSION = '1.46.456'; // 与 manifest.json version 同步。
 const { RegexProvider, runRegexScript } = ST_Regex;
 console.log("[余温工具箱] v" + PLUGIN_VERSION + " 已加载（中/英/韩；兼容 ST 1.13 起（1.13.0 / 1.13.5 / 1.14.0 / …/ 1.19 逐档实证可加载，见 W142）× 旧WebView；标签修复拆分 tag-fixer.js）");
 const extensionName = "kimi_reasoning_injector";
@@ -441,7 +442,8 @@ const defaultSettings = {
     reasoningHeightCssValue: 250,    // 固定高度数值（px，可自定义）
     showTps: true,                   // 楼层 token 数旁显示生成速度（t/s）
     yuwenStreamFold: true,           // 正文流式更新时保留余温思维框的开合状态
-    keepScrollOnGenerate: true,      // 生成完成保持聊天滚动位置（防 ST finalize 重排跳顶）
+    keepScrollOnGenerate: false,
+    keepScrollDefaultVersion: 1,
     reasoningTimer: true,            // 原生思维链实时计时：思考中显示秒数，结束定格精确秒
     yuwenShowFirstText: true,
     yuwenShowLast: true,
@@ -615,7 +617,7 @@ const UI = {
         showTpsLabel: "楼层显示生成速度（t/s）", showTpsHint: "在 token 数旁显示每秒 token 数（token 数 ÷ 生成耗时），和 AI 回复计时器同一数据源",
         yuwenStreamFoldLabel: "流式生成时可展开余温思维链",
         thinkingLive: "思考中 {s}", thinkingDone: "思考 {s}", yuwenFoldClose: "收起",
-        miscLabel: "其他功能", keepScrollLabel: "生成完成保持滚动位置", keepScrollHint: "ST 生成完成会重建消息 DOM 导致滚动条跳到楼层顶部，开启后保持你正在看的位置（流式结束时恢复）",
+        miscLabel: "其他功能", keepScrollLabel: "生成完成保持滚动位置", keepScrollHint: "流式收尾时如果聊天往上跳，尝试回到刚才阅读的位置。",
         reasoningTimerLabel: "原生思维链实时计时", reasoningTimerHint: "显示酒馆原生思维链的秒数。",
         yuwenMetricsLabel: "余温思维框显示", yuwenMetricsHint: "Last 是首字到正文开始的用时。Tokens 只估算折起来的笔记。",
         autoStopLabel: "检测到结束标记自动截断",
@@ -1081,7 +1083,10 @@ if (settings.reasoningHeightCss === undefined) settings.reasoningHeightCss = def
 if (!Number.isFinite(settings.reasoningHeightCssValue) || settings.reasoningHeightCssValue <= 0) settings.reasoningHeightCssValue = 250;
 if (settings.showTps === undefined) settings.showTps = true;
 if (settings.yuwenStreamFold === undefined) settings.yuwenStreamFold = defaultSettings.yuwenStreamFold;
-if (settings.keepScrollOnGenerate === undefined) settings.keepScrollOnGenerate = true;
+if (settings.keepScrollDefaultVersion !== defaultSettings.keepScrollDefaultVersion) {
+    settings.keepScrollOnGenerate = defaultSettings.keepScrollOnGenerate;
+    settings.keepScrollDefaultVersion = defaultSettings.keepScrollDefaultVersion;
+}
 if (settings.reasoningTimer === undefined) settings.reasoningTimer = true;
 for (const key of ['yuwenShowFirstText', 'yuwenShowLast', 'yuwenShowTokens']) {
     if (settings[key] === undefined) settings[key] = defaultSettings[key];
@@ -3232,65 +3237,40 @@ function checkStreamingAbort(messageId) {
 // 真凶：ST 1.18 生成完成 finalize 会重建消息 DOM（onProgressStreaming isFinal →
 // messageTextDom.innerHTML 重写 + reasoningHandler.finish updateDom），消息高度骤变，
 // 浏览器把滚动条 clamp 到楼层顶部。原生思维链模式下 kimi 折叠不参与，此兜底覆盖所有情况：
-// 流式每 token 记录当前滚动位置 → 生成结束后等 DOM 稳定（双 rAF）恢复。
-let lastStreamScrollTop = null;    // 流式最后记录的滚动位置
-let lastStreamScrollTopAt = 0;    // v1.37.66：上面这个快照的采样时刻（原为折叠滚动快照的新鲜度判据；折叠 2026-09-22 下线后仅作记录）
-let lastStreamScrollHeight = 0;   // 流式最后记录的 scrollHeight(生成时聊天总高)
-let scrollRecPending = false;      // rAF 合帧标记：读 scrollTop 会强制整页排版(页越高越贵)，必须合帧
-let scrollRecFrameNo = 0;          // v1.37.66：采样帧计数（降频用）
-const KEEPSCROLL_SAMPLE_EVERY_FRAMES = 3; // v1.37.66（§AX3-5）：每 3 帧采一次（读 scrollHeight 同样强制整页排版；Z 实测 44~68ms/流式窗口）
-// 降频判据单独抽成函数：帧计数/除数取不到或非法 → 返回 true（= 照旧每帧采样），**绝不因为算不出来就不采样**。
-function keepScrollFrameDue(frameNo, div) {
-    const n = Number(frameNo === undefined ? scrollRecFrameNo : frameNo);
-    const d = Number(div === undefined ? KEEPSCROLL_SAMPLE_EVERY_FRAMES : div);
-    if (!Number.isFinite(n) || !Number.isFinite(d) || d <= 1) return true;
-    return (Math.floor(n) % Math.floor(d)) === 0;
-}
+// One reading-position snapshot per frame, for the current stream only.
+let streamScroll = null;
+eventSource.on(event_types.GENERATION_STARTED, (_type, _options, dryRun) => {
+    if (dryRun) return;
+    const chat = document.getElementById('chat');
+    streamScroll = settings.enabled && settings.keepScrollOnGenerate && chat
+        ? { chat, key: curChatKey(), pending: false, top: null } : null;
+});
+eventSource.on(event_types.CHAT_CHANGED, () => { streamScroll = null; });
 eventSource.on(event_types.STREAM_TOKEN_RECEIVED, () => {
-    if (!settings.keepScrollOnGenerate) return;
-    if (scrollRecPending) return;  // 本帧已安排记录
-    scrollRecPending = true;
+    const read = streamScroll;
+    if (!read || read.pending) return;
+    read.pending = true;
     requestAnimationFrame(() => {
-        scrollRecPending = false;
-        scrollRecFrameNo++;
-        if (!keepScrollFrameDue()) return; // v1.37.66：降频（每 3 帧一次）；判不出来时上面已返回 true = 每帧
-        const chatEl = document.getElementById('chat');
-        if (chatEl) { lastStreamScrollTop = chatEl.scrollTop; lastStreamScrollHeight = chatEl.scrollHeight; lastStreamScrollTopAt = Date.now(); }
+        read.pending = false;
+        if (streamScroll !== read || !read.chat.isConnected) return;
+        const top = read.chat.scrollTop;
+        read.top = read.chat.scrollHeight - read.chat.clientHeight - top > 32 ? top : null;
     });
 });
-eventSource.on(event_types.GENERATION_ENDED, () => { /* 恢复交给 MESSAGE_RECEIVED(finalize 重渲染落实后) */ });
-// ===== 修复"生成完跳顶"的最终方案：回到你生成时正在看的位置 =====
-// 症状根因：ST finalize 重建新消息 DOM，消息高度骤变 -> 浏览器把 scrollTop clamp 回顶部(跳顶)。
-// 关键认知：你在看新消息(生成时被钉在底部/看流式结尾)时，finalize 后要想看到"生成完的内容结尾"
-//          必须滚到【finalize 后重新算出的新底部】(旧的 scrollTop 数值是 finalize 前高度，失效会偏上)。
-//          而在看历史中段时，保持原位不动，不打扰你。
-// 判断"是否在看底部"用的是【生成时】的 scrollHeight(不是 finalize 后的——否则会误判)。
 eventSource.on(event_types.MESSAGE_RECEIVED, () => {
-    if (!settings.keepScrollOnGenerate) { lastStreamScrollTop = null; lastStreamScrollTopAt = 0; return; }
-    const chatEl = document.getElementById('chat');
-    if (!chatEl) { lastStreamScrollTop = null; lastStreamScrollTopAt = 0; return; }
-    const BEFORE = lastStreamScrollTop;
-    const GEN_H = lastStreamScrollHeight;
-    lastStreamScrollTop = null;
-    lastStreamScrollTopAt = 0;
-    lastStreamScrollHeight = 0;
-    if (BEFORE === null || BEFORE === undefined) return;
-    const restore = () => {
-        try {
-            const el = document.getElementById('chat');
-            if (!el) return;
-            const maxScroll = el.scrollHeight - el.clientHeight;   // finalize 后最终底部
-            const genBottom = GEN_H - el.clientHeight;             // 生成时底部(视口高不变)
-            if (BEFORE >= genBottom - 150) {
-                el.scrollTop = Math.max(0, maxScroll);             // 生成时在看底部(新消息) -> 滚到最终底部看到完整结尾
-            } else {
-                el.scrollTop = Math.max(0, Math.min(BEFORE, maxScroll)); // 看历史 -> 保持原位
-            }
-        } catch (e) { /* 静默 */ }
-    };
-    // finalize 渐进重建可能延续 1-2 秒：双 rAF 一次 + 两档延迟兜底，抵抗被顶走
-    requestAnimationFrame(() => requestAnimationFrame(restore));
-    [400, 1200].forEach((d) => setTimeout(restore, d));
+    const read = streamScroll;
+    streamScroll = null;
+    if (!read || read.top === null) return;
+    const sequence = genStartSeq;
+    const after = read.chat.scrollTop;
+    requestAnimationFrame(() => {
+        if (!settings.enabled || !settings.keepScrollOnGenerate || genStartSeq !== sequence
+            || !read.chat.isConnected || curChatKey() !== read.key) return;
+        const top = read.chat.scrollTop;
+        // Recover a jump toward the top. Leave a stable viewport or a new user scroll alone.
+        if (top > after + 1 || top >= read.top - 32) return;
+        read.chat.scrollTop = Math.min(read.top, Math.max(0, read.chat.scrollHeight - read.chat.clientHeight));
+    });
 });
 // 自动截断：流式中检测到指定标记（如 <NG_scene>）立即停止生成（省 token，不重roll）。
 // 简单方案：STREAM_TOKEN_RECEIVED 单 token 检测（用户原版方式，<NG_scene> 通常单 chunk 完整出现，零开销）。
@@ -4841,6 +4821,7 @@ function ywRefreshNsfwDom() {
     }
     put('_nsfw_auto', settings.nsfwAutoSend !== false);
 }
+const YW_SNAPSHOT_RERENDER = 'yw-snapshot-display';
 function ywApplyNsfwRuntime(changed) {
     const masterChanged = changed.includes('nsfwEnabled');
     const rawChanged = masterChanged || changed.includes('nsfwHideRaw');
@@ -4852,12 +4833,16 @@ function ywApplyNsfwRuntime(changed) {
             const id = Number(row.getAttribute('mesid'));
             const msg = ST_Script.chat?.[id];
             if (!msg || msg.is_user || msg.is_system || !/<nsfw|data-nsfw/.test(msg.mes || '')) continue;
-            if (canUpdate) {
-                try { ST_Script.updateMessageBlock(id, msg); } catch { }
-            } else {
-                const el = row.querySelector('.mes_text');
-                if (el) el.innerHTML = messageFormatting(applyReplacements(msg.mes, 'display'), msg.name || '', false, false, id);
-            }
+            try {
+                if (canUpdate) ST_Script.updateMessageBlock(id, msg);
+                else {
+                    const el = row.querySelector('.mes_text');
+                    if (!el) continue;
+                    el.innerHTML = messageFormatting(applyReplacements(msg.mes, 'display'), msg.name || '', false, false, id);
+                }
+                // Script-based beautifications mount after the host formats the message.
+                void eventSource.emit(event_types.CHARACTER_MESSAGE_RENDERED, id, YW_SNAPSHOT_RERENDER);
+            } catch { }
         }
     }
     if (rawChanged || changed.includes('nsfwShowCards')) {
@@ -5067,18 +5052,22 @@ function ywSetWrap4a(want) {
     } else saveSettingsDebounced();
     ywConsoleChanged();
 }
-function ywResetStyleRegex() {
+function ywPresetToggleRegex(key) {
     const list = oai_settings?.extensions?.regex_scripts;
     if (!Array.isArray(list)) return null;
-    const candidates = list.filter(script => script && (script.id === 'f8c5d6cc-7e6d-4df9-a99b-a356eea94fc6'
-        || script.scriptName === '重置文风（打开后跑一轮后关闭）'));
+    const history = key === TOOLBOX_FLAG_NO_USER_HISTORY;
+    if (history && ST_Regex.isPresetScriptsAllowed?.('openai', getCurrentPresetName()) === false) return null;
+    const ruleId = history ? 'e9dee996-2c30-48d6-8b6e-9fec7a0cc524' : 'f8c5d6cc-7e6d-4df9-a99b-a356eea94fc6';
+    const ruleName = history ? '不发送过往user输入' : '重置文风（打开后跑一轮后关闭）';
+    const candidates = list.filter(script => script && (script.id === ruleId || script.scriptName === ruleName));
     if (candidates.length !== 1) return null;
     const script = candidates[0];
     return script.promptOnly === true && script.markdownOnly !== true && Array.isArray(script.placement)
-        && script.placement.includes(2) ? script : null;
+        && script.placement.includes(history ? 1 : 2) ? script : null;
 }
+const ywIsPresetRegexFlag = key => key === 'resetStyleRegex' || key === TOOLBOX_FLAG_NO_USER_HISTORY;
 function ywReadToolboxFlag(key) {
-    if (key === 'resetStyleRegex') { const script = ywResetStyleRegex(); return !!script && !script.disabled; }
+    if (ywIsPresetRegexFlag(key)) { const script = ywPresetToggleRegex(key); return !!script && !script.disabled; }
     // 历史快捷项 key 保留；首页这一项只管最外层随机身份总开关。
     if (key === 'randNameEnabled') return settings.randMasterEnabled === true;
     return key === 'randHeadEnabled' && settings.randHeadEnabled === true;
@@ -5091,26 +5080,33 @@ async function ywGetRegexPresetManager() {
         return window.SillyTavern?.getContext?.()?.getPresetManager?.('openai') || null;
     }
 }
-async function ywSetResetStyleRegex(want) {
-    const script = ywResetStyleRegex(), oai = oai_settings, presetName = getCurrentPresetName();
+let ywPresetRegexWrite = false;
+async function ywSetPresetToggleRegex(key, want) {
+    if (ywPresetRegexWrite) return false;
+    const script = ywPresetToggleRegex(key), oai = oai_settings, presetName = getCurrentPresetName();
     if (!script || !presetName) return false;
-    const pm = await ywGetRegexPresetManager();
-    const selectedName = pm?.getSelectedPresetName?.();
-    if (!pm || typeof pm.writePresetExtensionField !== 'function' || typeof pm.readPresetExtensionField !== 'function'
-        || typeof selectedName !== 'string' || selectedName.trim() !== presetName || oai_settings !== oai
-        || getCurrentPresetName() !== presetName || ywResetStyleRegex() !== script) return false;
-    const list = oai.extensions.regex_scripts;
-    const next = list.map(item => item === script ? { ...item, disabled: !want } : item);
-    await pm.writePresetExtensionField({ name: selectedName, path: 'regex_scripts', value: next });
-    const saved = pm.readPresetExtensionField({ name: selectedName, path: 'regex_scripts' });
-    const at = list.indexOf(script);
-    const verified = Array.isArray(saved) && saved.length === next.length
-        && saved[at]?.disabled === !want && JSON.stringify(saved) === JSON.stringify(next);
-    if (oai_settings === oai && getCurrentPresetName() === presetName) ywConsoleChanged();
-    return verified;
+    ywPresetRegexWrite = true;
+    try {
+        const pm = await ywGetRegexPresetManager();
+        const selectedName = pm?.getSelectedPresetName?.();
+        if (!pm || typeof pm.writePresetExtensionField !== 'function' || typeof pm.readPresetExtensionField !== 'function'
+            || typeof selectedName !== 'string' || selectedName.trim() !== presetName || oai_settings !== oai
+            || getCurrentPresetName() !== presetName || ywPresetToggleRegex(key) !== script) return false;
+        const list = oai.extensions.regex_scripts;
+        const next = list.map(item => item === script ? { ...item, disabled: !want } : item);
+        await pm.writePresetExtensionField({ name: selectedName, path: 'regex_scripts', value: next });
+        const saved = pm.readPresetExtensionField({ name: selectedName, path: 'regex_scripts' });
+        const at = list.indexOf(script);
+        const verified = Array.isArray(saved) && saved.length === next.length
+            && saved[at]?.disabled === !want && JSON.stringify(saved) === JSON.stringify(next);
+        if (oai_settings === oai && getCurrentPresetName() === presetName) ywConsoleChanged();
+        return verified;
+    } finally {
+        ywPresetRegexWrite = false;
+    }
 }
 function ywWriteToolboxFlag(key, want) {
-    if (key === 'resetStyleRegex') return ywSetResetStyleRegex(!!want);
+    if (ywIsPresetRegexFlag(key)) return ywSetPresetToggleRegex(key, !!want);
     if (key === 'randNameEnabled') {
         settings.randMasterEnabled = !!want;
         const input = document.getElementById(extensionName + '_rand_master');
@@ -8376,12 +8372,17 @@ function schemeBadgeText(s, autoMap) {
 }
 let kimiSchemeDragJustEnded = false;   // ★W179b：长按拖动刚结束 ⇒ 吞掉随行的 click（防止松手=切方案）
 /** ★W179b（作者）：方案排序 —— ↑↓ 或长按拖动 ⇒ 只动 settings.schemes 数组顺序；悬浮条方案区顺序就是数组序 ⇒ 自动跟随。 */
-function moveSchemeBy(id, dir) {
+function moveSchemeBy(id, dir, homeOnly = false) {
     try {
         const arr = Array.isArray(settings.schemes) ? settings.schemes : [];
         const i = arr.findIndex(s => s && String(s.id) === String(id));
-        const j = i + Number(dir || 0);
-        if (i < 0 || j < 0 || j >= arr.length) return false;
+        const step = Number(dir);
+        if (i < 0 || (step !== -1 && step !== 1) || (homeOnly && arr[i].showHome !== true)) return false;
+        let j = i + step;
+        if (homeOnly) {
+            while (j >= 0 && j < arr.length && arr[j]?.showHome !== true) j += step;
+        }
+        if (j < 0 || j >= arr.length) return false;
         const t = arr[i]; arr[i] = arr[j]; arr[j] = t;
         saveSettingsDebounced();
         renderSchemeUI();
@@ -9854,15 +9855,11 @@ function fmtThinkingTime(ms, live) {
     return `${(msSafe / 1000).toFixed(1)}s`;
 }
 
-function reasoningTimerTick() {
+function reasoningTimerTick(row) {
     if (!settings.enabled || !settings.reasoningTimer) return;
     try {
         const ctx = (typeof window !== 'undefined' && window.SillyTavern?.getContext) ? window.SillyTavern.getContext() : null;
-        // 性能关键：生成中只精修最后一楼（正在思考的那个）——全量遍历所有楼会随楼层数线性变卡；
-        // 历史楼的定格 span 平时无需更新，空闲低频档(1500ms)再全量维护以对抗 ST 偶发重写
-        const detailsAll = document.querySelectorAll('#chat .mes_reasoning_details');
-        const startIdx = isGenerating ? Math.max(0, detailsAll.length - 1) : 0;
-        const detailsList = Array.prototype.slice.call(detailsAll, startIdx);
+        const detailsList = (row || document.getElementById('chat'))?.querySelectorAll('.mes_reasoning_details') || [];
         detailsList.forEach(details => {
             const mesEl = details.closest('.mes');
             const mesid = mesEl?.getAttribute('mesid');
@@ -9961,11 +9958,30 @@ eventSource.on(event_types.STREAM_REASONING_DONE, (reasoning, duration, messageI
 });
 
 let reasoningTimerRate = 0;
+function tickActiveReasoning() {
+    const id = ST_Script.streamingProcessor?.messageId;
+    const chat = document.getElementById('chat');
+    const row = (Number.isInteger(id) ? chat?.querySelector('.mes[mesid="' + id + '"]') : null)
+        || chat?.querySelector('.mes.last_mes');
+    if (row) reasoningTimerTick(row);
+}
+
+for (const event of [event_types.CHARACTER_MESSAGE_RENDERED, event_types.MESSAGE_UPDATED, event_types.MESSAGE_SWIPED].filter(Boolean)) {
+    eventSource.on(event, id => {
+        const row = Number.isInteger(Number(id)) ? document.querySelector('#chat .mes[mesid="' + Number(id) + '"]') : null;
+        if (row) reasoningTimerTick(row);
+    });
+}
+for (const event of [event_types.CHAT_CHANGED, event_types.MORE_MESSAGES_LOADED].filter(Boolean)) {
+    eventSource.on(event, () => { requestAnimationFrame(() => reasoningTimerTick()); });
+}
+
 function startReasoningTimer(rate = 300) {
     if (!settings.enabled || !settings.reasoningTimer) return;
     if (reasoningTimerInterval && reasoningTimerRate === rate) return;
     if (reasoningTimerInterval) { clearInterval(reasoningTimerInterval); reasoningTimerInterval = null; }
-    reasoningTimerInterval = setInterval(reasoningTimerTick, rate);
+    if (rate >= 1500) { tickActiveReasoning(); return; }
+    reasoningTimerInterval = setInterval(tickActiveReasoning, rate);
     reasoningTimerRate = rate;
 }
 function stopReasoningTimer() {
@@ -10465,7 +10481,10 @@ function bindNsfwCard() {
 }
 
 
-eventSource.on(event_types.CHARACTER_MESSAGE_RENDERED, (id) => { showTpsForMessage(id); nsfwHook(id); });
+eventSource.on(event_types.CHARACTER_MESSAGE_RENDERED, (id, type) => {
+    showTpsForMessage(id);
+    if (type !== YW_SNAPSHOT_RERENDER) nsfwHook(id);
+});
 
 // v1.12.3：手动 swipe / 编辑 / 删除后的重渲染不触发 CHARACTER_MESSAGE_RENDERED，
 // tps 会丢失 → 补刷新钩子
@@ -11706,6 +11725,21 @@ function ywOpenInjectionSection(section) {
     });
     return true;
 }
+const ywTalkFloors = createTalkFloors({
+    getContext: ywConsoleContext,
+    maskCode: autoStopMaskCode,
+    canChange: () => !(ST_Script.isGenerating?.() ?? is_send_press),
+    reflect: (edits, refreshSwipes) => {
+        for (const { id, message } of edits) {
+            document.querySelector('#chat .mes[mesid="' + id + '"]')?.setAttribute('is_system', String(!!message.is_system));
+        }
+        if (refreshSwipes) ST_Script.refreshSwipeButtons?.();
+    },
+});
+for (const event of [event_types.MESSAGE_RECEIVED, event_types.MESSAGE_SWIPED, event_types.MESSAGE_UPDATED].filter(Boolean)) {
+    eventSource.on(event, id => { if (settings.enabled) ywTalkFloors.applySavedMode(id); });
+}
+
 function getYwUnifiedConsole() {
     if (ywUnifiedConsole) return ywUnifiedConsole;
     const subscribers = new Set();
@@ -11714,9 +11748,15 @@ function getYwUnifiedConsole() {
         document, window, getContext: ywConsoleContext, getOaiSettings: () => oai_settings,
         getSettings: () => settings, saveSettings: saveSettingsDebounced, saveSettingsNow: saveSettings,
         readToggles: readPromptToggles, writeToggles: writePromptToggles,
+        talkFloors: ywTalkFloors,
+        returnToHome: () => center.open('home'),
+        openPromptTargets: (title, ids) => {
+            center.open('preset');
+            return presets.editPromptTargets(title, ids);
+        },
         openInjectionSection: ywOpenInjectionSection,
         readToolboxFlag: ywReadToolboxFlag,
-        toolboxFlagAvailable: key => key === 'resetStyleRegex' ? !!ywResetStyleRegex() : ['randHeadEnabled', 'randNameEnabled'].includes(key),
+        toolboxFlagAvailable: key => ywIsPresetRegexFlag(key) ? !!ywPresetToggleRegex(key) : ['randHeadEnabled', 'randNameEnabled'].includes(key),
         writeToolboxFlag: ywWriteToolboxFlag,
         saveCurrentPreset: ywConsoleSaveCurrentPreset, savePromptContent: ywConsoleSavePromptContent, getCurrentPresetName, subscribeChanges,
     });
@@ -11724,8 +11764,13 @@ function getYwUnifiedConsole() {
     const center = createControlCenter({
         document, window, getSettings: () => settings, saveSettings: saveSettingsDebounced, saveSettingsNow: saveSettings,
         getModules: ywConsoleModules, getCurrentPreset: getCurrentPresetName, getHomeSchemes: ywHomeSchemes, getActiveScheme: ywActiveHomeScheme,
+        moveHomeScheme: (id, dir) => moveSchemeBy(id, dir, true),
         getStoreUpdateNotice: ywOfficialUpdateNotice, openOfficialStore: ywOpenOfficialStore,
         mountPresetControls: (el, opts) => presets.mount(el, opts),
+        openHomeLayoutEditor: () => {
+            center.open('preset');
+            return presets.beginLayoutEdit('preset_content', 'home', true);
+        },
         openPresetContentEditor: () => {
             center.open('preset');
             return presets.beginContentEdit();
@@ -12821,7 +12866,7 @@ ${(settings.clinePriority && settings.clinePriority.length ? settings.clinePrior
    ★同时升工具箱 PLUGIN_VERSION（1.46.27 → 1.46.28）：用户的自更新是拿**远端 manifest 的版本号**比本机 ——
      只升商店号、不升工具箱号，用户端就**不会**自动更新（作者今天当场踩到过）。 */
 /* ★W279b：v2.2.117 → **v2.2.118**（本波 preset-store.js 内容变了 [BUILD 对齐]，戳跟着走防旧缓存；与商店 VERSION/BUILD 成对） */
-const storeBuild = 'v2.2.131';
+const storeBuild = 'v2.2.132';
             import('./preset-store.js?b=' + storeBuild)
                 .then(smod => {
                     if (!panelScope.alive()) return;
@@ -13475,7 +13520,7 @@ const storeBuild = 'v2.2.131';
 
     $("#" + extensionName + "_keep_scroll").on("change", function () {
         settings.keepScrollOnGenerate = $(this).is(":checked");
-        if (!settings.keepScrollOnGenerate) { lastStreamScrollTop = null; lastStreamScrollTopAt = 0; }
+        if (!settings.keepScrollOnGenerate) streamScroll = null;
         saveSettingsDebounced();
     });
     $("#" + extensionName + "_reasoning_timer").on("change", function () {
@@ -14290,8 +14335,7 @@ const storeBuild = 'v2.2.131';
 
     // 监听 ST 构建完 prompt 的事件：截获已渲染 thinking 块 + 预解析种子（提示词查看器同款机制）
     updateRerollStatus();
-    // 思维链计时常驻（interval 幂等，覆盖生成中/结束后/切聊天所有阶段）
-    if (settings.reasoningTimer) startReasoningTimer(1500);
+    if (settings.reasoningTimer) reasoningTimerTick();
     updatePsnapEntries();
     // 路由显示行初值（不常用卡；弹窗行在 openClineModal 时填）
     renderRouteLine(document.getElementById(extensionName + '_route_line_card'));
