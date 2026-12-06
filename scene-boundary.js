@@ -55,7 +55,7 @@
 // 阻断原则：必要目标缺失/重复/锚点歧义 → plan.ok=false，一个字都不改；场记引导"未启用/缺失"不再是硬阻断
 // （362：直接正文或已有模块不要求先开场记），只给 warning 与具体预览。
 
-export const SCENE_BOUNDARY_VERSION = '1.1.2';
+export const SCENE_BOUNDARY_VERSION = '1.1.4';
 
 /* ========================================================================
  * 小工具
@@ -1497,7 +1497,7 @@ export function makeOmitTagRegex(config) {
  * @returns {number} 下标；找不到返回 -1
  */
 export function findFirstRealTag(str, tagNames, from) {
-  const openers = (tagNames || []).map(t => '<' + t + '>');
+  const openers = (tagNames || []).map(t => '<' + t.toLowerCase() + '>');
   const n = str.length;
   let i = Math.max(0, from | 0);
   let inFence = false;
@@ -1574,7 +1574,7 @@ export function findFirstRealTag(str, tagNames, from) {
     lineStart = false;
     if (ch === '<' && inlineRun === 0) {
       for (const op of openers) {
-        if (str.startsWith(op, i)) {
+        if (str.slice(i, i + op.length).toLowerCase() === op) {
           const after = i + op.length;
           const prev = i > 0 ? str[i - 1] : '';
           const next = after < n ? str[after] : '';
@@ -1614,7 +1614,9 @@ export function createBoundaryRegExp(findRegexString, opts) {
   }
 
   class BoundaryRegExp extends RegExp {
-    constructor() { super(findRegexString, flags); }
+    // TT checks the native pattern's required literals before invoking custom exec.
+    // Describe the possible prefix and let exec locate the configured tag.
+    constructor() { super(hasGroup1 ? '^([\\s\\S]*)' : '^[\\s\\S]*', flags); }
     exec(str) {
       if (typeof str !== 'string') return null;
       const f = this.flags;

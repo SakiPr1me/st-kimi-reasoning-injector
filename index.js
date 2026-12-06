@@ -8,7 +8,7 @@ import { getLocalVariable, getGlobalVariable, setLocalVariable } from "../../../
 import { toggleDrawer } from "../../../utils.js";
 import { yaml } from "../../../../lib.js";
 import { stTagMountSettings, setTagBoundaryProvider } from "./tag-fixer.js?b=v1.46.368";
-import { buildScenePlan, buildEffectiveScenePlan, normalizeSceneConfig, createSceneRuntime, makeOmitTagRegex } from './scene-boundary.js?b=v1.1.2';
+import { buildScenePlan, buildEffectiveScenePlan, normalizeSceneConfig, createSceneRuntime, makeOmitTagRegex } from './scene-boundary.js?b=v1.1.4';
 import { mountSceneBoundaryUI } from './scene-boundary-ui.js?b=v1.1.0';
 import * as ST_Regex from '../../regex/engine.js';
 import { mountApiPoolCard } from "./api-pool.js?b=v1.46.327";
@@ -383,7 +383,7 @@ function ywEnsureSwipesFallback(message) {
 /* ★W279b（2026-10-29 · 作者口令"推送记得升版本"）：1.46.147 → **1.46.148**（随 W279a 戳补救一起推；自更新触发靠本号 + manifest 成对升） */
 /* ★W288（2026-11-04 · 作者报「完整生成后又自己重来，横幅挂着 这次没生成出内容」）：1.46.148 → **1.46.149**
    （修 800ms 失败检查不取消 ⇒ 新一代开始后被旧定时器误判；见下方 __genSeq 注释） */
-const PLUGIN_VERSION = '1.46.460'; // 与 manifest.json version 同步。
+const PLUGIN_VERSION = '1.46.462'; // 与 manifest.json version 同步。
 const { RegexProvider, runRegexScript } = ST_Regex;
 console.log("[余温工具箱] v" + PLUGIN_VERSION + " 已加载（中/英/韩；兼容 ST 1.13 起（1.13.0 / 1.13.5 / 1.14.0 / …/ 1.19 逐档实证可加载，见 W142）× 旧WebView；标签修复拆分 tag-fixer.js）");
 const extensionName = "kimi_reasoning_injector";
@@ -5312,6 +5312,8 @@ async function saveSceneBoundaryConfig(raw, expectedPreset) {
     const normalized = normalizeSceneConfig(raw);
     scenePlanCache = null; effectiveSceneCache = null;
     if (raw.enabled && (!normalized.ok || !scenePlanFor(raw).ok)) return false;
+    const foldRule = getYuwenFoldRule();
+    const previousFold = foldRule && RegexProvider.instance.get(foldRule.findRegex);
     const map = settings.sceneBoundaryByPreset;
     const next = map && typeof map === 'object' && !Array.isArray(map) ? { ...map } : {};
     Object.defineProperty(next, name, { value: normalized.config, enumerable: true, configurable: true, writable: true });
@@ -5321,7 +5323,42 @@ async function saveSceneBoundaryConfig(raw, expectedPreset) {
         try { toastr.warning('功能已关闭，但没有找到唯一的开幕场记条目，请检查预设开关。'); } catch (e) { }
     }
     saveSettingsDebounced();
+    if (previousFold) {
+        const currentFold = RegexProvider.instance.get(foldRule.findRegex);
+        if (currentFold && currentFold !== previousFold) redrawSceneFolds(previousFold, currentFold);
+    }
     return true;
+}
+
+const YW_SCENE_DISPLAY_RERENDER = 'yw-scene-display';
+function redrawSceneFolds(previousFold, currentFold) {
+    const boundary = (regex, text) => {
+        const lastIndex = regex.lastIndex;
+        try {
+            regex.lastIndex = 0;
+            return regex.exec(text)?.[1]?.length;
+        } finally { regex.lastIndex = lastIndex; }
+    };
+    // 只重画当前页面里折叠位置变化的助手楼，原聊天和正则不写盘。
+    for (const row of document.querySelectorAll('#chat .mes[mesid]')) {
+        const id = Number(row.getAttribute('mesid'));
+        const msg = ST_Script.chat?.[id];
+        if (!msg || msg.is_user || msg.is_system || id === ST_Script.streamingProcessor?.messageId) continue;
+        const el = row.querySelector('.mes_text');
+        if (!el || el.querySelector('#curEditTextarea, .yw-dbl-edit-input')) continue;
+        const text = msg.extra?.display_text ?? msg.mes;
+        if (typeof text !== 'string' || boundary(previousFold, text) === boundary(currentFold, text)) continue;
+        try {
+            if (typeof ST_Script.updateMessageBlock === 'function') ST_Script.updateMessageBlock(id, msg);
+            else {
+                el.innerHTML = messageFormatting(applyReplacements(text, 'display'), msg.name || '', false, false, id);
+                addCopyToCodeBlocks($(row));
+            }
+            void eventSource.emit(event_types.CHARACTER_MESSAGE_RENDERED, id, YW_SCENE_DISPLAY_RERENDER);
+        } catch (error) {
+            console.warn('[场记替换] 旧楼重新显示失败', id, error);
+        }
+    }
 }
 
 /** 当前选中的预设名（DOM 直读选中项 text；兜底 oai_settings.preset_settings_openai；都没有 = null） */
@@ -9473,18 +9510,23 @@ function yuwenFoldBranch(row) {
     return { message, swipe: String(row.getAttribute('swipeid') ?? message.swipe_id ?? 0) };
 }
 
+function getYuwenFoldRule() {
+    const scripts = ST_Regex.getRegexScripts?.({ allowedOnly: true }) ?? [];
+    const rules = scripts.filter(rule => !rule.disabled && rule.markdownOnly && !rule.promptOnly
+        && rule.placement?.includes(ST_Regex.regex_placement?.AI_OUTPUT ?? 2)
+        && /<details\b[^>]*\bclass=["'][^"']*\bywcot\b/i.test(rule.replaceString));
+    return rules.length === 1 ? rules[0] : null;
+}
+
 function trackYuwenThinkingTime(text) {
     const stream = ST_Script.streamingProcessor;
     if (!settings.enabled || !stream || stream.type === 'continue' || typeof text !== 'string' || !text) return;
     const now = Date.now();
     let clock = yuwenStreamClock.get(stream);
     if (clock === undefined) {
-        const scripts = ST_Regex.getRegexScripts?.({ allowedOnly: true }) ?? [];
-        const rules = scripts.filter(rule => !rule.disabled && rule.markdownOnly && !rule.promptOnly
-            && rule.placement?.includes(ST_Regex.regex_placement?.AI_OUTPUT ?? 2)
-            && /<details\b[^>]*\bclass=["'][^"']*\bywcot\b/i.test(rule.replaceString));
-        clock = rules.length === 1 ? {
-            rule: rules[0].findRegex,
+        const rule = getYuwenFoldRule();
+        clock = rule ? {
+            rule: rule.findRegex,
             started: yuwenStreamStarts.get(stream) ?? stream.createdAt?.getTime(),
         } : null;
         yuwenStreamClock.set(stream, clock);
@@ -10483,7 +10525,7 @@ function bindNsfwCard() {
 
 eventSource.on(event_types.CHARACTER_MESSAGE_RENDERED, (id, type) => {
     showTpsForMessage(id);
-    if (type !== YW_SNAPSHOT_RERENDER) nsfwHook(id);
+    if (type !== YW_SNAPSHOT_RERENDER && type !== YW_SCENE_DISPLAY_RERENDER) nsfwHook(id);
 });
 
 // v1.12.3：手动 swipe / 编辑 / 删除后的重渲染不触发 CHARACTER_MESSAGE_RENDERED，
