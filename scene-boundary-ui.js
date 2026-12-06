@@ -598,6 +598,7 @@ export function mountSceneBoundaryUI(host, deps) {
     };
     const modeHint = el('p', 'kimi-hint');
     const replaceBlock = el('div');
+    const replaceRegexHint = el('p', 'kimi-hint', '替换模块的美化正则要从全局移入预设正则之中放在所有正则的后面。');
     const sep2 = el('div', 'kimi-sep');
     const srcLabel = el('div', 'kimi-section-label', '模块来源（二选一）');
     const srcBox = el('div', 'ywsb-radios');
@@ -636,7 +637,7 @@ export function mountSceneBoundaryUI(host, deps) {
     const chkOmit = mkCheck('不发送此模块内容', '不发送此模块内容（替换模块模式下可选；直接正文固定发送）');
     const omitHint = el('p', 'kimi-hint', '仅影响本轮请求发给后端的历史提示词：显示保留、正则原件不动；等效于在所有正则最后临时加一条（只在本轮请求生效）。');
     omitRow.append(chkOmit.label, omitHint);
-    replaceBlock.append(sep2, srcLabel, srcBox, tagRow, pasteRow, sepSlate, slateLabel, closeRow, omitRow);
+    replaceBlock.append(replaceRegexHint, sep2, srcLabel, srcBox, tagRow, pasteRow, sepSlate, slateLabel, closeRow, omitRow);
     const sep3 = el('div', 'kimi-sep');
     const actions = el('div', 'ywsb-actions');
     const btnPreview = el('button', 'kimi-btn', '预览');

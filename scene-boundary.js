@@ -1490,10 +1490,13 @@ function boundaryOpenerEnd(text, afterName) {
  * @param {string[]} tagNames 形如 ['scene','开场']
  * @param {number} from
  * @param {boolean} useYuwenClose
+ * @param {?string} stopTag 在找到所需标签前遇到此标签就停止，返回 -1。
  * @returns {number} 下标；找不到返回 -1
  */
-export function findFirstRealTag(str, tagNames, from, useYuwenClose = false) {
+export function findFirstRealTag(str, tagNames, from, useYuwenClose = false, stopTag = null) {
   const openers = (tagNames || []).map(t => '<' + t.toLowerCase());
+  const stoppingOpener = stopTag && '<' + stopTag.toLowerCase();
+  if (stoppingOpener) openers.push(stoppingOpener);
   const n = str.length;
   let i = Math.max(0, from | 0);
   const firstText = useYuwenClose && i === 0 ? str.search(/\S/) : -1;
@@ -1572,6 +1575,12 @@ export function findFirstRealTag(str, tagNames, from, useYuwenClose = false) {
     }
     lineStart = false;
     if (ch === '<' && inlineRun === 0) {
+      if (stoppingOpener && str.startsWith('<!--', i)) {
+        const end = str.indexOf('-->', i + 4);
+        if (end < 0) return -1;
+        i = end + 3;
+        continue;
+      }
       if (i === firstText && str.slice(i, i + 7).toLowerCase() === '<yuwen>' && str[i + 7] !== '\x60') {
         yuwenOpen = true;
       } else if (yuwenOpen && str.slice(i, i + 8).toLowerCase() === '</yuwen>' && str[i + 8] !== '\x60') {
@@ -1585,7 +1594,7 @@ export function findFirstRealTag(str, tagNames, from, useYuwenClose = false) {
           if (after < 0) continue;
           const prev = i > 0 ? str[i - 1] : '';
           const next = after < n ? str[after] : '';
-          if (prev !== '`' && next !== '`') return i; // 真标签
+          if (prev !== '`' && next !== '`') return op === stoppingOpener ? -1 : i;
           break; // 紧邻反引号 → 不是真标签；不再尝试其它同名 opener（同一处）
         }
       }
@@ -1620,7 +1629,8 @@ export function createBoundaryRegExp(findRegexString, opts) {
     return null;
   }
   // 界面只按当前分界；发送历史的剥离规则保留对旧楼和显式笔记结尾的兼容。
-  const displayTags = hasGroup1 && opts?.displayTag ? [opts.displayTag] : null;
+  const displayTag = hasGroup1 && opts?.displayTag ? opts.displayTag.toLowerCase() : null;
+  const stopTag = displayTag && displayTag !== 'content' ? 'content' : null;
 
   class BoundaryRegExp extends RegExp {
     // TT checks the native pattern's required literals before invoking custom exec.
@@ -1648,10 +1658,10 @@ export function createBoundaryRegExp(findRegexString, opts) {
         }
       }
       let b;
-      if (displayTags) {
-        // 成对的 yuwen 只用来跳过其中引用的标签，结束符本身不能创建折叠。
+      if (displayTag) {
+        // 成对的 yuwen 仅用于跳过笔记里的标签引用。看到实际正文后就不再寻找开幕分界。
         const notesEnd = findFirstRealTag(str, [], matchStart, true);
-        b = findFirstRealTag(str, displayTags, notesEnd < 0 ? matchStart : notesEnd);
+        b = findFirstRealTag(str, [displayTag], notesEnd < 0 ? matchStart : notesEnd, false, stopTag);
       } else {
         b = findFirstRealTag(str, tags, matchStart, true);
       }
