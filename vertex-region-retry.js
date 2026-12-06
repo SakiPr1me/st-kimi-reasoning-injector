@@ -22,6 +22,11 @@ function sameChat(a, b) {
     return a?.chat === b?.chat && a?.chatKey === b?.chatKey;
 }
 
+export function ttVertexPvpStatus(text) {
+    const notice = /^\s*\[API\s*(?:Error|错误)\]\s*[:：]?\s*Google Vertex AI endpoint failed with status (400|429)\s*:/i.exec(text);
+    return notice ? Number(notice[1]) : 0;
+}
+
 export async function isVertexRegionRetryError(response) {
     if (response.status === 429) return true;
     const badRequest = response.status === 400;

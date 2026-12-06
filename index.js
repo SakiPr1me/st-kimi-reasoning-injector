@@ -14,7 +14,7 @@ import * as ST_Regex from '../../regex/engine.js';
 import { mountApiPoolCard } from "./api-pool.js?b=v1.46.327";
 import { injectRouteProbe, inspectResponse as inspectRouteResponse } from "./route-monitor.js";
 import { createRerollGuard } from "./reroll-guard.js"; // v1.37.54 截断→重roll 状态判定
-import { createVertexRegionRetry, isVertexRegionRetryError, vertexRetryRequest, vertexFixedRegion, VERTEX_RETRY_LOCATIONS, VERTEX_RETRY_AUTO, VERTEX_MULTI_REGION_HEADER } from "./vertex-region-retry.js?b=v1.46.441";
+import { createVertexRegionRetry, isVertexRegionRetryError, ttVertexPvpStatus, vertexRetryRequest, vertexFixedRegion, VERTEX_RETRY_LOCATIONS, VERTEX_RETRY_AUTO, VERTEX_MULTI_REGION_HEADER } from "./vertex-region-retry.js?b=v1.46.465";
 import { nsfwInit, buildInjection as nsfwBuildInjection, nsfwParse, nsfwApply, nsfwMountToMessage, nsfwReattachAll, nsfwChatId, nsfwList, nsfwEnsure, nsfwRemove, nsfwStaticText, nsfwApplyStatic, nsfwMarkMentions, nsfwAllFields, nsfwAddCustomField, nsfwDeleteCustomField, nsfwUpdateCustomField, nsfwSetFieldOverride, nsfwGetChar, nsfwFillDemo, nsfwDumpText, nsfwSaveSnap, nsfwRebuildFromChat, nsfwWrapBlocks, nsfwStripBlocks, nsfwPickForRequest, nsfwBuildSend, nsfwMountSender, nsfwShowSnapshot, nsfwStartObserver, nsfwStopObserver, nsfwClearSendOnce, nsfwInstallFormatterHook, nsfwChipsRender, nsfwRefreshSendUi, nsfwEnsureStyle, nsfwSetAutoSend, nsfwSetGuide, nsfwRewriteRequest, nsfwStripHistory, nsfwSetStat, nsfwSetStats, nsfwProfilesFromText, nsfwEditFloor, nsfwCompleteLatest, nsfwGuideSyncFromPreset, nsfwGuideAllows, NSFW_DEFAULT_RULES } from "./nsfw-panel.js?b=v1.46.442"; // ★W290 NSFW 状态栏
 import { oai_settings } from "../../../openai.js"; // Cline cline-pass 前缀检测用
 import { createCustomModelManager } from './custom-models.js?b=v1.0.4';
@@ -383,7 +383,7 @@ function ywEnsureSwipesFallback(message) {
 /* ★W279b（2026-10-29 · 作者口令"推送记得升版本"）：1.46.147 → **1.46.148**（随 W279a 戳补救一起推；自更新触发靠本号 + manifest 成对升） */
 /* ★W288（2026-11-04 · 作者报「完整生成后又自己重来，横幅挂着 这次没生成出内容」）：1.46.148 → **1.46.149**
    （修 800ms 失败检查不取消 ⇒ 新一代开始后被旧定时器误判；见下方 __genSeq 注释） */
-const PLUGIN_VERSION = '1.46.462'; // 与 manifest.json version 同步。
+const PLUGIN_VERSION = '1.46.465'; // 与 manifest.json version 同步。
 const { RegexProvider, runRegexScript } = ST_Regex;
 console.log("[余温工具箱] v" + PLUGIN_VERSION + " 已加载（中/英/韩；兼容 ST 1.13 起（1.13.0 / 1.13.5 / 1.14.0 / …/ 1.19 逐档实证可加载，见 W142）× 旧WebView；标签修复拆分 tag-fixer.js）");
 const extensionName = "kimi_reasoning_injector";
@@ -2531,8 +2531,10 @@ function applyRequestInjections(bodyObj) {
     try {
         const msgs = Array.isArray(bodyObj.messages) ? bodyObj.messages : null;
         const modelName = typeof bodyObj.model === 'string' ? bodyObj.model.toLowerCase() : '';
-        const isDeepSeek = modelName.includes('deepseek');
-        const isKimi = modelName.includes('kimi');
+        // Gemini 模型名可能带中转分组或别名，不能被 Kimi/DeepSeek 的档位覆盖。
+        const isGemini = isGeminiModelName(modelName);
+        const isDeepSeek = !isGemini && modelName.includes('deepseek');
+        const isKimi = !isGemini && modelName.includes('kimi');
 
         // ★W390：字段字典只从预设的 <nsfw_state_guide> 里来（每次请求同步一次，缓存在本机）
         try {
@@ -2589,9 +2591,7 @@ function applyRequestInjections(bodyObj) {
         }
 
         // 2) Kimi 思考强度
-        // ★W166t（作者 TT 实测 400）：Google/Vertex 的 Gemini 请求体**不接受** reasoning_effort ——
-        //   TT 会把它原样带进实际请求，OpenCode 直接 400 `Unknown name "reasoning_effort"`。
-        //   （原版 ST 的 Google 分支会丢掉这个字段，所以只有 TT 上炸。）
+        // Google 原生接口由宿主转换推理档位，避免在附加参数里加 OpenAI 字段。
         const __src = String(bodyObj.chat_completion_source || '');
         const __isGoogleApi = __src === 'makersuite' || __src === 'vertexai';
         if (isKimi && !isDeepSeek && !__isGoogleApi && settings.enabled && settings.reasoningEffort && settings.reasoningEffort !== 'off') {
@@ -2671,14 +2671,21 @@ window.fetch = async function(...args) {
             const parsed = JSON.parse(config.body);
             if (parsed && typeof parsed === 'object') routeProbeModel = String(parsed.model || '');
             const endpoint = new URL(resource, window.location.href);
+            const isTt = !!window.__TAURITAVERN__;
+            const changeRegion = vertexRegionChangeEnabled();
             if (endpoint.origin === window.location.origin && endpoint.pathname === '/api/backends/chat-completions/generate'
-                && isGenerating && !__genStartedDryRun && !streamGotToken && !config.signal?.aborted && vertexRegionChangeEnabled()) {
+                && isGenerating && !__genStartedDryRun && !streamGotToken && !config.signal?.aborted && (changeRegion || isTt)) {
                 const scope = rerollScope();
                 const request = vertexRetryRequest(parsed);
-                let region = vertexFixedRegion(parsed, settings.vertexRegionMode);
-                if (request && settings.vertexRegionMode === VERTEX_RETRY_AUTO) {
+                const output = isTt && parsed?.chat_completion_source === 'vertexai'
+                    && isGeminiModelName(parsed.model) && generationOutput;
+                const ttVertex = output && rerollGuard.owns(output.ownership, scope)
+                    ? (output.ttVertex = {attempt:null}) : null;
+                let region = changeRegion ? vertexFixedRegion(parsed, settings.vertexRegionMode) : '';
+                if (changeRegion && request && settings.vertexRegionMode === VERTEX_RETRY_AUTO) {
                     region = vertexRegionRetryAllowed() ? vertexRegionRetry.take(request, scope) : vertexRegionRetry.currentRegion(request);
                     vertexAttempt = vertexRegionRetry.sent(request, scope, region);
+                    if (ttVertex) ttVertex.attempt = vertexAttempt;
                 }
                 if (region) {
                     if (region !== parsed.vertexai_region) {
@@ -2700,7 +2707,7 @@ window.fetch = async function(...args) {
             const now = rerollScope();
             if (now.seq === scope.seq && now.chat === scope.chat && now.chatKey === scope.chatKey
                 && vertexRegionRetryAllowed() && !config.signal?.aborted && !streamGotToken) {
-                vertexRegionRetry.record(vertexAttempt, res.headers.get(VERTEX_MULTI_REGION_HEADER) === '1');
+                vertexRegionRetry.record(vertexAttempt, !!window.__TAURITAVERN__ || res.headers.get(VERTEX_MULTI_REGION_HEADER) === '1');
             }
         }
     }
@@ -3104,6 +3111,7 @@ function checkStreamingAbort(messageId) {
         const startRs0 = continuing ? output.rs : null;
         const newMes0 = continuing && mes.startsWith(startMes0) ? mes.slice(startMes0.length) : mes;
         const newRs0 = continuing && reasoning.startsWith(startRs0) ? reasoning.slice(startRs0.length) : reasoning;
+        if (output.ttVertex && ttVertexPvpStatus(newMes0)) return;
         let stopReason = '';
 
         // ① 英文思维链（原生 reasoning 通道；partial 模式思考在 content，用 <scene> 前文本兜底）
@@ -3989,6 +3997,22 @@ function handleFailureReroll() {
 }
 
 
+function handleTtVertexErrorFloor(messageId) {
+    if (!generationOutput?.ttVertex) return false;
+    const output = currentGenerationOutput(messageId);
+    if (!output) return false;
+    const text = String(output.bound.mes ?? '');
+    const continuing = output.type === 'continue' || output.type === 'append';
+    const status = ttVertexPvpStatus(continuing && text.startsWith(output.mes) ? text.slice(output.mes.length) : text);
+    if (!status) return false;
+    // TT can save a transport error as reply text. Give the PVP switch exclusive control of this floor.
+    if (emptyRerollHandled || rerollFiredThisGen || manualStopClicked || lastGenManuallyStopped || !rerollReasonSwitchOn('empty')) return true;
+    if (output.ttVertex.attempt && vertexRegionRetryAllowed()) vertexRegionRetry.record(output.ttVertex.attempt, true);
+    emptyRerollHandled = true;
+    handleEmptyReroll(messageId, 'PVP：Vertex ' + status + ' 接口错误');
+    return true;
+}
+
 function handleEmptyReroll(messageId, cause) {
     earlyRerollReason = 'empty';
     const why = cause || '空回：生成结束仍没有正文';
@@ -4079,6 +4103,7 @@ if (Date.now() < deleteGuardUntil) return; // v1.37.55 删除后的抑制窗口�
         if (!msg || msg.is_user || msg.is_system) return;
         if (isGreetingFloor(messageId)) return;   // ★W71：切到开场白那一楼 → 不判、不提示（作者：0 层进入分支也不要管）
         const mes = String(msg.mes ?? '');
+        if (window.__TAURITAVERN__ && ttVertexPvpStatus(mes)) return;
         const reasoning = String(msg.extra?.reasoning ?? '').trim();
         // ★W71（作者：换分支清账是不是修了更好 ⇒ 每个聊天重新判定、降低出 BUG 几率）：
         //   这个键原来只有 楼层|分支|长度、不含聊天身份 ⇒ 同一页面里换到楼层号/分支号/长度都撞上的另一段聊天时，
@@ -10097,6 +10122,7 @@ eventSource.on(event_types.MESSAGE_RECEIVED, (id, type) => {
     const isAssistant = msg && !msg.is_user && !msg.is_system;
     const isEmpty = isAssistant && isEmptyMes(msg.mes);
     console.log('[余温工具箱] MESSAGE_RECEIVED id=' + id + ' type=' + (type === undefined ? 'undefined' : type) + ' earlyId=' + earlyRerollMessageId + ' earlyStop=' + earlyStopTriggered + ' isGen=' + isGenerating + ' token=' + streamGotToken);
+    if (isAssistant && type !== 'first_message' && handleTtVertexErrorFloor(id)) return;
 
     // ② 流式截断后的强制重roll（v1.11.25 放宽：不再依赖 earlyRerollMessageId === id 精确匹配，
     //    只要本次生成被 earlyStop 截断就对当前消息重roll——swipe 场景 id 可能错位导致漏 roll）
@@ -10825,6 +10851,7 @@ eventSource.on(event_types.GENERATION_ENDED, () => {
     console.log(`[余温工具箱] ENDED 触发: manualStop=${manualStopClicked} token=${streamGotToken} emptyHandled=${emptyRerollHandled} early=${earlyStopTriggered}`);
     isGenerating = false; // 生成结束无论何种路径都退出"生成中"，防残留导致历史加载误判空回
     startReasoningTimer(1500); // 空闲低频保活（定格秒数仍对抗 ST 重写，开销降 80%）
+    if (generationOutput?.ttVertex && handleTtVertexErrorFloor((generationOutput.chat?.length ?? 0) - 1)) return;
     // v1.11.39：流式截断（英文/无思考/思考太短）若 MESSAGE_RECEIVED 没触发（如 swipe 场景 onErrorStreaming 吞掉），在此兜底重roll
     if (earlyStopTriggered) {
         if (settings.rerollPaused) { earlyRerollMessageId = -1; earlyStopTriggered = false; return; }
