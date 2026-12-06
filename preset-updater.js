@@ -102,7 +102,7 @@ const EXT = 'preset_updater';
    读数 / 假证 / 未验项见 waveW124-合二为一与两版命名-日间.md §修订；台账 §XXVIII） */
 /* ★★feedback11（2026-11-13 · 商店官方更新提醒）：5.3.57 → **5.3.58** ——
    只在商店会话里捕获 card rev/fp 快照并随 `sp.stitched()` 第三参回传；与 index.js 的 updaterBuild 成对升。 */
-const VERSION = '5.3.68';   // 更新器模块版本（随工具箱一起发布）
+const VERSION = '5.3.69';   // 更新器模块版本（随工具箱一起发布）
 /** 构建戳：每次改完把这个号加一 —— 界面上会显示出来，方便确认"刷新后看到的是不是新版"
  *  ★2026-09-21 这一轮（R9 · 五份评审交叉批次，台账 §S 的 6 条更新器项）：**死路/静默失败 + 紧凑度**
  *    · **S1-2 ★**：5 处 `window.confirm` **全部收敛到酒馆原生 `Popup.show.confirm`**（`askYesX` / `askYes`）——
@@ -187,7 +187,7 @@ const VERSION = '5.3.68';   // 更新器模块版本（随工具箱一起发布�
      正文顶上说明 · **删掉「按原顺序全收」**（用途已被②整份覆盖，避免语义重叠的按钮）。
      判据仍全走既有 `source:'custom'` + `customText` 通路 ⇒ **内核改动继续为 0**；与 index.js 的 updaterBuild 成对升） */
 /* ★W279a（2026-10-29 · 收口补救）：BUILD 从 v5.3.43 追平 VERSION=5.3.54（W256~W263 四波只升 VERSION 漏了 BUILD；纯显示对齐，逻辑零改动） */
-const BUILD = 'v5.3.68';
+const BUILD = 'v5.3.69';
 const API_ID = 'openai';                       // 对话补全预设（用户只使用对话补全）
 
 // ---------------------------------------------------------------- 设置
@@ -3963,13 +3963,18 @@ function storeBarHtml() { return ''; }
  *  @param {'mine'|'next'} side    'mine' = 一键选旧版 / 'next' = 一键选新版
  *  @returns {Object} key → 新决策（只含**需要动**的那些条目） */
 function canBulkPrompt(item) {
-    return !item.patchReview || (item.patchReview.kind === 'conflict' && !!item.mine && !!item.next);
+    if (!item.patchReview) return true;
+    if (!item.mine && item.next) return ['restore', 'collision'].includes(item.patchReview.kind);
+    return item.patchReview.kind === 'conflict' && !!item.mine && !!item.next;
 }
 
 function canBulkRegex(item) {
+    if (item.safety?.risk === 'danger') return false;
     if (!item.patchReview) return true;
+    if (!item.mine && item.next) return true;
     const id = item.mine?.script?.id;
-    return !!id && id === item.next?.script?.id && item.status === PM.STATUS.SAME && !!item.disabledDiff;
+    return !!id && id === item.next?.script?.id
+        && (item.conf === 100 || (item.status === PM.STATUS.SAME && !!item.disabledDiff));
 }
 
 function promptSideDecision(item, current, side) {
@@ -4268,7 +4273,7 @@ function bulkLossOf(items, decisions) {
  *    两排按钮调的都是同一支 `bulkApply` ⇒ 高亮、取消、确认框口径天然一致（不新造第二套语义）。 */
 function bulkApply(side) {
     const an = S.analysis;
-    if (!an || !(an.items || []).length) { toast('warning', '先点「开始对比」跑出结果再用这颗按钮'); return; }
+    if (!an || (!an.items?.length && !S.regexItems?.length)) { toast('warning', '先点「开始对比」跑出结果再用这颗按钮'); return; }
     const s = side === 'next' ? 'next' : 'mine';
     if (sideModeAllNow(s)) {                                 // ★再点同一颗 = 取消全选（回到默认态，**两摊一起**）
         S.decisions = { ...S.decisions, ...defaultDecisions(an.items.filter(it => canBulkPrompt(it) && (PM.needsChoice(it) || it.patchState === 'included' || !it.patchState))) };            // 这一步已经把"只有我有的"一起清回"还没选"了
@@ -5092,7 +5097,7 @@ function regexBoxHtml(state, PMx, escFn, F) {
     };
     const rowHtml = (it) => {
         const bs = regexBadgesOf(it);
-        if (it.patchReview) bs.push({ text:'需逐条选', cls:'ywpu-st-both' });
+        if (!canBulkRegex(it)) bs.push({ text:'需逐条选', cls:'ywpu-st-both' });
         const one = it.next ? it.next.script : (it.mine ? it.mine.script : {});
         const d = (state.regexDecisions || {})[it.key] || {};
         const pg = progressOf(it, d);
@@ -8266,7 +8271,7 @@ async function askPendingAnyway(verb) {
     const p = pendingForWrite();
     return await askYes('还有 ' + p.total + ' 条没处理完', [
         '还有 ' + p.total + ' 条没处理完' + (p.half ? '（其中 ' + p.half + ' 条只挑到一半）' : '') + '。',
-        (S.analysis.items.some(it => it.patchReview) || (S.regexItems || []).some(it => it.patchReview)) ? '需要逐条选择的条目：未选会保留你的现状，原先缺少的条目也不会加回。' : '',
+        (S.analysis.items.some(it => it.patchReview) || (S.regexItems || []).some(it => it.patchReview)) ? '补丁里没选的条目会保留本机现状。' : '',
         p.plain ? '其余没选的条目按老规矩兜底：跟新版（只有我有的那几条保留下来）。' : '',
         p.half ? ('那 ' + p.half + ' 条只挑到一半的：**你挑过的地方保留**，没点的 ' + p.halfLeft + ' 处按新版写进去。') : '',
     ], { ok: '继续' + verb, cancel: '回去挑' });
