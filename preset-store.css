@@ -158,9 +158,29 @@
     color: var(--yws-txt);
     line-height: 1.55;
     /* 主题色变量（酒馆给的）—— 底部按钮条/吸顶条/弹窗要用它做磨砂底 */
-    --yws-glass: var(--SmartThemeBlurTintColor, rgba(22, 22, 26, .92));
+    --yws-glass: var(--yws-readable-surface, #17181c);
 }
 .yws-host { display: block; }
+
+/* Both store entries must read against the same surface, independently of chat wallpaper. */
+#kimi_presetstore_body.yws-host,
+#ywpu-view-store.yws-host {
+    background-color: var(--yws-glass) !important;
+    background-image: none !important;
+}
+#kimi_presetstore_body.yws-host :is(input, textarea, select).yws-inp,
+#ywpu-view-store.yws-host :is(input, textarea, select).yws-inp,
+#yws-dlg-host :is(input, textarea, select).yws-inp {
+    background-color: var(--yws-glass) !important;
+    background-color: color-mix(in srgb, var(--yws-glass) 91%, var(--yws-txt)) !important;
+    color: var(--yws-txt) !important;
+}
+#kimi_presetstore_body.yws-host .yws-inp::placeholder,
+#ywpu-view-store.yws-host .yws-inp::placeholder,
+#yws-dlg-host .yws-inp::placeholder {
+    color: var(--yws-txt) !important;
+    opacity: 1;
+}
 #ywpu-view-store { padding: 0 var(--yws-s3) var(--yws-s3); }
 /* 宽屏（更新器窗口里的第二入口）多给一点边距，别贴着框 */
 @media (min-width: 900px) { #ywpu-view-store { padding: 0 var(--yws-s4) var(--yws-s4); } }

@@ -160,7 +160,7 @@ const EXT = 'preset_store';
    （VERSION/BUILD 两处 + index.js 的 storeBuild = 三处成对；主 Agent 接手 index.js 那一位）。 */
 /* ★★feedback12（2026-11-13 · 作者纠正）：更新对象是官方**补丁包**（真实 kind = ywp-entry / ywp-patch），
    不是整份 ywp-preset。2.2.121 → **2.2.122**（VERSION/BUILD 两处 + index.js storeBuild 成对）。 */
-const VERSION = '2.2.134';
+const VERSION = '2.2.135';
 // ★P12（2026-09-20）默认后端从本地假后端切到**已部署的 Cloudflare Pages 真后端** + 加"测试隔离覆盖口子"
 //   （见下面 STORE_API 的注释）→ 与 index.js 的 storeBuild 一起升到 v1.7.0
 // ★§21（2026-09-21 · 商店交互 v3）：卡片收紧+标题用主题引用色+更新日期 / 顶栏只剩 4 颗统一样式 /
@@ -262,7 +262,7 @@ const VERSION = '2.2.134';
    `syncCommentCount` 两处字面必须逐字相同）；② 整份预设卡底排四颗统一外形 + 收紧（CSS 一条 (0,3,0) 规则 +
    手机档给「缝入」补 32 热区）。 */
 /* ★W279a（2026-10-29 · 收口补救）：BUILD 从 v2.2.87 追平（W211 起多波只升 VERSION/storeBuild 漏了 BUILD；纯显示对齐，逻辑零改动）；★W279b 随发版升 v2.2.118 */
-const BUILD = 'v2.2.134';
+const BUILD = 'v2.2.135';
 const API_ID = 'openai';
 /** ★后端地址就这一处（P12 已切真后端）。两层含义：
  *  ① **默认值 = 作者部署的 Cloudflare Pages 后端**（★★2026-10-09 切换后 = **`https://ywp-store-b.pages.dev`（备胎/D1）**；旧默认 `https://ywp-store-sakiprime.pages.dev` = 数据源，留档不删）：
@@ -2780,6 +2780,49 @@ function effBgOf(el) {
     }
     let out = FB; for (const l of stack.reverse()) out = _over(l, out); return out;
 }
+const _surfaceThemes = new WeakMap();
+let _themeColorContext = null;
+
+function readThemeColor(value) {
+    const usual = value.includes('%') ? null : parseColor(value);
+    if (usual || !value || !window.CSS?.supports('color', value)) return usual;
+    // Let the browser convert named colors and modern CSS colors to sRGB.
+    if (!_themeColorContext) {
+        const canvas = document.createElement('canvas');
+        canvas.width = canvas.height = 1;
+        _themeColorContext = canvas.getContext('2d', { willReadFrequently: true });
+    }
+    const ctx = _themeColorContext;
+    if (!ctx) return null;
+    ctx.clearRect(0, 0, 1, 1);
+    ctx.fillStyle = '#000';
+    ctx.fillStyle = value;
+    ctx.fillRect(0, 0, 1, 1);
+    const [r, g, b, a] = ctx.getImageData(0, 0, 1, 1).data;
+    return { r, g, b, a: a / 255 };
+}
+
+function applyReadableSurface(root) {
+    const style = getComputedStyle(root);
+    const tintToken = style.getPropertyValue('--SmartThemeBlurTintColor').trim();
+    const inkToken = style.getPropertyValue('--SmartThemeBodyColor').trim();
+    const key = inkToken + '|' + tintToken;
+    if (_surfaceThemes.get(root) === key) return;
+    const tint = readThemeColor(tintToken);
+    const ink = readThemeColor(inkToken) || { r: 220, g: 220, b: 215, a: 1 };
+    const night = { r: 23, g: 24, b: 28, a: 1 };
+    const day = { r: 246, g: 245, b: 247, a: 1 };
+    const neutral = _ratio(ink, night) >= _ratio(ink, day) ? night : day;
+    const tinted = tint ? _over(tint, neutral) : neutral;
+    // Keep tint where it leaves room for the dimmed text and the card overlay.
+    let surface = tinted;
+    for (let step = 1; step <= 8 && _ratio(_over(ink, surface), surface) < 6; step++) {
+        surface = _mix(tinted, neutral, step / 8);
+    }
+    root.style.setProperty('--yws-readable-surface', _css(surface));
+    _surfaceThemes.set(root, key);
+}
+
 let _titleInkKey = '', _titleInkLog = '';
 /** ★P2-8（audit-p12 · P2）：卡片标题色 = `color-mix(引用色 82%, 正文色)`。
  *  在**个别主题**上这条会翻车：Azure 的引用色是 `rgba(111,133,253)`（中亮蓝），压在自己的深底上只有 **3.23**
@@ -2808,7 +2851,9 @@ function applyTitleInk(m, force) {
            留 0.5 的余量，量具怎么量都还在 4.5 以上。 */
         const NEED = 5.0;
         if (_ratio(base, bg) >= NEED) { m.el.style.removeProperty('--yws-title-ink'); _titleInkLog = ''; return; }
-        const target = _lum(bg) < 0.5 ? { r: 255, g: 255, b: 255, a: 1 } : { r: 0, g: 0, b: 0, a: 1 };
+        const white = { r: 255, g: 255, b: 255, a: 1 };
+        const black = { r: 0, g: 0, b: 0, a: 1 };
+        const target = _ratio(white, bg) >= _ratio(black, bg) ? white : black;
         let ink = base, ok = false;
         for (let t = 0.06; t <= 1.0001; t += 0.06) {      // 朝白/黑推，够 4.5 就停（保色相：只跟黑白混）
             const cand = _mix(base, target, Math.min(1, t));
@@ -2887,6 +2932,7 @@ function _inkSolve(base, alpha, op, pairs, need, safe) {
 function applyAutoInk(root, skip, force) {
     try {
         if (!root || !root.isConnected) return;
+        applyReadableSurface(root);
         const st = _inkStates.get(root) || { key: '', vars: [], els: [] };
         _inkStates.set(root, st);
         // 缓存：主题/宽度没变、上次修过的元素还在、内联覆盖还在 → 什么都不用做
@@ -2911,6 +2957,7 @@ function applyAutoInk(root, skip, force) {
             cs0.getPropertyValue('--SmartThemeBodyColor').trim(),
             cs0.getPropertyValue('--SmartThemeBlurTintColor').trim(), cs0.getPropertyValue('--SmartThemeQuoteColor').trim(),
             cs0.getPropertyValue('--yws-txt').trim(), cs0.getPropertyValue('--yws-accent').trim(),
+            cs0.getPropertyValue('--yws-readable-surface').trim(),
             seenSig, foldSig].join('|');
         if (!force && key === st.key && st.els.every(e => e.isConnected) && st.vars.every(v => root.style.getPropertyValue(v))) return;
         st.key = key;
@@ -3042,6 +3089,7 @@ function applyAutoInkAll(force, freeze) {   // 与 `paint()` 里那几处取色�
        （实测那一段有 148 / 295 个带字元素掉到 <4.5；.13s 之后才落回正常）。复查时放回去。 */
     if (freeze) for (const t of targets) t.el.style.setProperty('--yws-t', '0s');
     for (const t of targets) {
+        applyReadableSurface(t.el);
         if (t.m) applyTitleInk(t.m, force);   // 卡片标题的亮度兜底（它的 key 里有引用色 ⇒ 会跟着主题重算）
         applyAutoInk(t.el, null, force);      // 正文三档 / 次要文字 / 徽标 / 胶囊 / 按钮 / 输入框…（R7）
     }
@@ -3055,7 +3103,15 @@ function watchThemeChange() {
     try {
         const de = document.documentElement;
         if (!de || typeof MutationObserver !== 'function') return false;
-        new MutationObserver(() => {
+        const themeState = () => {
+            const style = getComputedStyle(document.body || de);
+            return ['--SmartThemeBodyColor', '--SmartThemeBlurTintColor', '--SmartThemeQuoteColor', '--SmartThemeBorderColor'].map(token => style.getPropertyValue(token)).join('|');
+        };
+        let lastTheme = themeState();
+        const observer = new MutationObserver(() => {
+            const nextTheme = themeState();
+            if (nextTheme === lastTheme) return;
+            lastTheme = nextTheme;
             try { applyAutoInkAll(false, true); } catch (e) { /* 算不出来就照主题原色显示，不影响功能 */ }
             /* ★★wave6 收尾（2026-09-23 · 补上一支留下的最后一条洞）**过渡跑完必须再量一遍**：
                .yws-* 自己有 transition: color/background var(--yws-t)（.13s）—— 主题变量刚写下去那一刻，
@@ -3073,7 +3129,10 @@ function watchThemeChange() {
                     for (const t of ts) t.el.style.removeProperty('--yws-t');
                 } catch (e) { /* 同上：算不出来就照主题原色显示 */ }
             }, 300);
-        }).observe(de, { attributes: true, attributeFilter: ['style'] });
+        });
+        const options = { attributes: true, attributeFilter: ['style', 'class', 'data-theme', 'data-theme-mode'] };
+        observer.observe(de, options);
+        if (document.body) observer.observe(document.body, options);
         _themeWatched = true;
     } catch (e) { /* 挂不上就退回老行为（下次重绘时重算），不报错、不影响任何功能 */ }
     return _themeWatched;
@@ -3140,6 +3199,7 @@ function paint(m) {
     if (keepPlists.length) { const els = $$('.yws-plist', m.el); keepPlists.forEach((v, i) => { if (els[i] && v) els[i].scrollTop = v; }); }   // ★W193：逐个还
     /* ★★W（AR2）：这里原来还有一次 「syncTitleChip()」（把「已连上」那颗胶囊插到「🛒 条目商店」标题旁）——
        那颗胶囊**整个删掉**了，所以这个调用点也一并删（★留着就是 `ReferenceError`：函数已经不存在）。 */
+    applyReadableSurface(m.el);
     applyTitleInk(m);          // ★P2-8：卡片标题色加一道"亮度兜底"（个别主题的引用色压在自己底上只有 3.23）
     applyAutoInk(m.el);        // ★R7：其余**所有关键元素**的"自动取色 + 对比兜底"（正文三档/次要文字/徽标/胶囊/按钮/输入框…）
     /* ★★BM-E：**用户自选的那两个色**单独再过一遍（「applyAutoInk」 那一套只认自己令牌族；
