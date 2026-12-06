@@ -383,7 +383,7 @@ function ywEnsureSwipesFallback(message) {
 /* ★W279b（2026-10-29 · 作者口令"推送记得升版本"）：1.46.147 → **1.46.148**（随 W279a 戳补救一起推；自更新触发靠本号 + manifest 成对升） */
 /* ★W288（2026-11-04 · 作者报「完整生成后又自己重来，横幅挂着 这次没生成出内容」）：1.46.148 → **1.46.149**
    （修 800ms 失败检查不取消 ⇒ 新一代开始后被旧定时器误判；见下方 __genSeq 注释） */
-const PLUGIN_VERSION = '1.46.473'; // 与 manifest.json version 同步。
+const PLUGIN_VERSION = '1.46.475'; // 与 manifest.json version 同步。
 const { RegexProvider, runRegexScript } = ST_Regex;
 console.log("[余温工具箱] v" + PLUGIN_VERSION + " 已加载（中/英/韩；兼容 ST 1.13 起（1.13.0 / 1.13.5 / 1.14.0 / …/ 1.19 逐档实证可加载，见 W142）× 旧WebView；标签修复拆分 tag-fixer.js）");
 const extensionName = "kimi_reasoning_injector";
@@ -592,7 +592,7 @@ const UI = {
         dsEffortLabel: "Deepseek思考强度：", dsEffortOff: "off（不注入，用 DeepSeek 默认 high）", dsEffortLow: "low（flash: low / pro: high）", dsEffortHigh: "high（flash: high / pro: high）", dsEffortXhigh: "xhigh（flash: high / pro: max）", dsEffortMax: "max（flash: max / pro: max）",
         k3EffortLabel: "Kimi3 思考强度：", k3EffortOff: "off（不注入，用 K3 默认 max）", k3EffortLow: "low（思考快）", k3EffortHigh: "high", k3EffortMax: "max（思考最久）",
         geminiThinkingLabel: "Gemini思考强度",
-        geminiThinkingHint: "Vertex JSON 直连请用 TT 酒馆。OpenAI 兼容中转是否应用档位，取决于中转是否支持。",
+        geminiThinkingHint: "如使用vertex的json直连，请不要使用ST酒馆（不改后端传不出去），请转用TT酒馆！其它中转正常使用。默认低，推荐低。",
         geminiThinkingChoices: {"DEFAULT":"不注入","MINIMAL":"极低","LOW":"低","MEDIUM":"中","HIGH":"高","XHIGH":"超高"},
         injectLabel: "注入破限：", injectSettingsTitle: "注入设置", customModelsTitle: "自定义模型", injectStep1: "step 1：中破限·原生思维链夺舍（gemini需要关闭我）", injectStep2: "step 2：强破限·正文输出思维链夺舍（大多数渠道已失效，别选我）",
         injectTitle: "注入（模型/渠道/附加参数）", modelTitle: "模型参数", rerollTitle: "自动重Roll/截断（妙妙方法）", autoStopTitle: "自动截断", beautifyTitle: "思维链", presetUpdTitle: "预设更新器（更新时对比/保存自缝内容）", presetStoreTitle: "条目商店（上传/缝入条目/小剧场收藏）", playFavTitle: "小剧场收藏", playFavNow: "立即打开一次", playFavNotReady: "条目商店还没准备好（正在加载，或者这个包里没有它）—— 过一两秒再点一次。", playFavJumpFail: "商店打开了，但没能打开「收藏记录」—— 在商店里点一下「⭐ 收藏记录」。",
@@ -684,7 +684,7 @@ const UI = {
         dsEffortLabel: "DeepSeek Effort: ", dsEffortOff: "off (no inject, DeepSeek default high)", dsEffortLow: "low (flash: low / pro: high)", dsEffortHigh: "high (flash: high / pro: high)", dsEffortXhigh: "xhigh (flash: high / pro: max)", dsEffortMax: "max (flash: max / pro: max)",
         k3EffortLabel: "Kimi3 Effort: ", k3EffortOff: "off (no inject, K3 default max)", k3EffortLow: "low (fast thinking)", k3EffortHigh: "high", k3EffortMax: "max (longest thinking)",
         geminiThinkingLabel: "Gemini thinking level",
-        geminiThinkingHint: "Use TauriTavern for direct Vertex JSON connections. OpenAI-compatible relays can receive thinking levels if they support them.",
+        geminiThinkingHint: "For direct Vertex JSON connections, use TauriTavern. SillyTavern needs a backend patch to send the thinking level. Other relays can be used as usual. Low is the default and recommended level.",
         geminiThinkingChoices: {"DEFAULT":"No override","MINIMAL":"Minimal","LOW":"Low","MEDIUM":"Medium","HIGH":"High","XHIGH":"Extra high"},
         injectLabel: "Injection Modes: ", injectSettingsTitle: "Injection settings", customModelsTitle: "Custom models", injectStep1: "step 1: medium jailbreak - native CoT takeover (turn me off for gemini)", injectStep2: "step 2: strong jailbreak - body CoT takeover (defunct on most channels - don't pick me)",
         injectTitle: "Injection (Model / Channel / Extra Params)", modelTitle: "Model Settings", rerollTitle: "Auto Reroll / Truncate (the neat trick)", autoStopTitle: "Auto-Stop", beautifyTitle: "Chain of Thought", presetUpdTitle: "Preset Updater (Compare on Update / Save Stitched Content)", presetStoreTitle: "Entry Store (Upload / Stitch Entries / Theater Favorites)", playFavTitle: "Play favorites", playFavNow: "Open once", playFavNotReady: "The entry store isn't ready yet (still loading, or not included in this build) — try again in a second.", playFavJumpFail: "The store opened but the favorites view did not — click the ⭐ favorites button in the store.",
@@ -773,7 +773,7 @@ const UI = {
         dsEffortLabel: "DeepSeek 강도: ", dsEffortOff: "off (주입 안 함, DeepSeek 기본 high)", dsEffortLow: "low (flash: low / pro: high)", dsEffortHigh: "high (flash: high / pro: high)", dsEffortXhigh: "xhigh (flash: high / pro: max)", dsEffortMax: "max (flash: max / pro: max)",
         k3EffortLabel: "Kimi3 강도: ", k3EffortOff: "off (주입 안 함, K3 기본 max)", k3EffortLow: "low (빠른 사고)", k3EffortHigh: "high", k3EffortMax: "max (가장 긴 사고)",
         geminiThinkingLabel: "Gemini 추론 강도",
-        geminiThinkingHint: "Vertex JSON 직접 연결에는 TauriTavern을 사용하세요. OpenAI 호환 중계의 추론 강도 적용은 중계 지원 여부에 따라 달라집니다.",
+        geminiThinkingHint: "Vertex JSON 직접 연결에는 TauriTavern을 사용하세요. SillyTavern은 백엔드 수정이 있어야 추론 강도를 전송할 수 있습니다. 다른 중계는 평소처럼 사용하세요. 기본값과 권장값은 낮음입니다.",
         geminiThinkingChoices: {"DEFAULT":"덮어쓰지 않음","MINIMAL":"최소","LOW":"낮음","MEDIUM":"중간","HIGH":"높음","XHIGH":"매우 높음"},
         injectLabel: "주입 모드: ", injectSettingsTitle: "주입 설정", customModelsTitle: "사용자 정의 모델", injectStep1: "step 1: 중간 탈옥·네이티브 CoT 탈취 (gemini는 끄세요)", injectStep2: "step 2: 강한 탈옥·본문 CoT 탈취 (대부분 채널에서 무효 — 고르지 마세요)",
         injectTitle: "주입 (모델/채널/추가 파라미터)", modelTitle: "모델 설정", rerollTitle: "자동 reroll/중단 (꿀팁 방법)", autoStopTitle: "자동 중단", beautifyTitle: "사고 과정", presetUpdTitle: "프리셋 업데이터 (업데이트 시 비교/이어붙인 내용 저장)", presetStoreTitle: "항목 상점 (업로드/항목 이어붙이기/소극장 즐겨찾기)", playFavTitle: "소극장 즐겨찾기", playFavNow: "한 번 열기", playFavNotReady: "항목 상점이 아직 준비되지 않았습니다(불러오는 중이거나 이 빌드에 없음) — 잠시 후 다시 눌러 주세요.", playFavJumpFail: "상점은 열렸지만 즐겨찾기를 열지 못했습니다 — 상점에서 ⭐ 즐겨찾기 버튼을 눌러 주세요.",
@@ -877,7 +877,7 @@ const WRAP4A_EXAMPLE_SUFFIX = "    抛开烦恼,我拿起三明治,也吃了沙�
 
 const OC_RELAY_I18N = {
     zh: {
-        title: 'Gemini 4 Argon · OpenCode 连接',
+        title: 'OC连接4A方法',
         geminiNote: '注意：4a是正文思维链，所以请关闭「无思维链直接出正文」和「正文出现」的自动重roll',
         ttLabel: 'TT 连接OC：',
         stLabel: 'ST 连接OC：',
@@ -937,7 +937,7 @@ const OC_RELAY_I18N = {
         schemeTtProxyModel: '模型名（留空不切换）',
     },
     en: {
-        title: 'Gemini 4 Argon OC connection:',
+        title: 'OpenCode setup for 4A',
         geminiNote: 'Note: 4A emits chain-of-thought in the body, so turn off the auto-rerolls for "no thinking → direct reply" and "reply body contains".',
         ttLabel: 'TT connection OC: ',
         stLabel: 'ST connection OC: ',
@@ -996,7 +996,7 @@ const OC_RELAY_I18N = {
         schemeTtProxyModel: 'Model name (leave empty to keep current)',
     },
     ko: {
-        title: 'Gemini 4 Argon OC 연결 설정:',
+        title: 'OC 4A 연결 방법',
         geminiNote: '주의: 4A는 본문에 사고 사슬을 출력하므로 "사고 없이 바로 본문" 및 "본문 등장" 자동 리롤을 꺼 주세요.',
         ttLabel: 'TT 연결 OC: ',
         stLabel: 'ST 연결 OC: ',
@@ -9216,6 +9216,66 @@ const KIMI_SETTINGS_CSS = `
     margin: 10px 0;
     opacity: 0.6;
 }
+/* Keep the injection subpanels aligned across the toolbox and control center. */
+.kimi-card[data-card="inject"] .kimi-inject-folds {
+    --kimi-inject-row-height: 28px;
+}
+.kimi-card[data-card="inject"] .kimi-inject-fold > summary.kimi-fold-head {
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    list-style: none;
+    min-height: var(--kimi-inject-row-height);
+    text-align: left;
+}
+.kimi-card[data-card="inject"] .kimi-inject-fold-title {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    font-size: 0.95em;
+    font-weight: 700;
+    color: var(--kimi-menu-ink, var(--kimi-ink-1, inherit));
+}
+.kimi-card[data-card="inject"] .kimi-inject-folds > details {
+    border-top: 1px solid var(--SmartThemeBorderColor);
+}
+.kimi-card[data-card="inject"] .kimi-inject-opencode {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+    gap: 6px;
+}
+.kimi-card[data-card="inject"] .kimi-inject-opencode-toggle {
+    display: grid;
+    place-items: center;
+    height: var(--kimi-inject-row-height);
+    margin: 0;
+    cursor: pointer;
+}
+.kimi-card[data-card="inject"] .kimi-inject-opencode-toggle > input {
+    margin: 0;
+    transform: none;
+}
+.kimi-card[data-card="inject"] .kimi-inject-fold > summary .kimi-inject-caret {
+    flex: none;
+    color: var(--kimi-ink-3, #bbb);
+    transition: transform 0.12s ease;
+}
+.kimi-card[data-card="inject"] .kimi-inject-fold[open] > summary .kimi-inject-caret {
+    transform: rotate(90deg);
+}
+@media (max-width: 600px) {
+    .kimi-card[data-card="inject"] .kimi-inject-folds {
+        --kimi-inject-row-height: 32px;
+    }
+}
+@media (max-width: 720px), (pointer: coarse) and (max-width: 1024px) {
+    #ywcc-root .ywcc-module-host .ywcc-original-card[data-card="inject"] .kimi-inject-folds {
+        --kimi-inject-row-height: var(--ywcc-control-height, 44px);
+    }
+}
 /* ═══ 快捷入口面板（v1.37.40：统一样式，替代零散 inline 字号）═══ */
 /* ★W157（作者 2026-10-23 第 3 条）：**收紧「悬浮窗相关功能」块的行距/留白** ——
    作者原话："每一个之间间距也太长了吧 用户使用的时候要往下刷好远 重新整理一下UI"。
@@ -11635,9 +11695,6 @@ function bindCustomModelsPanel(panelScope) {
     const unmount = () => { const fn = cleanup; cleanup = null; if (fn) fn(); };
     const paint = () => {
         if (!panelScope.alive()) return;
-        const caret = fold.querySelector('.kimi-fold-caret');
-        caret?.classList.toggle('fa-caret-right', !fold.open);
-        caret?.classList.toggle('fa-caret-down', !!fold.open);
         if (fold.open) {
             if (!cleanup) cleanup = getKimiCustomModelManager().mount(slot);
         } else unmount();
@@ -12327,17 +12384,19 @@ ${poolEditorHtml('user', 'rand_user')}
 <span id="${extensionName}_gemini_thinking_hint" class="kimi-hint" style="flex:0 0 100%;min-width:0;margin:0;font-size:.63em">${t('geminiThinkingHint')}</span>
 </label>
 </div>
-<div class="kimi-sep"></div>
-<div class="kimi-inner-card" style="border-left:3px solid var(--kimi-menu-line,var(--golden-color,#e0a800));margin-bottom:10px">
-<label class="checkbox_label" style="display:flex;align-items:center;gap:6px">
-<input type="checkbox" id="${extensionName}_opencode_headers" ${settings.opencodeHeadersEnabled ? 'checked' : ''}/>
-<span style="font-size:.9em;font-weight:600;color:#e57373">${t('opencodeLabel')}</span>
+<div class="kimi-inner-card kimi-inject-folds">
+<div class="kimi-inject-opencode">
+<label class="kimi-inject-opencode-toggle">
+<input type="checkbox" id="${extensionName}_opencode_headers" aria-label="${t('opencodeLabel')}" ${settings.opencodeHeadersEnabled ? 'checked' : ''}/>
 </label>
-<details class="kimi-fold" style="margin:2px 0 0"><summary style="cursor:pointer;list-style:none;display:flex;align-items:center;gap:5px;color:#e57373;opacity:.9;font-size:.85em;user-select:none"><i class="fa-solid fa-caret-right kimi-fold-caret" aria-hidden="true" style="flex:none"></i><span>${t('opencodeHintSummary')}</span></summary><p class="kimi-hint" style="color:#e57373;opacity:.9;margin:4px 0 0">${t('opencodeHint')}</p></details>
-<div id="${extensionName}_opencode_sid" style="font-size:.8em;opacity:.75;margin-top:2px"></div>
+<details class="kimi-fold kimi-inject-fold">
+<summary class="kimi-fold-head"><span class="kimi-inject-fold-title">${t('opencodeLabel')}</span><i class="fa-solid fa-caret-right kimi-inject-caret" aria-hidden="true"></i></summary>
+<p class="kimi-hint">${t('opencodeHint')}</p>
+<div id="${extensionName}_opencode_sid" class="kimi-hint"></div>
+</details>
 </div>
-<details class="kimi-inner-card kimi-fold" id="${extensionName}_oc_fold"${foldIsOpen('oc', false) ? ' open' : ''} style="padding:8px 9px">
-<summary style="cursor:pointer;list-style:none;display:flex;align-items:center;gap:6px;user-select:none"><i class="fa-solid fa-caret-right kimi-fold-caret" aria-hidden="true" style="flex:none"></i><span class="kimi-label" style="font-weight:700;font-size:1.12em;color:var(--kimi-menu-ink,var(--golden-color,#e0a800));margin:0">${ocr('title')}</span></summary>
+<details class="kimi-fold kimi-inject-fold" id="${extensionName}_oc_fold"${foldIsOpen('oc', false) ? ' open' : ''}>
+<summary class="kimi-fold-head"><span class="kimi-inject-fold-title">${ocr('title')}</span><i class="fa-solid fa-caret-right kimi-inject-caret" aria-hidden="true"></i></summary>
 <p class="kimi-hint" style="margin:0 0 4px;font-size:.8em;line-height:1.35">${ocr('geminiNote')}</p>
 <div class="kimi-sep"></div>
 <details class="kimi-oc-tt" style="margin:0 0 3px">
@@ -12378,14 +12437,12 @@ ${poolEditorHtml('user', 'rand_user')}
      这句小字说清"这两格 ≠ 实际生效的中转"，免得用户以为清空就等于把中转关了。 -->
 <div class="kimi-hint" style="margin-top:4px;opacity:.8">${ocr('cfgScopeNote')}</div>
 </details>
-<div class="kimi-sep"></div>
-<details class="kimi-inner-card kimi-fold" id="${extensionName}_models_fold"${foldIsOpen('models', false) ? ' open' : ''}>
-<summary style="cursor:pointer;list-style:none;display:flex;align-items:center;gap:6px;user-select:none"><i class="fa-solid fa-caret-right kimi-fold-caret" aria-hidden="true" style="flex:none"></i><span class="kimi-label" style="font-weight:700;font-size:1.02em;color:var(--kimi-menu-ink,var(--golden-color,#e0a800));margin:0">${t('customModelsTitle')}</span></summary>
+<details class="kimi-fold kimi-inject-fold" id="${extensionName}_models_fold"${foldIsOpen('models', false) ? ' open' : ''}>
+<summary class="kimi-fold-head"><span class="kimi-inject-fold-title">${t('customModelsTitle')}</span><i class="fa-solid fa-caret-right kimi-inject-caret" aria-hidden="true"></i></summary>
 <div id="${extensionName}_models_slot"></div>
 </details>
-<div class="kimi-sep"></div>
-<details class="kimi-inner-card kimi-fold" id="${extensionName}_inject_fold"${foldIsOpen('inject', false) ? ' open' : ''}>
-<summary style="cursor:pointer;list-style:none;display:flex;align-items:center;gap:6px;user-select:none"><i class="fa-solid fa-caret-right kimi-fold-caret" aria-hidden="true" style="flex:none"></i><span class="kimi-label" style="font-weight:700;font-size:1.02em;color:var(--kimi-menu-ink,var(--golden-color,#e0a800));margin:0">${t('injectSettingsTitle')}</span></summary>
+<details class="kimi-fold kimi-inject-fold" id="${extensionName}_inject_fold"${foldIsOpen('inject', false) ? ' open' : ''}>
+<summary class="kimi-fold-head"><span class="kimi-inject-fold-title">${t('injectSettingsTitle')}</span><i class="fa-solid fa-caret-right kimi-inject-caret" aria-hidden="true"></i></summary>
 <div style="margin-top:4px">
 <div class="kimi-section-label">${t('targetLabel')}</div>
 <div id="${extensionName}_target_radios" style="display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center">
@@ -12441,7 +12498,7 @@ ${t('usage3')}
 
 </div>
 </details>
-<div class="kimi-sep"></div>
+</div>
 <div class="kimi-inner-card" id="kimi_ds_card">
 <div style="display:flex;align-items:center;gap:6px">
     <label class="kimi-label" for="${extensionName}_ds_thinking_mode" style="margin:0;flex:none;white-space:nowrap">${t('dsModeLabel')}</label>
@@ -14447,17 +14504,13 @@ const storeBuild = 'v2.2.135';
             det.addEventListener('toggle', paint);
                         det.addEventListener('toggle', function () { try { if (!settings.uiFolds || typeof settings.uiFolds !== 'object') settings.uiFolds = {}; settings.uiFolds['rc'] = det.open ? 'open' : 'closed'; saveSettingsDebounced(); } catch (e) { } });   // ★W177：RC 折叠记忆
         })();
-        /* ★W472/W473：Gemini OC / 注入设置整块的折叠三角/记忆 */
+        /* 保留 OpenCode 连接与注入设置的展开状态。 */
         (function () {
             ['oc', 'inject'].forEach(function (key) {
                 const det = document.getElementById(extensionName + '_' + key + '_fold');
                 if (!det || det.getAttribute('data-caret-bound') === '1') return;
                 det.setAttribute('data-caret-bound', '1');
-                const car = det.querySelector('.kimi-fold-caret');
-                const paint = () => { if (!car) return; car.classList.toggle('fa-caret-right', !det.open); car.classList.toggle('fa-caret-down', !!det.open); };
-                paint();
                 det.addEventListener('toggle', function () {
-                    paint();
                     try { if (!settings.uiFolds || typeof settings.uiFolds !== 'object') settings.uiFolds = {}; settings.uiFolds[key] = det.open ? 'open' : 'closed'; saveSettingsDebounced(); } catch (e) { }
                 });
             });
