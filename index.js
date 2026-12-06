@@ -5,10 +5,10 @@ import { saveSettings, saveSettingsDebounced, substituteParams, eventSource, eve
 //   这里改用命名空间取法：宿主没有那个名字时只是一个 `undefined` 属性，链接期永远安全。详见下方 ywEnsureSwipes。
 import * as ST_Script from "../../../../script.js";
 import { getLocalVariable, getGlobalVariable, setLocalVariable } from "../../../variables.js";
-import { toggleDrawer } from "../../../utils.js";
+import { toggleDrawer, regexFromString } from "../../../utils.js";
 import { yaml } from "../../../../lib.js";
 import { stTagMountSettings, setTagBoundaryProvider } from "./tag-fixer.js?b=v1.46.368";
-import { buildScenePlan, buildEffectiveScenePlan, normalizeSceneConfig, createSceneRuntime, makeOmitTagRegex } from './scene-boundary.js?b=v1.1.4';
+import { buildScenePlan, buildEffectiveScenePlan, normalizeSceneConfig, createSceneRuntime, makeOmitTagRegex } from './scene-boundary.js?b=v1.1.5';
 import { mountSceneBoundaryUI } from './scene-boundary-ui.js?b=v1.1.0';
 import * as ST_Regex from '../../regex/engine.js';
 import { mountApiPoolCard } from "./api-pool.js?b=v1.46.327";
@@ -383,7 +383,7 @@ function ywEnsureSwipesFallback(message) {
 /* ★W279b（2026-10-29 · 作者口令"推送记得升版本"）：1.46.147 → **1.46.148**（随 W279a 戳补救一起推；自更新触发靠本号 + manifest 成对升） */
 /* ★W288（2026-11-04 · 作者报「完整生成后又自己重来，横幅挂着 这次没生成出内容」）：1.46.148 → **1.46.149**
    （修 800ms 失败检查不取消 ⇒ 新一代开始后被旧定时器误判；见下方 __genSeq 注释） */
-const PLUGIN_VERSION = '1.46.465'; // 与 manifest.json version 同步。
+const PLUGIN_VERSION = '1.46.466'; // 与 manifest.json version 同步。
 const { RegexProvider, runRegexScript } = ST_Regex;
 console.log("[余温工具箱] v" + PLUGIN_VERSION + " 已加载（中/英/韩；兼容 ST 1.13 起（1.13.0 / 1.13.5 / 1.14.0 / …/ 1.19 逐档实证可加载，见 W142）× 旧WebView；标签修复拆分 tag-fixer.js）");
 const extensionName = "kimi_reasoning_injector";
@@ -5383,6 +5383,24 @@ function redrawSceneFolds(previousFold, currentFold) {
         } catch (error) {
             console.warn('[场记替换] 旧楼重新显示失败', id, error);
         }
+    }
+}
+
+function refreshTtSceneFolds() {
+    if (!window.__TAURITAVERN__ || !settings.enabled) return;
+    const plan = effectiveScenePlan();
+    if (!plan.ok || !plan.active) return;
+    const rule = getYuwenFoldRule();
+    if (!rule || !plan.regexTargets.includes(rule.findRegex)) return;
+    // TT 批量载入使用预设原始正则。对边界不同的楼使用宿主的单楼显示流程重画。
+    const originalFold = regexFromString(rule.findRegex);
+    const currentFold = RegexProvider.instance.get(rule.findRegex);
+    if (originalFold && currentFold) redrawSceneFolds(originalFold, currentFold);
+}
+
+if (window.__TAURITAVERN__) {
+    for (const event of [event_types.CHAT_CHANGED, event_types.MORE_MESSAGES_LOADED, event_types.APP_READY].filter(Boolean)) {
+        eventSource.on(event, refreshTtSceneFolds);
     }
 }
 

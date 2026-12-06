@@ -55,7 +55,7 @@
 // 阻断原则：必要目标缺失/重复/锚点歧义 → plan.ok=false，一个字都不改；场记引导"未启用/缺失"不再是硬阻断
 // （362：直接正文或已有模块不要求先开场记），只给 warning 与具体预览。
 
-export const SCENE_BOUNDARY_VERSION = '1.1.4';
+export const SCENE_BOUNDARY_VERSION = '1.1.5';
 
 /* ========================================================================
  * 小工具
@@ -1488,18 +1488,39 @@ export function makeOmitTagRegex(config) {
  * 派生边界正则（仅两条已知 find 串；导出仅为可测可验）
  * ===================================================================== */
 
+function boundaryOpenerEnd(text, afterName) {
+  if (text[afterName] === '>') return afterName + 1;
+  if (!/\s/.test(text[afterName] || '')) return -1;
+  let quote = '';
+  for (let i = afterName + 1; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === '<') return -1; // 不把损坏的开标签延伸到下一段。
+    if (quote) {
+      if (ch === quote) quote = '';
+    } else if (ch === '"' || ch === "'") {
+      quote = ch;
+    } else if (ch === '>') {
+      return text.slice(afterName, i).trimEnd().endsWith('/') ? -1 : i + 1;
+    }
+  }
+  return -1;
+}
+
 /**
- * 在文本里找"第一个非代码/非反引号真标签"的下标。
+ * 找到第一个实际输出标签或写前笔记的明确结束位置。
  * 语义与工具箱 360 的口径一致：围栏代码块（含流式未闭合）、行内反引号段、紧邻反引号的标签都不算真标签。
  * @param {string} str
  * @param {string[]} tagNames 形如 ['scene','开场']
  * @param {number} from
+ * @param {boolean} useYuwenClose
  * @returns {number} 下标；找不到返回 -1
  */
-export function findFirstRealTag(str, tagNames, from) {
-  const openers = (tagNames || []).map(t => '<' + t.toLowerCase() + '>');
+export function findFirstRealTag(str, tagNames, from, useYuwenClose = false) {
+  const openers = (tagNames || []).map(t => '<' + t.toLowerCase());
   const n = str.length;
   let i = Math.max(0, from | 0);
+  const firstText = useYuwenClose && i === 0 ? str.search(/\S/) : -1;
+  let yuwenOpen = false;
   let inFence = false;
   let fenceChar = '';
   let fenceLen = 0;
@@ -1573,9 +1594,17 @@ export function findFirstRealTag(str, tagNames, from) {
     }
     lineStart = false;
     if (ch === '<' && inlineRun === 0) {
+      if (i === firstText && str.slice(i, i + 7).toLowerCase() === '<yuwen>' && str[i + 7] !== '\x60') {
+        yuwenOpen = true;
+      } else if (yuwenOpen && str.slice(i, i + 8).toLowerCase() === '</yuwen>' && str[i + 8] !== '\x60') {
+        let after = i + 8;
+        while (after < n && /\s/.test(str[after])) after++;
+        return after;
+      }
       for (const op of openers) {
         if (str.slice(i, i + op.length).toLowerCase() === op) {
-          const after = i + op.length;
+          const after = boundaryOpenerEnd(str, i + op.length);
+          if (after < 0) continue;
           const prev = i > 0 ? str[i - 1] : '';
           const next = after < n ? str[after] : '';
           if (prev !== '`' && next !== '`') return i; // 真标签
@@ -1638,7 +1667,7 @@ export function createBoundaryRegExp(findRegexString, opts) {
           matchStart = nl + 1;
         }
       }
-      const b = findFirstRealTag(str, tags, matchStart);
+      const b = findFirstRealTag(str, tags, matchStart, true);
       if (b < 0) return fail();
       const value = str.slice(matchStart, b);
       const result = [value];
