@@ -27,7 +27,7 @@
 //                                                        installRegexProvider, boundaryMarkers, snapshot}
 //     · installPromptManager(pm) 会顺带（幂等）调用 installPromptCollection(pm)——主 Agent 只装这一个即可。
 //   makeOmitTagRegex(config)                         -> 规范临时正则规则对象 | null（omitTag!==true / 无可用 tag 时 null）
-//   createBoundaryRegExp(findRegexString, {tags})    -> RegExp 子类实例 | null（导出仅为了可测可验）
+//   createBoundaryRegExp(findRegexString, {tags, displayTag})    -> RegExp 子类实例 | null（导出仅为了可测可验）
 //
 // 语义速记（362 修订，与作者拍板一致）：
 //   mode='content'：原场记提示词只是【本轮关闭】不是删除——原内容与顺序一字不动（plan changes 用显式 kind='disabled'，
@@ -1497,6 +1497,7 @@ export function findFirstRealTag(str, tagNames, from, useYuwenClose = false) {
   const n = str.length;
   let i = Math.max(0, from | 0);
   const firstText = useYuwenClose && i === 0 ? str.search(/\S/) : -1;
+  if (openers.length === 0 && (firstText < 0 || str.slice(firstText, firstText + 7).toLowerCase() !== '<yuwen>')) return -1;
   let yuwenOpen = false;
   let inFence = false;
   let fenceChar = '';
@@ -1602,7 +1603,7 @@ export function findFirstRealTag(str, tagNames, from, useYuwenClose = false) {
  * 捕获组结构保持：折叠串的第 1 组 = 整个被折叠前缀；replaceString 的 $1 与折叠 HTML 原样生效。
  * 每次调用都新建实例，不共享 lastIndex，不污染任何缓存。
  * @param {string} findRegexString
- * @param {{tags?:string[]}} opts
+ * @param {{tags?:string[], displayTag?:string}} opts
  * @returns {RegExp|null}
  */
 export function createBoundaryRegExp(findRegexString, opts) {
@@ -1618,6 +1619,8 @@ export function createBoundaryRegExp(findRegexString, opts) {
   } else {
     return null;
   }
+  // 界面只按当前分界；发送历史的剥离规则保留对旧楼和显式笔记结尾的兼容。
+  const displayTags = hasGroup1 && opts?.displayTag ? [opts.displayTag] : null;
 
   class BoundaryRegExp extends RegExp {
     // TT checks the native pattern's required literals before invoking custom exec.
@@ -1644,7 +1647,14 @@ export function createBoundaryRegExp(findRegexString, opts) {
           matchStart = nl + 1;
         }
       }
-      const b = findFirstRealTag(str, tags, matchStart, true);
+      let b;
+      if (displayTags) {
+        // 成对的 yuwen 只用来跳过其中引用的标签，结束符本身不能创建折叠。
+        const notesEnd = findFirstRealTag(str, [], matchStart, true);
+        b = findFirstRealTag(str, displayTags, notesEnd < 0 ? matchStart : notesEnd);
+      } else {
+        b = findFirstRealTag(str, tags, matchStart, true);
+      }
       if (b < 0) return fail();
       const value = str.slice(matchStart, b);
       const result = [value];
@@ -1959,7 +1969,7 @@ export function createSceneRuntime(deps) {
         if (!plan) return origGet.apply(this, args);
         const targets = plan.regexTargets || [];
         if (typeof regexString === 'string' && targets.indexOf(regexString) >= 0) {
-          const derived = createBoundaryRegExp(regexString, { tags: plan.boundaryTags });
+          const derived = createBoundaryRegExp(regexString, { tags: plan.boundaryTags, displayTag: plan.boundaryTag });
           if (derived) return derived; // 每次 get 新实例：零 lastIndex/缓存污染
         }
         return origGet.apply(this, args);
