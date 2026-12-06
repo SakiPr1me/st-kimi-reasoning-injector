@@ -8,8 +8,8 @@ import { getLocalVariable, getGlobalVariable, setLocalVariable } from "../../../
 import { toggleDrawer, regexFromString } from "../../../utils.js";
 import { yaml } from "../../../../lib.js";
 import { stTagMountSettings, setTagBoundaryProvider } from "./tag-fixer.js?b=v1.46.368";
-import { buildScenePlan, buildEffectiveScenePlan, normalizeSceneConfig, createSceneRuntime, makeOmitTagRegex } from './scene-boundary.js?b=v1.1.5';
-import { mountSceneBoundaryUI } from './scene-boundary-ui.js?b=v1.1.0';
+import { buildScenePlan, buildEffectiveScenePlan, normalizeSceneConfig, createSceneRuntime, makeOmitTagRegex } from './scene-boundary.js?b=v1.1.6';
+import { mountSceneBoundaryUI } from './scene-boundary-ui.js?b=v1.1.1';
 import * as ST_Regex from '../../regex/engine.js';
 import { mountApiPoolCard } from "./api-pool.js?b=v1.46.327";
 import { injectRouteProbe, inspectResponse as inspectRouteResponse } from "./route-monitor.js";
@@ -383,7 +383,7 @@ function ywEnsureSwipesFallback(message) {
 /* ★W279b（2026-10-29 · 作者口令"推送记得升版本"）：1.46.147 → **1.46.148**（随 W279a 戳补救一起推；自更新触发靠本号 + manifest 成对升） */
 /* ★W288（2026-11-04 · 作者报「完整生成后又自己重来，横幅挂着 这次没生成出内容」）：1.46.148 → **1.46.149**
    （修 800ms 失败检查不取消 ⇒ 新一代开始后被旧定时器误判；见下方 __genSeq 注释） */
-const PLUGIN_VERSION = '1.46.466'; // 与 manifest.json version 同步。
+const PLUGIN_VERSION = '1.46.467'; // 与 manifest.json version 同步。
 const { RegexProvider, runRegexScript } = ST_Regex;
 console.log("[余温工具箱] v" + PLUGIN_VERSION + " 已加载（中/英/韩；兼容 ST 1.13 起（1.13.0 / 1.13.5 / 1.14.0 / …/ 1.19 逐档实证可加载，见 W142）× 旧WebView；标签修复拆分 tag-fixer.js）");
 const extensionName = "kimi_reasoning_injector";
@@ -5225,7 +5225,6 @@ function getPresetNames() {
 let sceneBoundaryUi = null;
 let scenePlanCache = null;
 let effectiveSceneCache = null;
-const sceneBoundaryHistory = new Map();
 function effectiveScenePlan() {
     const name = getCurrentPresetName() || '';
     const config = readSceneBoundaryConfig();
@@ -5235,12 +5234,7 @@ function effectiveScenePlan() {
     const signature = JSON.stringify([name, config, order]);
     if (effectiveSceneCache?.signature === signature && effectiveSceneCache.prompts === prompts
         && effectiveSceneCache.regexScripts === regexScripts) return effectiveSceneCache.plan;
-    const tags = sceneBoundaryHistory.get(name) || new Set();
-    const plan = buildEffectiveScenePlan({ prompts, order, regexScripts, config,
-        resolvePromptId: ywResolvedPromptId, historyTags: [...tags] });
-    if (plan.ok && plan.manualEnabled && plan.outputTag && !['scene', 'content', 'critique'].includes(plan.outputTag)) {
-        tags.add(plan.outputTag); sceneBoundaryHistory.set(name, tags);
-    }
+    const plan = buildEffectiveScenePlan({ prompts, order, regexScripts, config, resolvePromptId: ywResolvedPromptId });
     effectiveSceneCache = { signature, prompts, regexScripts, plan };
     return plan;
 }
@@ -5257,7 +5251,7 @@ function scenePlanFor(config = readSceneBoundaryConfig()) {
     if (scenePlanCache && scenePlanCache.name === name && scenePlanCache.config === config
         && scenePlanCache.prompts === prompts && scenePlanCache.order === order && scenePlanCache.regexScripts === regexScripts) return scenePlanCache.plan;
     const plan = buildEffectiveScenePlan({ prompts, order, regexScripts, config: { ...config, enabled: true },
-        resolvePromptId: ywResolvedPromptId, historyTags: [...(sceneBoundaryHistory.get(name || '') || [])] });
+        resolvePromptId: ywResolvedPromptId });
     scenePlanCache = { name, config, prompts, order, regexScripts, plan };
     return plan;
 }
@@ -5305,35 +5299,11 @@ function foldMarkerIndex(text, markers) {
     }
     return first;
 }
-function reopenSceneAfterBoundaryOff() {
-    const picked = selectStrictPromptScenario(oai_settings?.prompt_order);
-    const prompts = oai_settings?.prompts;
-    if (!picked.ok || !Array.isArray(prompts)) return false;
-    const rows = picked.scenario.order;
-    const resolved = ywResolvedPromptId(YW_PRESET_ID.scene);
-    let matches = prompts.filter(prompt => prompt?.identifier === resolved && prompt.marker !== true);
-    if (!matches.length) {
-        matches = prompts.filter(prompt => prompt?.marker !== true && typeof prompt?.content === 'string'
-            && /\{\{setvar::scene_mod::\s*[^}\s]/.test(prompt.content)
-            && rows.some(row => row?.identifier === prompt.identifier));
-    }
-    if (matches.length !== 1) return false;
-    const id = matches[0].identifier;
-    const targets = rows.filter(row => row?.identifier === id);
-    if (targets.length !== 1 || typeof targets[0].enabled !== 'boolean') return false;
-    if (targets[0].enabled) return true;
-    writePromptToggles({ [id]: true }, picked.scenario);
-    if (settings.inlineInsertSavePreset === true) {
-        ywUnifiedConsole?.presets?.requestPresetSave('yw-scene-boundary-off');
-    }
-    return true;
-}
 async function saveSceneBoundaryConfig(raw, expectedPreset) {
     const name = getCurrentPresetName();
     if (!name || (expectedPreset && expectedPreset !== name)) return false;
     await ensureScenePromptHook();
     if (name !== getCurrentPresetName()) return false;
-    const wasEnabled = readSceneBoundaryConfig()?.enabled === true;
     const normalized = normalizeSceneConfig(raw);
     scenePlanCache = null; effectiveSceneCache = null;
     if (raw.enabled && (!normalized.ok || !scenePlanFor(raw).ok)) return false;
@@ -5344,9 +5314,6 @@ async function saveSceneBoundaryConfig(raw, expectedPreset) {
     Object.defineProperty(next, name, { value: normalized.config, enumerable: true, configurable: true, writable: true });
     settings.sceneBoundaryByPreset = next;
     scenePlanCache = null; effectiveSceneCache = null;
-    if (wasEnabled && normalized.config.enabled === false && !reopenSceneAfterBoundaryOff()) {
-        try { toastr.warning('功能已关闭，但没有找到唯一的开幕场记条目，请检查预设开关。'); } catch (e) { }
-    }
     saveSettingsDebounced();
     if (previousFold) {
         const currentFold = RegexProvider.instance.get(foldRule.findRegex);
@@ -5356,7 +5323,7 @@ async function saveSceneBoundaryConfig(raw, expectedPreset) {
 }
 
 const YW_SCENE_DISPLAY_RERENDER = 'yw-scene-display';
-function redrawSceneFolds(previousFold, currentFold) {
+function redrawSceneFolds(previousFold, currentFold, rows = document.querySelectorAll('#chat .mes[mesid]')) {
     const boundary = (regex, text) => {
         const lastIndex = regex.lastIndex;
         try {
@@ -5365,13 +5332,13 @@ function redrawSceneFolds(previousFold, currentFold) {
         } finally { regex.lastIndex = lastIndex; }
     };
     // 只重画当前页面里折叠位置变化的助手楼，原聊天和正则不写盘。
-    for (const row of document.querySelectorAll('#chat .mes[mesid]')) {
+    for (const row of rows) {
         const id = Number(row.getAttribute('mesid'));
         const msg = ST_Script.chat?.[id];
         if (!msg || msg.is_user || msg.is_system || id === ST_Script.streamingProcessor?.messageId) continue;
         const el = row.querySelector('.mes_text');
         if (!el || el.querySelector('#curEditTextarea, .yw-dbl-edit-input')) continue;
-        const text = msg.extra?.display_text ?? msg.mes;
+        const text = msg.extra?.display_text || msg.mes;
         if (typeof text !== 'string' || boundary(previousFold, text) === boundary(currentFold, text)) continue;
         try {
             if (typeof ST_Script.updateMessageBlock === 'function') ST_Script.updateMessageBlock(id, msg);
@@ -5386,7 +5353,7 @@ function redrawSceneFolds(previousFold, currentFold) {
     }
 }
 
-function refreshTtSceneFolds() {
+function refreshTtSceneFolds(rows) {
     if (!window.__TAURITAVERN__ || !settings.enabled) return;
     const plan = effectiveScenePlan();
     if (!plan.ok || !plan.active) return;
@@ -5395,13 +5362,40 @@ function refreshTtSceneFolds() {
     // TT 批量载入使用预设原始正则。对边界不同的楼使用宿主的单楼显示流程重画。
     const originalFold = regexFromString(rule.findRegex);
     const currentFold = RegexProvider.instance.get(rule.findRegex);
-    if (originalFold && currentFold) redrawSceneFolds(originalFold, currentFold);
+    if (originalFold && currentFold) redrawSceneFolds(originalFold, currentFold, rows);
+}
+
+let ttSceneFoldMountRegistered = false;
+function registerTtSceneFoldMount() {
+    if (ttSceneFoldMountRegistered) return true;
+    const surface = window.__TAURITAVERN__?.api?.chatSurface;
+    if (!surface?.isManagedOwnershipRequired?.() || typeof surface.registerParticipant !== 'function') return false;
+    try {
+        surface.registerParticipant('yuwen-scene-fold', {
+            didMount({ element, signal }) {
+                // 已提交的单楼走原生重画。滚动重挂不会发送 CHAT_CHANGED 或 MORE_MESSAGES_LOADED。
+                queueMicrotask(() => {
+                    if (!signal.aborted && element.isConnected) refreshTtSceneFolds([element]);
+                });
+            },
+        });
+    } catch (error) {
+        console.warn('[场记替换] 无法接入 TT 楼层挂载', error);
+        return false;
+    }
+    ttSceneFoldMountRegistered = true;
+    return true;
 }
 
 if (window.__TAURITAVERN__) {
-    for (const event of [event_types.CHAT_CHANGED, event_types.MORE_MESSAGES_LOADED, event_types.APP_READY].filter(Boolean)) {
-        eventSource.on(event, refreshTtSceneFolds);
+    registerTtSceneFoldMount();
+    for (const event of [event_types.CHAT_CHANGED, event_types.MORE_MESSAGES_LOADED].filter(Boolean)) {
+        eventSource.on(event, () => { if (!ttSceneFoldMountRegistered) refreshTtSceneFolds(); });
     }
+    if (event_types.APP_READY) eventSource.on(event_types.APP_READY, () => {
+        registerTtSceneFoldMount();
+        refreshTtSceneFolds();
+    });
 }
 
 /** 当前选中的预设名（DOM 直读选中项 text；兜底 oai_settings.preset_settings_openai；都没有 = null） */

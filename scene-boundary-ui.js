@@ -329,7 +329,7 @@ export function createSceneBoundaryCore(deps, hooks = {}) {
             if (!got.ok) { state.status = '关闭没有成功，可以再试一次。'; notify(); return; }
             state.effective = readConfigSafe();
             if (state.draft) state.draft.enabled = false;       // 草稿跟着关（避免之后「应用」又把功能顶开）
-            state.status = '已关闭替换功能，恢复开幕场记。';
+            state.status = '已关闭替换，恢复跟随预设。';
             notify();
             return;
         }
@@ -569,7 +569,7 @@ export function mountSceneBoundaryUI(host, deps) {
 
     const body = el('div', 'ywsb-body');
     body.id = uid + '-body';
-    const lead = el('p', 'kimi-hint ywsb-lead', '每轮临时生效，取消总勾选后自动打开开幕场记。');
+    const lead = el('p', 'kimi-hint ywsb-lead', '勾选后应用替换，取消后发送和思维链折叠恢复跟随预设。');
     const effLine = el('div', 'kimi-hint ywsb-effective');
     effLine.setAttribute('role', 'status');
     const sep1 = el('div', 'kimi-sep');
@@ -613,7 +613,7 @@ export function mountSceneBoundaryUI(host, deps) {
     tagInput.id = uid + '-tag';
     tagInput.placeholder = '填已缝入模块的标签';
     tagInput.setAttribute('autocomplete', 'off');
-    const tagHint = el('p', 'kimi-hint', '将原有<scene>的条目（包括格式条目）和正则都改成你的标签，你不需要额外修改');
+    const tagHint = el('p', 'kimi-hint', '填写模块开头的标签。启用后，提示词和思维链折叠会按这个标签处理。');
     tagRow.append(tagLabel, tagInput, tagHint);
     const pasteRow = el('div', 'ywsb-field');
     const pasteLabel = el('label', 'kimi-label', '完整模块内容');
@@ -750,7 +750,7 @@ export function mountSceneBoundaryUI(host, deps) {
         // 模式说明就地换行（不动任何输入框）；发送开关随 replaceBlock 整块隐藏，勾选态照常同步
         modeHint.textContent = vis.mode === 'content'
             ? '直接正文：本轮关闭开幕场记（原件保留，不做改动），format 的 scene_mod 变量行照常保留。'
-            : '替换模块：本轮换用新分界；原场记与模块内容的发送由下面的开关决定。';
+            : '替换模块：用新标签分隔思维链和正文。原场记与模块内容怎么发送，见下方开关。';
         if (chkClose.input.checked !== vis.closeScene) chkClose.input.checked = vis.closeScene;
         if (chkOmit.input.checked !== vis.omitTag) chkOmit.input.checked = vis.omitTag;
         chkClose.input.disabled = s.busy > 0 || s.dead;

@@ -11,7 +11,7 @@
 //                                                     guideId, formatId, worldId, chainIds,
 //                                                     closeGuide, collectionInsert, ...}
 //                                                     （1.0.x 手动语义原样保留；UI 手动预览继续用它）
-//   buildEffectiveScenePlan({prompts, order, regexScripts, config, resolvePromptId?, historyTags?})
+//   buildEffectiveScenePlan({prompts, order, regexScripts, config, resolvePromptId?})
 //                                                    -> raw 全字段 + {active, sceneEnabled, critiqueEnabled,
 //                                                     manualEnabled, boundaryTag, outputTag, critiqueTag, mode}
 //                                                     自动分界唯一入口：按 order 100001 实况决定首边界——
@@ -1018,7 +1018,7 @@ function identifyCritiquePrompt(prompts, resolvePromptId, warnings) {
   return { prompt: null };
 }
 
-/** 标签集合合并去重（保序）；只收非空字符串。historyTags 只并入边界集合，绝不影响任何编辑判定。 */
+/** 标签集合合并去重（保序）；只收非空字符串。 */
 function mergeTagList(...lists) {
   const out = [];
   for (const list of lists) {
@@ -1039,18 +1039,15 @@ function mergeTagList(...lists) {
  *      不强改模块 tag / closeScene（manual 的 format/omit/贴入模块/关闭场记决定全部保留）。
  *   ② manual enabled 且 mode=replace → 首边界 = 手动标签（1.0.x replace 语义）。
  *      manual enabled 且 mode=content → 首边界 content（1.0.x content 语义）。
- *   ③ 否则 scene 开 → 原 scene 路径（active=false；历史边界集合非空时仅加宽派生正则边界、零编辑）；
+ *   ③ 否则 scene 开 → 原 scene 路径（保留预设默认折叠兼容，不改提示词）；
  *      scene 关 → 自动 content（没有 manual 配置也生效；不要求场记引导开启；用合成 content 模式复用 raw）。
  *
  * config 永远回"手动保存配置"（归一化后；自动路径 enabled 保持 false——不会让 makeOmitTagRegex 自动启用；
  * manual replace 时回 raw 解析后的 config，tag 已按贴入模块解析，与 1.0.x provider 读法一致）。
- * 历史边界集合（只并入 boundaryTags，派生正则/折叠标记用；findFirstRealTag 本就取最早，绝不参与编辑判定）：
- *   固定候选 critique/scene/content + main 按 preset 维护的已验证 historyTags + 手动配置保留 tag
- *   （即使 enabled=false——刷新后手动已关也不能只 scene，否则旧自定义首标签的历史思考泄漏；
- *   只收合法 tag 名且非 critique）。main 历史 map 只存当前成功 tag，更早的随改随丢（明确边界，不加配置）。
+ * 自定义标签在启用替换时参与折叠，关闭后只保存设置。
  *
  * @param {{prompts?:array, order?:array|object, regexScripts?:array, config?:object,
- *          resolvePromptId?:Function, historyTags?:string[]}} input
+ *          resolvePromptId?:Function}} input
  * @returns {object} raw plan 全字段 + {active, sceneEnabled, critiqueEnabled, manualEnabled,
  *          boundaryTag, outputTag, critiqueTag, mode}
  */
@@ -1059,10 +1056,6 @@ export function buildEffectiveScenePlan(input) {
   const prompts = Array.isArray(inp.prompts) ? inp.prompts.filter(p => p && typeof p === 'object') : [];
   const enabledMap = new Map(resolveOrderList(inp.order).map(o => [o.identifier, o.enabled]));
   const regexScripts = Array.isArray(inp.regexScripts) ? inp.regexScripts : [];
-  const historyTags = Array.isArray(inp.historyTags)
-    ? inp.historyTags.filter(t => typeof t === 'string' && t.trim() !== '').map(t => t.trim())
-    : [];
-
   const norm = (isPlainObject(inp.config) && inp.config.ok && inp.config.config)
     ? inp.config
     : normalizeSceneConfig(isPlainObject(inp.config) ? inp.config : {});
@@ -1127,22 +1120,6 @@ export function buildEffectiveScenePlan(input) {
   const critiqueOpen = critiquePrompt ? '<' + critiqueTag + '>' : null;
   const critiqueEnabled = !!(critiquePrompt && enabledOf(enabledMap, critiquePrompt.identifier));
 
-  // ---- 历史边界集合（只用于派生正则/折叠标记的边界集合，绝不参与任何编辑判定）----
-  // 来源①：main 按 preset 内存维护的"已验证 tag"（historyTags 参数）；
-  // 来源②：手动配置里保留的 tag——即使 enabled=false 也并入（刷新后手动已关，不能只 scene，
-  //         否则旧自定义首标签的历史思考会泄漏）。只并已验证合法 tag：TAG_NAME_RE 且不在 TAG_DENY，
-  //         且不是 critique（critique 由 critiqueEnabled 与主历史表负责）。
-  // 边界（明确）：main 历史 map 只存当前成功 tag，用户多次改 tag 重开后更早的 tag 不再保留——
-  // 那些轮次按"找不到更早标签"回退原正则行为，不为追旧历史无限加配置。
-  let configHistoryTag = null;
-  if (cfg && typeof cfg.tag === 'string') {
-    const t = cfg.tag.trim();
-    if (t !== '' && TAG_NAME_RE.test(t) && !TAG_DENY.has(t.toLowerCase()) && t.toLowerCase() !== 'critique') {
-      configHistoryTag = t;
-    }
-  }
-  const historySet = mergeTagList(historyTags, configHistoryTag ? [configHistoryTag] : []);
-
   // ---- sceneEnabled = 有效是否发送 scene：场记在且启用，且 manual 没有关它（critique 不改 closeScene）----
   const manualClosesScene = manualEnabled && (cfg.mode === 'content' || (cfg.mode === 'replace' && cfg.closeScene !== false));
   const sceneEnabled = !!(guide && guideOrderEnabled) && !manualClosesScene;
@@ -1169,7 +1146,7 @@ export function buildEffectiveScenePlan(input) {
       guideId: guide.identifier,
     };
     // critiqueTag 为 null（本预设没有点评提示词）时 mergeTagList 只收非空字符串，不会派生出 <null>。
-    const tags = mergeTagList([critiqueTag], ['scene', 'content'], historySet);
+    const tags = mergeTagList([critiqueTag], ['scene', 'content']);
     const softErrors = [];
     const softChanges = [];
     const targets = collectRegexTargets(regexScripts, tags, softErrors, softChanges);
@@ -1214,7 +1191,7 @@ export function buildEffectiveScenePlan(input) {
         chainIds: synth.chainIds,
         changes: synth.changes,
         promptEdits: synth.promptEdits,
-        boundaryTags: mergeTagList([critiqueTag], synth.boundaryTags, historySet),
+        boundaryTags: mergeTagList([critiqueTag], synth.boundaryTags),
         regexTargets: synth.regexTargets,
         closeGuide: synth.closeGuide,
         collectionInsert: synth.collectionInsert,
@@ -1269,7 +1246,7 @@ export function buildEffectiveScenePlan(input) {
       chainIds: raw.chainIds,
       changes: raw.changes,
       promptEdits: raw.promptEdits,
-      boundaryTags: mergeTagList([critiqueTag], raw.boundaryTags, ['content'], historySet),
+      boundaryTags: mergeTagList([critiqueTag], raw.boundaryTags, ['content']),
       regexTargets: raw.regexTargets,
       closeGuide: raw.closeGuide,
       collectionInsert: raw.collectionInsert,
@@ -1371,9 +1348,9 @@ export function buildEffectiveScenePlan(input) {
   let boundaryTags;
   if (raw) {
     regexTargets = raw.regexTargets;
-    boundaryTags = mergeTagList([critiqueTag], raw.boundaryTags, ['content'], historySet);
+    boundaryTags = mergeTagList([critiqueTag], raw.boundaryTags, ['content']);
   } else {
-    boundaryTags = mergeTagList([critiqueTag], ['scene', 'content'], historySet);
+    boundaryTags = mergeTagList([critiqueTag], ['scene', 'content']);
     regexTargets = collectRegexTargets(regexScripts, boundaryTags, errors, changes);
     if (errors.length > 0) {
       return skeleton({
