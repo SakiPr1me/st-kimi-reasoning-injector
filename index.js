@@ -8,8 +8,8 @@ import { getLocalVariable, getGlobalVariable, setLocalVariable } from "../../../
 import { toggleDrawer, regexFromString } from "../../../utils.js";
 import { yaml } from "../../../../lib.js";
 import { stTagMountSettings, setTagBoundaryProvider } from "./tag-fixer.js?b=v1.46.368";
-import { buildScenePlan, buildEffectiveScenePlan, normalizeSceneConfig, createSceneRuntime, makeOmitTagRegex } from './scene-boundary.js?b=v1.1.8';
-import { mountSceneBoundaryUI } from './scene-boundary-ui.js?b=v1.1.2';
+import { buildScenePlan, buildEffectiveScenePlan, normalizeSceneConfig, createSceneRuntime, makeOmitTagRegex } from './scene-boundary.js?b=v1.1.9';
+import { mountSceneBoundaryUI } from './scene-boundary-ui.js?b=v1.1.3';
 import * as ST_Regex from '../../regex/engine.js';
 import { mountApiPoolCard } from "./api-pool.js?b=v1.46.327";
 import { injectRouteProbe, inspectResponse as inspectRouteResponse } from "./route-monitor.js";
@@ -383,7 +383,7 @@ function ywEnsureSwipesFallback(message) {
 /* ★W279b（2026-10-29 · 作者口令"推送记得升版本"）：1.46.147 → **1.46.148**（随 W279a 戳补救一起推；自更新触发靠本号 + manifest 成对升） */
 /* ★W288（2026-11-04 · 作者报「完整生成后又自己重来，横幅挂着 这次没生成出内容」）：1.46.148 → **1.46.149**
    （修 800ms 失败检查不取消 ⇒ 新一代开始后被旧定时器误判；见下方 __genSeq 注释） */
-const PLUGIN_VERSION = '1.46.470'; // 与 manifest.json version 同步。
+const PLUGIN_VERSION = '1.46.473'; // 与 manifest.json version 同步。
 const { RegexProvider, runRegexScript } = ST_Regex;
 console.log("[余温工具箱] v" + PLUGIN_VERSION + " 已加载（中/英/韩；兼容 ST 1.13 起（1.13.0 / 1.13.5 / 1.14.0 / …/ 1.19 逐档实证可加载，见 W142）× 旧WebView；标签修复拆分 tag-fixer.js）");
 const extensionName = "kimi_reasoning_injector";
@@ -591,8 +591,8 @@ const UI = {
         dsModeLabel: "Deepseek思维链开关：", dsNative: "原生思维链", dsDisabled: "正文思维链(thinking disabled)",
         dsEffortLabel: "Deepseek思考强度：", dsEffortOff: "off（不注入，用 DeepSeek 默认 high）", dsEffortLow: "low（flash: low / pro: high）", dsEffortHigh: "high（flash: high / pro: high）", dsEffortXhigh: "xhigh（flash: high / pro: max）", dsEffortMax: "max（flash: max / pro: max）",
         k3EffortLabel: "Kimi3 思考强度：", k3EffortOff: "off（不注入，用 K3 默认 max）", k3EffortLow: "low（思考快）", k3EffortHigh: "high", k3EffortMax: "max（思考最久）",
-        geminiThinkingLabel: "Vertex思考强度",
-        geminiThinkingHint: "（限TT酒馆）默认低，手动选择优先，切其它模型不注入。影响不显示的原生英文思考，据说模型觉得原生思考够了时会简写预设CoT？（不注入默认中，据说低更好破限，高/低哪个RP质量更好我没测过你自己试，坐等反馈）",
+        geminiThinkingLabel: "Gemini思考强度",
+        geminiThinkingHint: "Vertex JSON 直连请用 TT 酒馆。OpenAI 兼容中转是否应用档位，取决于中转是否支持。",
         geminiThinkingChoices: {"DEFAULT":"不注入","MINIMAL":"极低","LOW":"低","MEDIUM":"中","HIGH":"高","XHIGH":"超高"},
         injectLabel: "注入破限：", injectSettingsTitle: "注入设置", customModelsTitle: "自定义模型", injectStep1: "step 1：中破限·原生思维链夺舍（gemini需要关闭我）", injectStep2: "step 2：强破限·正文输出思维链夺舍（大多数渠道已失效，别选我）",
         injectTitle: "注入（模型/渠道/附加参数）", modelTitle: "模型参数", rerollTitle: "自动重Roll/截断（妙妙方法）", autoStopTitle: "自动截断", beautifyTitle: "思维链", presetUpdTitle: "预设更新器（更新时对比/保存自缝内容）", presetStoreTitle: "条目商店（上传/缝入条目/小剧场收藏）", playFavTitle: "小剧场收藏", playFavNow: "立即打开一次", playFavNotReady: "条目商店还没准备好（正在加载，或者这个包里没有它）—— 过一两秒再点一次。", playFavJumpFail: "商店打开了，但没能打开「收藏记录」—— 在商店里点一下「⭐ 收藏记录」。",
@@ -683,8 +683,8 @@ const UI = {
         dsModeLabel: "DeepSeek Thinking Mode: ", dsNative: "Native thinking", dsDisabled: "Body CoT (thinking disabled)",
         dsEffortLabel: "DeepSeek Effort: ", dsEffortOff: "off (no inject, DeepSeek default high)", dsEffortLow: "low (flash: low / pro: high)", dsEffortHigh: "high (flash: high / pro: high)", dsEffortXhigh: "xhigh (flash: high / pro: max)", dsEffortMax: "max (flash: max / pro: max)",
         k3EffortLabel: "Kimi3 Effort: ", k3EffortOff: "off (no inject, K3 default max)", k3EffortLow: "low (fast thinking)", k3EffortHigh: "high", k3EffortMax: "max (longest thinking)",
-        geminiThinkingLabel: "Vertex thinking level",
-        geminiThinkingHint: "(TauriTavern only) Defaults to Low. Manual choices take priority. No override when switching to other models. It affects hidden native English thinking. Does the model shorten the preset CoT when it has thought enough? (Without an override, the default is Medium. Low is said to work better for jailbreaks. I haven’t tested whether High or Low writes better RP. Try it and let me know.)",
+        geminiThinkingLabel: "Gemini thinking level",
+        geminiThinkingHint: "Use TauriTavern for direct Vertex JSON connections. OpenAI-compatible relays can receive thinking levels if they support them.",
         geminiThinkingChoices: {"DEFAULT":"No override","MINIMAL":"Minimal","LOW":"Low","MEDIUM":"Medium","HIGH":"High","XHIGH":"Extra high"},
         injectLabel: "Injection Modes: ", injectSettingsTitle: "Injection settings", customModelsTitle: "Custom models", injectStep1: "step 1: medium jailbreak - native CoT takeover (turn me off for gemini)", injectStep2: "step 2: strong jailbreak - body CoT takeover (defunct on most channels - don't pick me)",
         injectTitle: "Injection (Model / Channel / Extra Params)", modelTitle: "Model Settings", rerollTitle: "Auto Reroll / Truncate (the neat trick)", autoStopTitle: "Auto-Stop", beautifyTitle: "Chain of Thought", presetUpdTitle: "Preset Updater (Compare on Update / Save Stitched Content)", presetStoreTitle: "Entry Store (Upload / Stitch Entries / Theater Favorites)", playFavTitle: "Play favorites", playFavNow: "Open once", playFavNotReady: "The entry store isn't ready yet (still loading, or not included in this build) — try again in a second.", playFavJumpFail: "The store opened but the favorites view did not — click the ⭐ favorites button in the store.",
@@ -772,8 +772,8 @@ const UI = {
         dsModeLabel: "DeepSeek 사고 모드: ", dsNative: "네이티브 사고", dsDisabled: "본문 CoT (thinking disabled)",
         dsEffortLabel: "DeepSeek 강도: ", dsEffortOff: "off (주입 안 함, DeepSeek 기본 high)", dsEffortLow: "low (flash: low / pro: high)", dsEffortHigh: "high (flash: high / pro: high)", dsEffortXhigh: "xhigh (flash: high / pro: max)", dsEffortMax: "max (flash: max / pro: max)",
         k3EffortLabel: "Kimi3 강도: ", k3EffortOff: "off (주입 안 함, K3 기본 max)", k3EffortLow: "low (빠른 사고)", k3EffortHigh: "high", k3EffortMax: "max (가장 긴 사고)",
-        geminiThinkingLabel: "Vertex 추론 강도",
-        geminiThinkingHint: "(TauriTavern 전용) 기본값은 낮음이며 수동 선택이 우선합니다. 다른 모델로 전환하면 적용하지 않습니다. 화면에 표시되지 않는 모델의 자체 영어 추론에 영향을 줍니다. 자체 추론이 충분하면 프리셋 CoT를 짧게 쓴다는 말도 있나요? (설정을 적용하지 않으면 기본값은 중간입니다. 낮음이 제한을 풀기 더 쉽다는 말도 있어요. 높음과 낮음 중 어느 쪽이 RP를 더 잘 쓰는지는 테스트하지 않았어요. 직접 써 보시고 알려 주세요.)",
+        geminiThinkingLabel: "Gemini 추론 강도",
+        geminiThinkingHint: "Vertex JSON 직접 연결에는 TauriTavern을 사용하세요. OpenAI 호환 중계의 추론 강도 적용은 중계 지원 여부에 따라 달라집니다.",
         geminiThinkingChoices: {"DEFAULT":"덮어쓰지 않음","MINIMAL":"최소","LOW":"낮음","MEDIUM":"중간","HIGH":"높음","XHIGH":"매우 높음"},
         injectLabel: "주입 모드: ", injectSettingsTitle: "주입 설정", customModelsTitle: "사용자 정의 모델", injectStep1: "step 1: 중간 탈옥·네이티브 CoT 탈취 (gemini는 끄세요)", injectStep2: "step 2: 강한 탈옥·본문 CoT 탈취 (대부분 채널에서 무효 — 고르지 마세요)",
         injectTitle: "주입 (모델/채널/추가 파라미터)", modelTitle: "모델 설정", rerollTitle: "자동 reroll/중단 (꿀팁 방법)", autoStopTitle: "자동 중단", beautifyTitle: "사고 과정", presetUpdTitle: "프리셋 업데이터 (업데이트 시 비교/이어붙인 내용 저장)", presetStoreTitle: "항목 상점 (업로드/항목 이어붙이기/소극장 즐겨찾기)", playFavTitle: "소극장 즐겨찾기", playFavNow: "한 번 열기", playFavNotReady: "항목 상점이 아직 준비되지 않았습니다(불러오는 중이거나 이 빌드에 없음) — 잠시 후 다시 눌러 주세요.", playFavJumpFail: "상점은 열렸지만 즐겨찾기를 열지 못했습니다 — 상점에서 ⭐ 즐겨찾기 버튼을 눌러 주세요.",
@@ -1096,7 +1096,14 @@ if (settings.customModels === undefined) settings.customModels = defaultSettings
 if (settings.customModelSelection === undefined) settings.customModelSelection = defaultSettings.customModelSelection;
 if (settings.reasoningContent === undefined) settings.reasoningContent = defaultSettings.reasoningContent;
 if (settings.reasoningEffort === undefined) settings.reasoningEffort = defaultSettings.reasoningEffort;
-if (!['DEFAULT', 'MINIMAL', 'LOW', 'MEDIUM', 'HIGH', 'XHIGH'].includes(settings.geminiThinkingLevel)) settings.geminiThinkingLevel = defaultSettings.geminiThinkingLevel;
+// 已有设置统一迁移到低档一次，之后保留用户手选的档位。
+if (settings.geminiThinkingLowMigrated !== true) {
+    settings.geminiThinkingLevel = defaultSettings.geminiThinkingLevel;
+    settings.geminiThinkingLowMigrated = true;
+    saveSettingsDebounced();
+} else if (!['DEFAULT', 'MINIMAL', 'LOW', 'MEDIUM', 'HIGH', 'XHIGH'].includes(settings.geminiThinkingLevel)) {
+    settings.geminiThinkingLevel = defaultSettings.geminiThinkingLevel;
+}
 if (settings.rerollNewBranchGate === undefined) settings.rerollNewBranchGate = defaultSettings.rerollNewBranchGate; // v1.37.66（§BA 通用门：老用户升级补默认 true）
 if (settings.rerollOnEnglishThinking === undefined) settings.rerollOnEnglishThinking = defaultSettings.rerollOnEnglishThinking;
 if (settings.rerollOnNoThinking === undefined) settings.rerollOnNoThinking = defaultSettings.rerollOnNoThinking;
@@ -1658,11 +1665,28 @@ function applyTtVertexThinkingLevel(request, level) {
     }
 }
 
+function applyCustomGeminiThinkingLevel(request, level) {
+    try {
+        const raw = request.custom_include_body;
+        const parsed = typeof raw === 'string' ? yaml.parse(raw) : raw;
+        const entries = Array.isArray(parsed) ? parsed : [parsed];
+        const maps = entries.filter(entry => entry != null && typeof entry === 'object' && !Array.isArray(entry));
+        if (maps.length !== entries.filter(entry => entry != null).length) return;
+        const params = Object.fromEntries(maps.flatMap(Object.entries));
+        params.reasoning_effort = level.toLowerCase();
+        request.custom_include_body = JSON.stringify(params);
+    } catch {
+        console.warn('[余温工具箱] Gemini 思考强度未写入附加参数。');
+    }
+}
+
 function onSettingsReady(generateData) {
-    if (settings.enabled === true && ywGeminiThinkingActive && generateData) {
-        const levels = ywGeminiThinkingLevels(generateData.chat_completion_source, generateData.model);
+    if (settings.enabled === true && generateData) {
+        const levels = ywGeminiThinkingLevels(generateData.chat_completion_source, generateData.model, generateData.custom_api_format);
         const level = ywGeminiEffectiveLevel(levels);
-        if (level !== 'DEFAULT') {
+        if (level !== 'DEFAULT' && generateData.chat_completion_source === 'custom') {
+            applyCustomGeminiThinkingLevel(generateData, level);
+        } else if (level !== 'DEFAULT') {
             // 2.5 使用宿主的预算映射。3/4 使用显式档位，避免旧宿主把 3.1 Pro 的中档映射到低档。
             const model = String(generateData.model);
             if (/^gemini-2\.5-/i.test(model)) generateData.reasoning_effort = level === 'HIGH' ? 'max' : level.toLowerCase();
@@ -4945,11 +4969,13 @@ function ywSetNsfwMaster(want) {
 }
 let ywChainInjectionState = null;
 let ywInjectionPanelSync = null;
-let ywGeminiThinkingActive = false;
-function ywGeminiThinkingLevels(source, model, allowPendingModel = false) {
-    model = String(model ?? '');
-    if (!['vertexai', 'makersuite'].includes(source)) return ['DEFAULT'];
+function ywGeminiThinkingLevels(source, model, format, allowPendingModel = false) {
+    model = String(model ?? '').trim();
     const levels = ['DEFAULT', 'LOW', 'MEDIUM', 'HIGH'];
+    if (source === 'custom' && (!format || format === 'openai_compat')) {
+        return isGeminiModelName(model) && !/(?:^|[-_/])(?:image|tts|live|native-audio|embedding)(?:$|[-_/])/i.test(model) ? levels : ['DEFAULT'];
+    }
+    if (!['vertexai', 'makersuite'].includes(source)) return ['DEFAULT'];
     // 模型列表还没给出选择时，可以先保存常用档位。发送仍按实际模型判断。
     if (!model && allowPendingModel) return levels;
     if (!/^gemini-(?:(?:2\.5|3(?:\.\d+)?)-(?:pro|flash)|4-(?:carbon|argon|hydrogen|neon))(?:-|$)/i.test(model)
@@ -4967,12 +4993,13 @@ function ywGeminiEffectiveLevel(levels) {
 }
 function ywGeminiThinkingMenu() {
     const source = oai_settings?.chat_completion_source;
-    const model = source === 'vertexai' ? oai_settings.vertexai_model : oai_settings?.google_model;
-    const levels = ywGeminiThinkingLevels(source, model, true);
+    const model = source === 'custom' ? oai_settings.custom_model
+        : source === 'vertexai' ? oai_settings.vertexai_model : oai_settings?.google_model;
+    const levels = ywGeminiThinkingLevels(source, model, oai_settings?.custom_api_format, true);
     const labels = UI[settings.language]?.geminiThinkingChoices ?? UI.zh.geminiThinkingChoices;
     const selected = ywGeminiEffectiveLevel(levels);
     return {
-        disabled: !ywGeminiThinkingActive || levels.length === 1,
+        disabled: levels.length === 1,
         levels, selected,
         options: levels.map(level => '<option value="' + level + '"' +
             (level === selected ? ' selected' : '') + '>' + labels[level] + '</option>').join(''),
@@ -5003,6 +5030,10 @@ for (const event of [event_types.SECRET_WRITTEN, event_types.SECRET_DELETED, eve
         updateVertexRegionReadout();
     });
 }
+for (const event of [event_types.CONNECTION_PROFILE_LOADED, event_types.OAI_PRESET_CHANGED_AFTER].filter(Boolean)) {
+    eventSource.on(event, ywRefreshGeminiThinkingMenu);
+}
+$(document).on('input.kimiGeminiLevel change.kimiGeminiLevel', '#custom_model_id', ywRefreshGeminiThinkingMenu);
 if (event_types.OAI_PRESET_CHANGED_AFTER) eventSource.on(event_types.OAI_PRESET_CHANGED_AFTER, () => updateVertexRegionReadout());
 $(document).on('input.kimiVertexRegion change.kimiVertexRegion', '#vertexai_region, #vertexai_auth_mode, #openai_reverse_proxy', () => {
     vertexRegionRetry.reset();
@@ -5013,7 +5044,6 @@ function ywSyncChainInjection() {
     const detected = resolveChainFamily({ prompts: oai_settings?.prompts, scenario: selected.ok ? selected.scenario : null,
         resolvePromptId: ywResolvedPromptId });
     const presetKey = getCurrentPresetName() || '';
-    ywGeminiThinkingActive = detected.family === 'gmn' && !!presetKey;
     ywRefreshGeminiThinkingMenu();
     const action = planChainInjectionLink(ywChainInjectionState, { presetKey, family: detected.family });
     if (action.state) ywChainInjectionState = action.state;
@@ -5261,6 +5291,25 @@ const sceneBoundaryRuntime = createSceneRuntime({
     regexProvider: RegexProvider.instance,
 });
 sceneBoundaryRuntime.installRegexProvider();
+function installSceneDisplayFormatter() {
+    const formatter = window.SillyTavern?.getContext?.()?.messageFormatter;
+    return sceneBoundaryRuntime.installDisplayFormatter(formatter, {
+        getRules: () => {
+            if (extension_settings.disabledExtensions?.includes('regex')) return {};
+            const scripts = ST_Regex.getRegexScripts({ allowedOnly: true });
+            const isolate = scripts.find(rule => rule.scriptName === '思维链隔离美化' && !rule.disabled && rule.markdownOnly
+                && !rule.promptOnly && rule.placement?.includes(ST_Regex.regex_placement?.AI_OUTPUT ?? 2));
+            return { fold: getYuwenFoldRule(scripts), isolate };
+        },
+        runRegexScript,
+        isNarrator: messageId => ST_Script.chat?.[messageId]?.extra?.type === 'narrator',
+        ttBatch: !!window.__TAURITAVERN__,
+    });
+}
+let sceneDisplayFormatterReady = installSceneDisplayFormatter();
+if (!sceneDisplayFormatterReady && event_types.APP_READY) eventSource.on(event_types.APP_READY, () => {
+    sceneDisplayFormatterReady = installSceneDisplayFormatter();
+});
 setTagBoundaryProvider(() => {
     if (!settings.enabled) return null;
     const plan = effectiveScenePlan();
@@ -5323,7 +5372,7 @@ async function saveSceneBoundaryConfig(raw, expectedPreset) {
 }
 
 const YW_SCENE_DISPLAY_RERENDER = 'yw-scene-display';
-function redrawSceneFolds(previousFold, currentFold, rows = document.querySelectorAll('#chat .mes[mesid]')) {
+function redrawSceneFolds(previousFold, currentFold, rows = document.querySelectorAll('#chat .mes[mesid]'), skipPrepared = false) {
     const boundary = (regex, text) => {
         const lastIndex = regex.lastIndex;
         try {
@@ -5338,6 +5387,7 @@ function redrawSceneFolds(previousFold, currentFold, rows = document.querySelect
         if (!msg || msg.is_user || msg.is_system || id === ST_Script.streamingProcessor?.messageId) continue;
         const el = row.querySelector('.mes_text');
         if (!el || el.querySelector('#curEditTextarea, .yw-dbl-edit-input')) continue;
+        if (skipPrepared && el.querySelector('details')?.hasAttribute('data-yw-scene-fold')) continue;
         const text = msg.extra?.display_text || msg.mes;
         if (typeof text !== 'string' || boundary(previousFold, text) === boundary(currentFold, text)) continue;
         try {
@@ -5362,7 +5412,7 @@ function refreshTtSceneFolds(rows) {
     // TT 批量载入使用预设原始正则。对边界不同的楼使用宿主的单楼显示流程重画。
     const originalFold = regexFromString(rule.findRegex);
     const currentFold = RegexProvider.instance.get(rule.findRegex);
-    if (originalFold && currentFold) redrawSceneFolds(originalFold, currentFold, rows);
+    if (originalFold && currentFold) redrawSceneFolds(originalFold, currentFold, rows, true);
 }
 
 let ttSceneFoldMountRegistered = false;
@@ -9547,8 +9597,7 @@ function yuwenFoldBranch(row) {
     return { message, swipe: String(row.getAttribute('swipeid') ?? message.swipe_id ?? 0) };
 }
 
-function getYuwenFoldRule() {
-    const scripts = ST_Regex.getRegexScripts?.({ allowedOnly: true }) ?? [];
+function getYuwenFoldRule(scripts = ST_Regex.getRegexScripts?.({ allowedOnly: true }) ?? []) {
     const rules = scripts.filter(rule => !rule.disabled && rule.markdownOnly && !rule.promptOnly
         && rule.placement?.includes(ST_Regex.regex_placement?.AI_OUTPUT ?? 2)
         && /<details\b[^>]*\bclass=["'][^"']*\bywcot\b/i.test(rule.replaceString));
@@ -14139,6 +14188,7 @@ const storeBuild = 'v2.2.135';
             const mounted = mountSceneBoundaryUI(host, {
                 getPresetKey: () => getCurrentPresetName() || '', getConfig: readSceneBoundaryConfig,
                 preview: scenePlanFor, getEffectivePlan: effectiveScenePlan, saveConfig: saveSceneBoundaryConfig,
+                foldsBeforeBeauty: () => sceneDisplayFormatterReady,
                 onError: message => toastr.warning(message),
             });
             sceneBoundaryUi = mounted;

@@ -598,7 +598,7 @@ export function mountSceneBoundaryUI(host, deps) {
     };
     const modeHint = el('p', 'kimi-hint');
     const replaceBlock = el('div');
-    const replaceRegexHint = el('p', 'kimi-hint', '替换模块的美化正则要从全局移入预设正则之中放在所有正则的后面。');
+    const replaceRegexHint = el('p', 'kimi-hint');
     const sep2 = el('div', 'kimi-sep');
     const srcLabel = el('div', 'kimi-section-label', '模块来源（二选一）');
     const srcBox = el('div', 'ywsb-radios');
@@ -746,6 +746,9 @@ export function mountSceneBoundaryUI(host, deps) {
         if (srcPaste.input.checked !== (vis.source === 'paste')) srcPaste.input.checked = vis.source === 'paste';
         const replaceOn = vis.mode === 'replace';
         replaceBlock.style.display = replaceOn ? '' : 'none';
+        replaceRegexHint.textContent = deps.foldsBeforeBeauty?.()
+            ? '安装并启用状态栏自带的美化正则即可。余温会在美化前折叠思维链，正则可以留在原来的位置。'
+            : '若当前酒馆无法自动先折叠，将替换模块的美化正则放在预设正则的最后。';
         tagRow.style.display = replaceOn && vis.source === 'existing' ? '' : 'none';
         pasteRow.style.display = replaceOn && vis.source === 'paste' ? '' : 'none';
         // 模式说明就地换行（不动任何输入框）；发送开关随 replaceBlock 整块隐藏，勾选态照常同步

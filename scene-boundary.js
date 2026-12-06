@@ -24,7 +24,7 @@
 //   transformScenePrompt(prompt, plan)               -> prompt 的浅拷贝（输入永不改动；命中 promptEdits 则换 content）
 //   createSceneRuntime({getPlan, getEnabled, regexProvider})
 //                                                    -> {installPromptManager, installPromptCollection,
-//                                                        installRegexProvider, boundaryMarkers, snapshot}
+//                                                        installRegexProvider, installDisplayFormatter, boundaryMarkers, snapshot}
 //     · installPromptManager(pm) 会顺带（幂等）调用 installPromptCollection(pm)——主 Agent 只装这一个即可。
 //   makeOmitTagRegex(config)                         -> 规范临时正则规则对象 | null（omitTag!==true / 无可用 tag 时 null）
 //   createBoundaryRegExp(findRegexString, {tags, displayTag})    -> RegExp 子类实例 | null（导出仅为了可测可验）
@@ -1606,6 +1606,10 @@ export function findFirstRealTag(str, tagNames, from, useYuwenClose = false, sto
   return -1; // 含未闭合围栏走到结尾的情况：后面全是代码，没有真标签
 }
 
+const DISPLAY_FOLD_READY = '<!--YW_SCENE_FOLD_READY-->';
+// TT 的批量正则对可能经宏替换的捕获项走同步流程，保留派生正则的 exec。
+const DISPLAY_FOLD_READY_TT = '<!--YW_SCENE_FOLD_READY{{-->';
+
 /**
  * 为两条已知 find 串构造"第一个真标签边界"的派生 RegExp（RegExp 子类）。
  * 只认这两条精确串（与 plan.regexTargets 一致）；其它串返回 null（调用方回退原 get）。
@@ -1638,6 +1642,7 @@ export function createBoundaryRegExp(findRegexString, opts) {
     constructor() { super(hasGroup1 ? '^([\\s\\S]*)' : '^[\\s\\S]*', flags); }
     exec(str) {
       if (typeof str !== 'string') return null;
+      if (displayTag && (str.startsWith(DISPLAY_FOLD_READY) || str.startsWith(DISPLAY_FOLD_READY_TT))) return null;
       const f = this.flags;
       const isGlobal = f.indexOf('g') >= 0;
       const isSticky = f.indexOf('y') >= 0;
@@ -1722,6 +1727,7 @@ export function createSceneRuntime(deps) {
     pmInstalled: false,
     collectionInstalled: false,
     regexInstalled: false,
+    displayFormatterInstalled: false,
     warnedPlan: false,
     lastCollectionOp: null,
     pendingModule: null, // 362 贴入模块的"本轮已展开实例"——preparePrompt 包装写入、集合包装读取；两个包装共享同一 state（同一 session）
@@ -1993,7 +1999,34 @@ export function createSceneRuntime(deps) {
     return true;
   }
 
-  /** 边界标记（给 UI）：enabled 且 plan 有效 → '<scene>,<tag>' 字符串；否则原样返回 fallback。 */
+  function installDisplayFormatter(formatter, { getRules, runRegexScript, isNarrator, ttBatch = false }) {
+    if (state.displayFormatterInstalled) return true;
+    if (typeof formatter?.addHook !== 'function' || !formatter.stage?.BEFORE_REGEX || !formatter.stage?.AFTER_REGEX) return false;
+    const marker = ttBatch ? DISPLAY_FOLD_READY_TT : DISPLAY_FOLD_READY;
+    formatter.addHook((text, context) => {
+      if (context.isUser || context.isSystem || context.isReasoning || isNarrator?.(context.messageId) || !isEnabled()) return text;
+      const plan = currentPlan();
+      if (plan?.mode !== 'manual-replace' || text.startsWith(marker)) return text;
+
+      const { fold, isolate } = getRules();
+      if (!fold || !plan.regexTargets.includes(fold.findRegex) || fold.minDepth != null || fold.maxDepth != null
+        || !fold.replaceString?.includes('<!--YWCOT-->') || !fold.replaceString.includes('<!--/YWCOT-->')) return text;
+      const params = { characterOverride: context.ch_name };
+      let prepared = runRegexScript(fold, text, params);
+      if (prepared === text) return text;
+      if (isolate && isolate.minDepth == null && isolate.maxDepth == null) prepared = runRegexScript(isolate, prepared, params);
+      return marker + prepared.replace(/^\s*<details\b/i, open => open + ' data-yw-scene-fold=""');
+    }, { stage: formatter.stage.BEFORE_REGEX, order: formatter.order?.LATEST ?? 100 });
+    formatter.addHook(text => {
+      if (!text.includes(marker)) return text;
+      // 隔离已经完成。移除内部注释，让宿主按普通文本保留笔记里的转义标签。
+      return text.replace(marker, '').replace('<!--YWCOT-->', '').replace('<!--/YWCOT-->', '');
+    }, { stage: formatter.stage.AFTER_REGEX, order: formatter.order?.LATEST ?? 100 });
+    state.displayFormatterInstalled = true;
+    return true;
+  }
+
+  /** 边界标记（给 UI）：enabled 且 plan 有效 → 当前候选标签；否则原样返回 fallback。 */
   function boundaryMarkers(fallback) {
     if (!isEnabled()) return fallback;
     const plan = currentPlan();
@@ -2024,7 +2057,7 @@ export function createSceneRuntime(deps) {
     };
   }
 
-  const api = { installPromptManager, installPromptCollection, installRegexProvider, boundaryMarkers, snapshot };
+  const api = { installPromptManager, installPromptCollection, installRegexProvider, installDisplayFormatter, boundaryMarkers, snapshot };
   return api;
 }
 
