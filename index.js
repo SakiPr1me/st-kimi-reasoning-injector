@@ -383,7 +383,7 @@ function ywEnsureSwipesFallback(message) {
 /* ★W279b（2026-10-29 · 作者口令"推送记得升版本"）：1.46.147 → **1.46.148**（随 W279a 戳补救一起推；自更新触发靠本号 + manifest 成对升） */
 /* ★W288（2026-11-04 · 作者报「完整生成后又自己重来，横幅挂着 这次没生成出内容」）：1.46.148 → **1.46.149**
    （修 800ms 失败检查不取消 ⇒ 新一代开始后被旧定时器误判；见下方 __genSeq 注释） */
-const PLUGIN_VERSION = '1.46.476'; // 与 manifest.json version 同步。
+const PLUGIN_VERSION = '1.46.478'; // 与 manifest.json version 同步。
 const { RegexProvider, runRegexScript } = ST_Regex;
 console.log("[余温工具箱] v" + PLUGIN_VERSION + " 已加载（中/英/韩；兼容 ST 1.13 起（1.13.0 / 1.13.5 / 1.14.0 / …/ 1.19 逐档实证可加载，见 W142）× 旧WebView；标签修复拆分 tag-fixer.js）");
 const extensionName = "kimi_reasoning_injector";
@@ -9639,7 +9639,8 @@ const KIMI_SETTINGS_CSS = `
 `;
 
 const YUWEN_FOLD_SELECTOR = '.mes_text details:is(.custom-ywcot, .ywcot)';
-let yuwenFoldOpen = new WeakMap();
+let yuwenFoldStates = new WeakMap();
+const yuwenFoldFormatters = new WeakSet();
 const yuwenThinkingTimes = new WeakMap();
 const yuwenStreamClock = new WeakMap();
 const yuwenStreamStarts = new WeakMap();
@@ -9851,6 +9852,10 @@ function hideYuwenFoldEnvelope(fold) {
 }
 
 const YUWEN_FOLD_STYLE = `
+/* TT morphs the latest reply while reading; its transient geometry must not anchor the chat. */
+body[data-generating="true"] #chat.kimi-tt-ywcot-stable > .mes.last_mes .mes_text:has(details:is(.custom-ywcot,.ywcot)[open]) {
+    overflow-anchor: none;
+}
 #chat details.kimi-ywcot-enhanced { border-radius: 0 !important; }
 #chat.kimi-ywcot-hide-envelope .kimi-ywcot-envelope { display:none !important; }
 #chat .kimi-ywcot-time > span { white-space:nowrap; }
@@ -9864,6 +9869,38 @@ const YUWEN_FOLD_STYLE = `
 @media (pointer:coarse) { #chat .kimi-ywcot-end button { min-height:44px; } }
 `;
 
+// Apply the active branch's open state before TT measures the new stream frame.
+function installYuwenFoldFormatting() {
+    if (!window.__TAURITAVERN__) return;
+    const formatter = window.SillyTavern?.getContext?.()?.messageFormatter;
+    const stage = formatter?.stage?.AFTER_MARKDOWN;
+    if (!stage || typeof formatter.addHook !== 'function' || yuwenFoldFormatters.has(formatter)) return;
+    formatter.addHook((html, context) => {
+        if (!settings.enabled || !settings.yuwenStreamFold || context.isUser || context.isSystem || context.isReasoning
+            || ST_Script.streamingProcessor?.messageId !== context.messageId || !html.includes('ywcot')) return html;
+        const message = ST_Script.chat?.[context.messageId];
+        const state = yuwenFoldStates.get(message);
+        if (!state || state.swipe !== String(message.swipe_id ?? 0)) return html;
+        let matched = false;
+        return html.replace(/<details\b(?:[^"'<>]|"[^"]*"|'[^']*')*>/gi, tag => {
+            if (matched) return tag;
+            let isFold = false;
+            const withoutOpen = tag.replace(/\s+([^\s=/>]+)(?:\s*=\s*("[^"]*"|'[^']*'|[^\s>]+))?/g, (attr, name, value) => {
+                name = name.toLowerCase();
+                if (name === 'class') {
+                    const classes = (value ?? '').replace(/^["']|["']$/g, '').split(/\s+/);
+                    isFold = classes.includes('ywcot') || classes.includes('custom-ywcot');
+                }
+                return name === 'open' ? '' : attr;
+            });
+            if (!isFold) return tag;
+            matched = true;
+            return state.open ? withoutOpen.replace(/^<details/i, '$& open') : withoutOpen;
+        });
+    }, { stage, order: formatter.order?.LATEST ?? 100 });
+    yuwenFoldFormatters.add(formatter);
+}
+
 let stopYuwenStreamFold;
 function syncYuwenStreamFold() {
     stopYuwenStreamFold?.();
@@ -9872,10 +9909,11 @@ function syncYuwenStreamFold() {
     if (!chat) return;
     chat.classList.toggle('kimi-ywcot-hide-envelope', !!settings.enabled);
     const canFold = settings.enabled && settings.yuwenStreamFold;
+    chat.classList.toggle('kimi-tt-ywcot-stable', !!canFold && !!window.__TAURITAVERN__);
     const canShowMetrics = settings.enabled && YUWEN_METRIC_OPTIONS.some(([key]) => settings[key]);
     if (!canShowMetrics) chat.querySelectorAll('.kimi-ywcot-title-layout').forEach(restoreYuwenThinkingTitle);
     if (!canFold) {
-        yuwenFoldOpen = new WeakMap();
+        yuwenFoldStates = new WeakMap();
         chat.querySelectorAll('details.kimi-ywcot-enhanced').forEach(fold => {
             fold.classList.remove('kimi-ywcot-enhanced');
             fold.querySelector(':scope > .kimi-ywcot-end')?.remove();
@@ -9888,6 +9926,7 @@ function syncYuwenStreamFold() {
         style.textContent = YUWEN_FOLD_STYLE;
         document.head.appendChild(style);
     }
+    if (canFold) installYuwenFoldFormatting();
     const controlSelector = YUWEN_FOLD_SELECTOR + ' > summary, ' + YUWEN_FOLD_SELECTOR + ' > .kimi-ywcot-end button';
     const listeners = new AbortController();
     const options = { capture: true, signal: listeners.signal };
@@ -9896,10 +9935,7 @@ function syncYuwenStreamFold() {
 
     function setExpanded(fold, open, fromFooter) {
         const branch = yuwenFoldBranch(fold.closest('.mes'));
-        if (branch) {
-            if (open) yuwenFoldOpen.set(branch.message, branch.swipe);
-            else yuwenFoldOpen.delete(branch.message);
-        }
+        if (branch) yuwenFoldStates.set(branch.message, { swipe: branch.swipe, open });
         fold.open = open;
         if (fromFooter) {
             const title = fold.querySelector(':scope > summary');
@@ -9920,7 +9956,7 @@ function syncYuwenStreamFold() {
             const control = event.target.closest(controlSelector);
             const branch = yuwenFoldBranch(control?.closest('.mes'));
             const footer = control?.tagName === 'BUTTON';
-            press = branch && { ...branch, control, footer, open: !footer && !control.closest(YUWEN_FOLD_SELECTOR).open,
+            press = branch && { ...branch, target: event.target, footer, open: !footer && !control.closest(YUWEN_FOLD_SELECTOR).open,
                 id: event.pointerId, x: event.clientX, y: event.clientY };
         }, options);
         chat.addEventListener('pointercancel', () => { press = undefined; }, options);
@@ -9928,7 +9964,7 @@ function syncYuwenStreamFold() {
             if (!press || press.id !== event.pointerId) return;
             const start = press;
             press = undefined;
-            if (start.control.isConnected || Math.hypot(event.clientX - start.x, event.clientY - start.y) > 10) return;
+            if (start.target.isConnected || Math.hypot(event.clientX - start.x, event.clientY - start.y) > 10) return;
             const control = document.elementFromPoint(event.clientX, event.clientY)?.closest(controlSelector);
             const row = control?.closest('.mes');
             const branch = yuwenFoldBranch(row);
@@ -9957,9 +9993,9 @@ function syncYuwenStreamFold() {
         hideYuwenFoldEnvelope(fold);
         const branch = yuwenFoldBranch(row);
         if (canFold) {
-            const lastSwipe = branch && yuwenFoldOpen.get(branch.message);
-            if (lastSwipe != null && lastSwipe !== branch.swipe) yuwenFoldOpen.delete(branch.message);
-            if (lastSwipe != null && lastSwipe === branch.swipe && !fold.open) fold.open = true;
+            const state = branch && yuwenFoldStates.get(branch.message);
+            if (state && state.swipe !== branch.swipe) yuwenFoldStates.delete(branch.message);
+            if (state && state.swipe === branch.swipe && fold.open !== state.open) fold.open = state.open;
             fold.classList.add('kimi-ywcot-enhanced');
             if (!fold.querySelector(':scope > .kimi-ywcot-end')) {
                 const footer = document.createElement('div');
@@ -9976,6 +10012,7 @@ function syncYuwenStreamFold() {
     const observer = new MutationObserver(changes => {
         const rows = new Set();
         for (const change of changes) {
+            if (change.attributeName === "open" && !change.target.matches(YUWEN_FOLD_SELECTOR)) continue;
             const row = change.target.closest?.('.mes');
             if (row) rows.add(row);
             else if (change.target === chat) {
@@ -9987,7 +10024,7 @@ function syncYuwenStreamFold() {
         for (const row of rows) refreshRow(row);
     });
     for (const row of chat.querySelectorAll('.mes')) refreshRow(row);
-    observer.observe(chat, { childList: true, subtree: true, attributes: true, attributeFilter: ['swipeid'] });
+    observer.observe(chat, { childList: true, subtree: true, attributes: true, attributeFilter: ['swipeid', 'open'] });
     stopYuwenStreamFold = () => {
         listeners.abort();
         observer.disconnect();
