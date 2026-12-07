@@ -102,7 +102,7 @@ const EXT = 'preset_updater';
    读数 / 假证 / 未验项见 waveW124-合二为一与两版命名-日间.md §修订；台账 §XXVIII） */
 /* ★★feedback11（2026-11-13 · 商店官方更新提醒）：5.3.57 → **5.3.58** ——
    只在商店会话里捕获 card rev/fp 快照并随 `sp.stitched()` 第三参回传；与 index.js 的 updaterBuild 成对升。 */
-const VERSION = '5.3.69';   // 更新器模块版本（随工具箱一起发布）
+const VERSION = '5.3.70';   // 更新器模块版本（随工具箱一起发布）
 /** 构建戳：每次改完把这个号加一 —— 界面上会显示出来，方便确认"刷新后看到的是不是新版"
  *  ★2026-09-21 这一轮（R9 · 五份评审交叉批次，台账 §S 的 6 条更新器项）：**死路/静默失败 + 紧凑度**
  *    · **S1-2 ★**：5 处 `window.confirm` **全部收敛到酒馆原生 `Popup.show.confirm`**（`askYesX` / `askYes`）——
@@ -187,7 +187,7 @@ const VERSION = '5.3.69';   // 更新器模块版本（随工具箱一起发布�
      正文顶上说明 · **删掉「按原顺序全收」**（用途已被②整份覆盖，避免语义重叠的按钮）。
      判据仍全走既有 `source:'custom'` + `customText` 通路 ⇒ **内核改动继续为 0**；与 index.js 的 updaterBuild 成对升） */
 /* ★W279a（2026-10-29 · 收口补救）：BUILD 从 v5.3.43 追平 VERSION=5.3.54（W256~W263 四波只升 VERSION 漏了 BUILD；纯显示对齐，逻辑零改动） */
-const BUILD = 'v5.3.69';
+const BUILD = 'v5.3.70';
 const API_ID = 'openai';                       // 对话补全预设（用户只使用对话补全）
 
 // ---------------------------------------------------------------- 设置
@@ -11171,6 +11171,74 @@ function regexOpOf(r, i) {
     if (!reg) return null;
     return { op: 'regex-add', key, name, reg, place: r.place || {} };
 }
+/**
+ * Restore the relative order of the identifiable rules supplied by this pack.
+ * Keep other rules in their current relative order and use them as anchors when identifiable.
+ */
+function restorePackRegexOrder(pack, preset) {
+    const order = Array.isArray(pack.regexOrder) ? pack.regexOrder.map(String) : [];
+    if (order.length < 2) return 0;
+    const ops = Array.isArray(pack.regexOps) && pack.regexOps.length
+        ? pack.regexOps : (Array.isArray(pack.regexes) ? pack.regexes.map(regexOpOf) : []);
+    const priorities = new Map(order.map((id, index) => [id, index]));
+    const scripts = PM.getRegexList(preset);
+    const { entries, byName } = PM.indexRegexScripts(scripts);
+    const byId = new Map();
+    for (const entry of entries) {
+        if (!entry.idKey) continue;
+        byId.set(entry.idKey, byId.has(entry.idKey) ? null : entry);
+    }
+    const slots = new Map();
+    for (const op of ops) {
+        if (!op || op.op === 'regex-remove') continue;
+        const script = op.next || op.reg || op.base;
+        const id = String(script?.id || '');
+        const priority = priorities.get(id);
+        if (!id || priority === undefined) continue;
+        let match = byId.get(id);
+        if (match === undefined) {
+            const names = byName.get(PM.normalizeName(script.scriptName)) || [];
+            if (names.length === 1 && PM.regexBodySig(names[0].script) === PM.regexBodySig(script)) match = names[0];
+        }
+        if (match && byName.get(match.nk)?.length === 1) slots.set(match.index, priority);
+    }
+    if (slots.size < 2) return 0;
+    const positions = [...slots.keys()].sort((a, b) => a - b);
+    const ordered = positions.slice().sort((a, b) => slots.get(a) - slots.get(b));
+    if (positions.every((index, i) => index === ordered[i])) return 0;
+
+    const untouched = scripts.filter((_, index) => !slots.has(index));
+    const anchors = untouched.map((script, index) => {
+        const id = String(script.id || '');
+        return { index, priority: byId.get(id) ? priorities.get(id) : undefined };
+    }).filter(anchor => anchor.priority !== undefined).sort((a, b) => a.priority - b.priority);
+
+    let result;
+    if (!anchors.length) {
+        // Older copies can lack usable author IDs. Keep the occupied slots in that case.
+        result = scripts.slice();
+        positions.forEach((index, i) => { result[index] = scripts[ordered[i]]; });
+    } else {
+        const insertions = new Map();
+        let previousSlot = 0;
+        for (const index of ordered) {
+            const priority = slots.get(index);
+            const before = anchors.findLast(anchor => anchor.priority < priority);
+            const after = anchors.find(anchor => anchor.priority > priority);
+            const preferred = before ? before.index + 1 : (after?.index ?? untouched.length);
+            // A different local anchor order must not reverse the imported rules again.
+            const slot = Math.max(previousSlot, preferred);
+            if (!insertions.has(slot)) insertions.set(slot, []);
+            insertions.get(slot).push(scripts[index]);
+            previousSlot = slot;
+        }
+        result = untouched.flatMap((script, index) => [...(insertions.get(index) || []), script]);
+        result.push(...(insertions.get(untouched.length) || []));
+    }
+    PM.setRegexList(preset, result);
+    return ordered.filter(index => result.indexOf(scripts[index]) !== index).length;
+}
+
 /* ==== ywpu-store-core:end ==== */
 
 /** 包 → 临时新版 B（纯内存；不落盘、不改入参）。返回 { next, report, how, anchors }（report/anchors 只有 op 路有）
@@ -11186,6 +11254,7 @@ function storePackToNext(pack, mine) {
         && Array.isArray(pack.regexes) && pack.regexes.some((r, i) => !!regexOpOf(r, i));
     if (!Array.isArray(patch.ops) || (!patch.ops.length && !hasRegex && !hasRegexInput)) throw new Error('这个包里没有能缝进来的条目');
     const r = PM.applyPatch({ preset: mine, patch, decisions: {}, identityOnly:true });     // 纯函数：跑一遍 = 把包全应用上
+    r.report.regexOrderAdjusted = restorePackRegexOrder(pack, r.preset);
     if (sameName.length) r.report.storeSameName = sameName;              // 同名那几条给页顶提示用（不静默）
     /* ★★累计补丁：漏缝后按新增补进来的条目，如果包里只带了名字/正文，其余字段是按酒馆默认补的
        —— 在页顶如实说（不冒充"作者原样带的完整快照"），用户可进对比核对。 */
@@ -11295,6 +11364,8 @@ function openStorePack(opt) {
         const bad = storeReportIncomplete(rep);
         if (bad) {
             toast('warning', '「' + title + '」有内容未能应用，请查看页顶提示。更新提醒会保留。');
+        } else if (!itemCount && !regexCount && rep?.regexOrderAdjusted) {
+            toast('info', '「' + title + '」已按补丁调整正则顺序。保存后生效。');
         } else if (same || (!itemCount && !regexCount)) {
             toast('info', '「' + title + '」没有需要选择的条目或正则。尚未保存。', { timeOut: 14000 });
         } else {
