@@ -387,6 +387,22 @@
     text-transform: uppercase;
 }
 
+#ywcc-root.ywcc-root .ywcc-history-link {
+    padding: 0 2px;
+    margin: 0 0 0 6px;
+    border: 0;
+    background: transparent;
+    color: var(--ywcc-flame-ink);
+    font: inherit;
+    letter-spacing: .05em;
+    cursor: pointer;
+}
+#ywcc-root.ywcc-root .ywcc-history-link:hover { color: var(--ywcc-ink); text-decoration: underline; }
+#ywcc-root.ywcc-root .ywcc-history-link:focus-visible {
+    outline: 2px solid var(--ywcc-blue);
+    outline-offset: 2px;
+}
+
 #ywcc-root.ywcc-root .ywcc-preset-name {
     position: relative;
     z-index: 1;

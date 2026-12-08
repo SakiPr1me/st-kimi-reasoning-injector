@@ -5,7 +5,7 @@
    - 不写业务数据；只通过 getSettings/saveSettings 保存 controlCenter.favorites/recent。
    ========================================================================== */
 
-export const CONTROL_CENTER_VERSION = '1.3.33';
+export const CONTROL_CENTER_VERSION = '1.3.35';
 export const PANEL_SELECTOR = '#ywcc-root .ywcc-panel';
 
 const ROOT_ID = 'ywcc-root';
@@ -1640,7 +1640,14 @@ export function createControlCenter(options) {
 
         const hero = H('section', 'ywcc-hero');
         const heroText = H('div', 'ywcc-hero-text');
-        heroText.appendChild(H('p', 'ywcc-eyebrow', '当前预设'));
+        const eyebrow = H('p', 'ywcc-eyebrow', '当前预设');
+        if (typeof deps.openHistory === 'function') {
+            const history = H('button', 'ywcc-history-link', deps.historyLabel?.() || '历史记录修改');
+            history.type = 'button';
+            history.addEventListener('click', deps.openHistory);
+            eyebrow.appendChild(history);
+        }
+        heroText.appendChild(eyebrow);
         const name = H('p', 'ywcc-preset-name' + (preset ? '' : ' is-muted'), preset || '未读取到当前预设');
         heroText.appendChild(name);
         /* 生效方案只做一行小字；图标已经放在总控标题左侧，这里不重复放图。 */

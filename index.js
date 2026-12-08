@@ -6,7 +6,8 @@ import { saveSettings, saveSettingsDebounced, substituteParams, eventSource, eve
 import * as ST_Script from "../../../../script.js";
 import { getLocalVariable, getGlobalVariable, setLocalVariable } from "../../../variables.js";
 import { toggleDrawer, regexFromString } from "../../../utils.js";
-import { yaml } from "../../../../lib.js";
+import * as tavernLib from "../../../../lib.js";
+import { fixMarkdown, power_user } from "../../../power-user.js";
 import { stTagMountSettings, setTagBoundaryProvider } from "./tag-fixer.js?b=v1.46.368";
 import { buildScenePlan, buildEffectiveScenePlan, normalizeSceneConfig, createSceneRuntime, makeOmitTagRegex } from './scene-boundary.js?b=v1.1.9';
 import { mountSceneBoundaryUI } from './scene-boundary-ui.js?b=v1.1.3';
@@ -20,7 +21,8 @@ import { oai_settings } from "../../../openai.js"; // Cline cline-pass 前缀检
 import { createCustomModelManager } from './custom-models.js?b=v1.0.4';
 import { createSchemeSwitcher } from './scheme-api.js?b=v1.0.0';
 import { createSelfUpdater } from './self-update.js?b=v1.0.0';
-import { createControlCenter } from './control-center.js?b=v1.3.33';
+import { createControlCenter } from './control-center.js?b=v1.3.35';
+import { createHistoryAccess, createHistoryEditor, historyMarkdown } from './history-editor.js?b=v1.0.4';
 import { createPresetControls } from './preset-controls.js?b=v1.4.48';
 import { createTalkFloors } from './talk-floors.js?b=v1.1.1';
 import { createCompanion, COMPANION_DEFAULTS } from './companion.js?b=v1.3.4';
@@ -32,6 +34,7 @@ import { placeAfter, syncLinkedSetting, resolveChainFamily, planChainInjectionLi
 
 // SWIPE 常量本地兜底：ST 1.15.0 才引入（1.13 无 SWIPE_DIRECTION/SWIPE_SOURCE），
 // 直接 import 会让 1.13 加载报错、插件静默失败。此处定义同值副本（值与原版完全一致）。
+const { DOMPurify, yaml } = tavernLib;
 const SWIPE_DIRECTION = { LEFT: 'left', RIGHT: 'right' };
 const SWIPE_SOURCE = { DELETE: 'delete', KEYBOARD: 'keyboard', BACK: 'back', AUTO_SWIPE: 'auto_swipe', SLASH_COMMAND: 'slash_command', SWIPE_PICKER: 'swipe_picker' };
 
@@ -383,7 +386,7 @@ function ywEnsureSwipesFallback(message) {
 /* ★W279b（2026-10-29 · 作者口令"推送记得升版本"）：1.46.147 → **1.46.148**（随 W279a 戳补救一起推；自更新触发靠本号 + manifest 成对升） */
 /* ★W288（2026-11-04 · 作者报「完整生成后又自己重来，横幅挂着 这次没生成出内容」）：1.46.148 → **1.46.149**
    （修 800ms 失败检查不取消 ⇒ 新一代开始后被旧定时器误判；见下方 __genSeq 注释） */
-const PLUGIN_VERSION = '1.46.479'; // 与 manifest.json version 同步。
+const PLUGIN_VERSION = '1.46.486'; // 与 manifest.json version 同步。
 const { RegexProvider, runRegexScript } = ST_Regex;
 console.log("[余温工具箱] v" + PLUGIN_VERSION + " 已加载（中/英/韩；兼容 ST 1.13 起（1.13.0 / 1.13.5 / 1.14.0 / …/ 1.19 逐档实证可加载，见 W142）× 旧WebView；标签修复拆分 tag-fixer.js）");
 const extensionName = "kimi_reasoning_injector";
@@ -504,6 +507,8 @@ const defaultSettings = {
     stopRerollMenuBtn: false,        // 扩展菜单显示「停止重roll」入口（默认关）
     stopRerollInlineBtn: false,      // 输入框旁「停止重roll」小图标（默认关）
     consoleMenuBtn: true,
+    historyMenuBtn: true,
+    historyMenuDefaultVersion: 1,
     consoleInlineBtn: false,
     psnapShowMenuBtn: false,         // 扩展菜单显示「预设条目开关快照」入口（默认关）
     inlineInsertBtn: true,           // ★W80 旧总开关（A）；★W84 起**降级成"只给迁移读一次的旧键"**（见下面那段迁移）—— 产品逻辑从此不再读它
@@ -658,7 +663,7 @@ const UI = {
         apiModel: "模型名", apiKey: "密钥", apiAge: "{d} 天 {h} 小时", apiFetchModels: "获取可用模型", apiFetchBtn: "获取", apiModelsLoading: "获取模型中…", apiModelEmpty: "未获取到模型（检查 URL/密钥）", apiModelErr: "获取模型失败",
         apiNoPool: "池为空：先添加接口", apiNotCustom: "当前不是 Custom(OpenAI兼容) 连接，API 池不生效",
         apiBannerMsg: "检测到额度用尽（limit）。", apiBannerSwitch: "⇄ 切换到 {name}（{n}/{total}）", apiSwitched: "已切换到 {name}（{n}/{total}）",
-        apiMenuEntry: "拓展菜单入口", apiMenuSwitch: "切换下个API", apiOnlyOne: "池里只有这一条，没有下一条可切", clineEnabled: "使用 Cline 提供商指定（感谢啊一串信息源）", clineSectionTitle: "Cline设置相关", clineModelOverride: "积分模型名前缀覆写", clineMethodLabel: "指定方式：订阅指定提供商（感谢啊一串信息源）", clineUpTitle: "上移（调整自动切换顺序）", clineDownTitle: "下移（调整自动切换顺序）", upBtn: "📊 各上游实时状况", upTitle: "kimi-k3 各上游实时状况", upLoading: "加载中…（数据源 OpenRouter，免key）", upRefreshing: "刷新中…", upFailed: "获取失败：国内网络可能无法直连 openrouter.ai，请挂梯子后点 ↻ 重试", upSwitch: "切", upProvider: "提供商", upIn: "输入$/M", upOut: "输出$/M", upCache: "缓存读$/M", upLat: "延迟", upTps: "吞吐", upUp5m: "可用(5m)", upUptime: "可用率(1d)", upHint: "✓=可在本插件切换 · ★=当前 · 排序：可切换优先、可用率降序。手动追加自定义提供商（上方输入框）后，对应行也会出现切按钮。数据来自 OpenRouter 公开接口，仅供选型参考。", clineDSTip: "用Cline吃DeepSeek，可指定 deepseek 作为上游（官方缓存生效）！", clineDSBtn: "⇄ 一键切换 deepseek 上游", clineDSSwitched: "已切换：提供商=deepseek（走官方上游带缓存）", clineOverrideWarn: "⚠️ 啊一串实测：消耗积分的模式！限定指定提供商，如果你不知道这是什么就不要勾选", clineProvLabel: "提供商：", clineMenuEntry: "拓展菜单入口", clineTitle: "切换Cline提供商", clineMenuSwitch: "切换Cline提供商", clineCustomAdd: "＋ 追加", clineCustomPlaceholder: "自定义提供商名", clineCustomEmpty: "先填写提供商名再追加", clineCustomDup: "{p} 已存在", clineCustomAdded: "已追加 {p}（下拉和弹窗都可用）", clineSwitched: "已切换到 {p}", clineNeedEnable: "请先在「不常用」里勾选 使用 Cline 提供商指定", clinePassWarn: "⚠️ 检测到模型名带 cline-pass/ 前缀：提供商指定不会生效（实测全部被忽略），请改用 moonshotai/kimi-k3 等厂商前缀", clineDeadWarn: "⚠️ 已失效：Cline 指定 K3 渠道现已无法指定！（但可指定 DS）", clineHint: "开启后每次请求自动注入指定提供商。请删掉附加参数里的任何内容！仅 cline 渠道需要，其它渠道请关闭。不同渠道K3风味不同，自行测试。", psnapNoPreset: "未找到预设数据", schemeTitle: "预设方案切换（预设/API/开关）", schemeNew: "＋ 新建方案", schemeNewName: "新方案", schemeEdit: "编辑", schemeOverwrite: "覆盖", schemeSwitch: "切换", schemeDeleteConfirm: "确定删掉这个方案吗？", schemeNotConfigured: "（未配置）", schemeEditTitle: "编辑方案", schemeIconLabel: "图标", schemeIconUpload: "上传图片", schemeBadgeLabel: "角标：", schemeBadgeAuto: "自动", schemeBadgeSameTitle: "相同图标显示角标", schemeMoveUp: "上移", schemeMoveDown: "下移", schemeNameLabel: "方案名", schemeProfileLabel: "连接配置", schemeNoProfile: "不切换连接", schemePresetLabel: "预设", schemeNoPreset: "不切换预设", schemeTogglesLabel: "条目开关", schemeTogglesCount: "{n} 条", schemeTogglesAuto: "已自动捕获 {n} 条开关（跟随预设：{p}）", schemeTogglesDisabled: "选择了不切换预设，开关不可用", schemeRecapture: "🔄 重新捕获", schemeShowInBar: "出现在悬浮窗", schemeBallSync: "切换时同步悬浮球图标", schemeGenerating: "正在生成中，稍后再切", schemeSwitchIncomplete: "连接配置没有切完，这次先停在这里；等它结束后再点一次这个方案。", schemePartialIncomplete: "部分设置已应用，但方案未完成。", schemeProfileBusy: "上一个连接配置还没切完，先等它结束再切这个方案。", schemeProfileMissing: "连接配置「{n}」已不存在，请重新编辑方案", schemePresetMissing: "预设「{n}」已不存在", schemeNeedConnExt: "请先在酒馆里启用「Connection Profiles」扩展", schemeNoProfiles: "（请先在酒馆 API 面板保存一个连接配置）", schemeSwitchedTo: "已切换到「{n}」", schemeOverwritten: "已用当前状态覆盖「{n}」", schemeDeleted: "已删除「{n}」", schemeCreated: "已新建方案，点「编辑」绑定预设/连接/开关", schemeBindPreset: "预设", schemeBindProfile: "连接", schemeBindToggles: "开关", schemeIconBad: "这个文件不是图片 ⇒ 没有换", schemeIconBig: "这张图太大了（超过 300KB） ⇒ 换一张小一点的", floatCardTitle: "悬浮条设置", floatCardTag: "一键修复标签（直接执行）", tagFixNow: "一键修复标签", baseTitle: "基础设置（小功能整合/悬浮窗）", baseGroupShortcuts: "便捷小功能", baseGroupFloat: "悬浮窗相关功能", baseGroupLang: "语言设置", ballIconGroup: "自定义悬浮球图标", ballIconPick: "选择图片…", ballIconReset: "恢复默认", ballIconPrev: "当前图标预览", ballIconBad: "这个文件不是图片 ⇒ 没有换", ballIconBig: "这张图太大了，浏览器存不下 ⇒ 换一张小一点的", ballIconSaved: "已换成你选的图标", ballIconResetDone: "已恢复默认火球", inlineInsLabel: "在预设面板每行加「插入提示词」按钮", inlineInsDelLabel: "在预设面板每行加「删除」按钮", inlineInsSaveLabel: "保存条目的同时保存预设", inlineInsSaveHint: "", inlineInsBtnTitle: "插入提示词或复制这一条", inlineInsNewName: "新提示词", inlineInsNoId: "没能生成一个唯一的编号 ⇒ 这次没有插入", inlineInsNoDef: "酒馆没有把这条新提示词收下 ⇒ 这次没有插入（可以再试一次）", inlineInsNoOrder: "没找到预设的顺序表 ⇒ 一个字都没写（可以刷新页面再试）", inlineInsFail: "插入时出错了 ⇒ 没有写进预设", inlineInsFailNoBtn: "找不到酒馆的「更新预设」按钮 ⇒ 没有存盘（这次插入只在界面上）", inlineInsMsgPlaced: "已插到「{n}」后面", inlineInsAtTail: "原来那一行不在了 ⇒ 已放到预设最后", inlineInsMsgNoSave: "（只在界面上；要存进预设就点酒馆的「更新预设」）", inlineInsEntrySavedPreset: "条目已保存，并已替你更新预设「{p}」", inlineInsEntrySavedNoName: "条目已保存，但读不到你正在用的预设的名字 ⇒ 没有存进预设文件", inlineInsEntrySavedUnknown: "条目已保存，但没能确认写进预设文件 ⇒ 请按一下酒馆的「更新预设」（这次可能没存上）", inlineInsMsgSaved: "；条目已保存，并已替你更新预设「{p}」", inlineInsMsgSaveUnknown: "，但没能确认写进预设文件 ⇒ 请自己按一下酒馆的「更新预设」，或看控制台报错（这次可能没存上）", inlineInsMsgNoName: "，但读不到你正在用的预设的名字 ⇒ 没有存盘（这次插入只在界面上）", insAskTitle: "这一条怎么处理？", insAskWho: "这一条：{n}", insAskRemove: "移除", insAskRemoveHint: "酒馆原有的 Remove，仅隐藏，可插入提示词重链接回来", insAskDel: "删除", insAskDelHint: "确认不需要后彻底删除，无法找回", insAskIns: "插入新提示词", insAskInsHint: "在这一条后面插一条新的，填完内容点酒馆的「保存」", insAskCopy: "复制这一条", insAskCopyHint: "把这一条复制一份插到它后面，名字自动加「（副本）」", insAskCancel: "取消", insAskWi: "从世界书里选", insAskWiHint: "挑几条世界书条目，缝到这一条后面", wiTitle: "从世界书里选", wiSub: "挑好的条目会缝到「{n}」后面（按勾选先后）", wiNoBooks: "没有读到世界书（一本都没有）", wiBooksFail: "世界书列表读不出来 ⇒ 刷新页面再试", wiLoadFail: "这本世界书读不出来 ⇒ 换一本试试", wiNoEntries: "这本世界书里没有可用的条目", wiBack: "‹ 换一本", wiOk: "确定", wiLoading: "读取中…", wiCount: "已选 {n} 条", wiOff: "（世界书里是停用的）", wiUnnamed: "未命名条目", wiNone: "一条都没勾 ⇒ 什么都没做", wiDone: "已把 {n} 条世界书内容缝到「{x}」后面", wiDoneTail: "原来那一行不在了 ⇒ {n} 条已放到预设最后", wiNoBody: "（其中 {m} 条没有正文）", wiGone: "那一行已经不在了 ⇒ 没有缝", wiErr: "这一批没缝成 ⇒ 一个字都没写", wiExpand: "展开", wiCollapse: "收起", wiEmptyBody: "（这一条没有正文）",  insCopyDone: "已复制出「{n}」", insCopyTail: "原来那一行不在了 ⇒ 复制出来的「{n}」放到了预设最后", insCopyGone: "「{n}」已经不在了 ⇒ 没有复制", inlineInsCopySuffix: "（副本）", insDelDone: "已从预设里彻底删除「{n}」", insDelClean: "（顺手清掉了 {g} 张顺序表里的 {r} 行残留）", insDelNoSave: "（只在界面上；要存进预设就点酒馆的「更新预设」）", insDelGone: "「{n}」已经不在预设里了", insDelForbid: "「{n}」是系统提示词 ⇒ 不能删（酒馆也不让删）", insDelFail: "删除时出错了 ⇒ 没有删", floatBarEnable: "开启悬浮窗", floatPanelClear: "清空", floatFuncLabel: "功能型（点图标直接执行）", floatPanelLabel: "面板型（点图标打开设置浮窗）", floatPanelAll: "全选面板", routeLabel: "本次Cline上游：", routeNone: "暂无数据", floatClineEntry: "Cline 提供商入口（点开选择）", floatRouteBadge: "悬浮条显示上游徽标", flamePauseOnCollapse: "收起悬浮球时暂停粒子特效", stopRerollName: "停止重roll", entryMenuGroup: "拓展菜单（左下角）", consoleEntryTitle: "总控台", entryInlineGroup: "输入框旁（发送栏）", clineRouteAlertLabel: "实际路由与指定不符时提醒", opencodeLabel: "OpenCode 请求标头", opencodeHint: "仅当渠道为「自定义」且基础 URL 包含 opencode 时（忽略大小写），注入 X-Opencode-Session 请求头。同一聊天复用同一个会话 ID。", opencodeHintSummary: "说明", opencodeSession: "本聊天 Session ID：",
+        apiMenuEntry: "拓展菜单入口", apiMenuSwitch: "切换下个API", apiOnlyOne: "池里只有这一条，没有下一条可切", clineEnabled: "使用 Cline 提供商指定（感谢啊一串信息源）", clineSectionTitle: "Cline设置相关", clineModelOverride: "积分模型名前缀覆写", clineMethodLabel: "指定方式：订阅指定提供商（感谢啊一串信息源）", clineUpTitle: "上移（调整自动切换顺序）", clineDownTitle: "下移（调整自动切换顺序）", upBtn: "📊 各上游实时状况", upTitle: "kimi-k3 各上游实时状况", upLoading: "加载中…（数据源 OpenRouter，免key）", upRefreshing: "刷新中…", upFailed: "获取失败：国内网络可能无法直连 openrouter.ai，请挂梯子后点 ↻ 重试", upSwitch: "切", upProvider: "提供商", upIn: "输入$/M", upOut: "输出$/M", upCache: "缓存读$/M", upLat: "延迟", upTps: "吞吐", upUp5m: "可用(5m)", upUptime: "可用率(1d)", upHint: "✓=可在本插件切换 · ★=当前 · 排序：可切换优先、可用率降序。手动追加自定义提供商（上方输入框）后，对应行也会出现切按钮。数据来自 OpenRouter 公开接口，仅供选型参考。", clineDSTip: "用Cline吃DeepSeek，可指定 deepseek 作为上游（官方缓存生效）！", clineDSBtn: "⇄ 一键切换 deepseek 上游", clineDSSwitched: "已切换：提供商=deepseek（走官方上游带缓存）", clineOverrideWarn: "⚠️ 啊一串实测：消耗积分的模式！限定指定提供商，如果你不知道这是什么就不要勾选", clineProvLabel: "提供商：", clineMenuEntry: "拓展菜单入口", clineTitle: "切换Cline提供商", clineMenuSwitch: "切换Cline提供商", clineCustomAdd: "＋ 追加", clineCustomPlaceholder: "自定义提供商名", clineCustomEmpty: "先填写提供商名再追加", clineCustomDup: "{p} 已存在", clineCustomAdded: "已追加 {p}（下拉和弹窗都可用）", clineSwitched: "已切换到 {p}", clineNeedEnable: "请先在「不常用」里勾选 使用 Cline 提供商指定", clinePassWarn: "⚠️ 检测到模型名带 cline-pass/ 前缀：提供商指定不会生效（实测全部被忽略），请改用 moonshotai/kimi-k3 等厂商前缀", clineDeadWarn: "⚠️ 已失效：Cline 指定 K3 渠道现已无法指定！（但可指定 DS）", clineHint: "开启后每次请求自动注入指定提供商。请删掉附加参数里的任何内容！仅 cline 渠道需要，其它渠道请关闭。不同渠道K3风味不同，自行测试。", psnapNoPreset: "未找到预设数据", schemeTitle: "预设方案切换（预设/API/开关）", schemeNew: "＋ 新建方案", schemeNewName: "新方案", schemeEdit: "编辑", schemeOverwrite: "覆盖", schemeSwitch: "切换", schemeDeleteConfirm: "确定删掉这个方案吗？", schemeNotConfigured: "（未配置）", schemeEditTitle: "编辑方案", schemeIconLabel: "图标", schemeIconUpload: "上传图片", schemeBadgeLabel: "角标：", schemeBadgeAuto: "自动", schemeBadgeSameTitle: "相同图标显示角标", schemeMoveUp: "上移", schemeMoveDown: "下移", schemeNameLabel: "方案名", schemeProfileLabel: "连接配置", schemeNoProfile: "不切换连接", schemePresetLabel: "预设", schemeNoPreset: "不切换预设", schemeTogglesLabel: "条目开关", schemeTogglesCount: "{n} 条", schemeTogglesAuto: "已自动捕获 {n} 条开关（跟随预设：{p}）", schemeTogglesDisabled: "选择了不切换预设，开关不可用", schemeRecapture: "🔄 重新捕获", schemeShowInBar: "出现在悬浮窗", schemeBallSync: "切换时同步悬浮球图标", schemeGenerating: "正在生成中，稍后再切", schemeSwitchIncomplete: "连接配置没有切完，这次先停在这里；等它结束后再点一次这个方案。", schemePartialIncomplete: "部分设置已应用，但方案未完成。", schemeProfileBusy: "上一个连接配置还没切完，先等它结束再切这个方案。", schemeProfileMissing: "连接配置「{n}」已不存在，请重新编辑方案", schemePresetMissing: "预设「{n}」已不存在", schemeNeedConnExt: "请先在酒馆里启用「Connection Profiles」扩展", schemeNoProfiles: "（请先在酒馆 API 面板保存一个连接配置）", schemeSwitchedTo: "已切换到「{n}」", schemeOverwritten: "已用当前状态覆盖「{n}」", schemeDeleted: "已删除「{n}」", schemeCreated: "已新建方案，点「编辑」绑定预设/连接/开关", schemeBindPreset: "预设", schemeBindProfile: "连接", schemeBindToggles: "开关", schemeIconBad: "这个文件不是图片 ⇒ 没有换", schemeIconBig: "这张图太大了（超过 300KB） ⇒ 换一张小一点的", floatCardTitle: "悬浮条设置", floatCardTag: "一键修复标签（直接执行）", tagFixNow: "一键修复标签", baseTitle: "基础设置（小功能整合/悬浮窗）", baseGroupShortcuts: "便捷小功能", baseGroupFloat: "悬浮窗相关功能", baseGroupLang: "语言设置", ballIconGroup: "自定义悬浮球图标", ballIconPick: "选择图片…", ballIconReset: "恢复默认", ballIconPrev: "当前图标预览", ballIconBad: "这个文件不是图片 ⇒ 没有换", ballIconBig: "这张图太大了，浏览器存不下 ⇒ 换一张小一点的", ballIconSaved: "已换成你选的图标", ballIconResetDone: "已恢复默认火球", inlineInsLabel: "在预设面板每行加「插入提示词」按钮", inlineInsDelLabel: "在预设面板每行加「删除」按钮", inlineInsSaveLabel: "保存条目的同时保存预设", inlineInsSaveHint: "", inlineInsBtnTitle: "插入提示词或复制这一条", inlineInsNewName: "新提示词", inlineInsNoId: "没能生成一个唯一的编号 ⇒ 这次没有插入", inlineInsNoDef: "酒馆没有把这条新提示词收下 ⇒ 这次没有插入（可以再试一次）", inlineInsNoOrder: "没找到预设的顺序表 ⇒ 一个字都没写（可以刷新页面再试）", inlineInsFail: "插入时出错了 ⇒ 没有写进预设", inlineInsFailNoBtn: "找不到酒馆的「更新预设」按钮 ⇒ 没有存盘（这次插入只在界面上）", inlineInsMsgPlaced: "已插到「{n}」后面", inlineInsAtTail: "原来那一行不在了 ⇒ 已放到预设最后", inlineInsMsgNoSave: "（只在界面上；要存进预设就点酒馆的「更新预设」）", inlineInsEntrySavedPreset: "条目已保存，并已替你更新预设「{p}」", inlineInsEntrySavedNoName: "条目已保存，但读不到你正在用的预设的名字 ⇒ 没有存进预设文件", inlineInsEntrySavedUnknown: "条目已保存，但没能确认写进预设文件 ⇒ 请按一下酒馆的「更新预设」（这次可能没存上）", inlineInsMsgSaved: "；条目已保存，并已替你更新预设「{p}」", inlineInsMsgSaveUnknown: "，但没能确认写进预设文件 ⇒ 请自己按一下酒馆的「更新预设」，或看控制台报错（这次可能没存上）", inlineInsMsgNoName: "，但读不到你正在用的预设的名字 ⇒ 没有存盘（这次插入只在界面上）", insAskTitle: "这一条怎么处理？", insAskWho: "这一条：{n}", insAskRemove: "移除", insAskRemoveHint: "酒馆原有的 Remove，仅隐藏，可插入提示词重链接回来", insAskDel: "删除", insAskDelHint: "确认不需要后彻底删除，无法找回", insAskIns: "插入新提示词", insAskInsHint: "在这一条后面插一条新的，填完内容点酒馆的「保存」", insAskCopy: "复制这一条", insAskCopyHint: "把这一条复制一份插到它后面，名字自动加「（副本）」", insAskCancel: "取消", insAskWi: "从世界书里选", insAskWiHint: "挑几条世界书条目，缝到这一条后面", wiTitle: "从世界书里选", wiSub: "挑好的条目会缝到「{n}」后面（按勾选先后）", wiNoBooks: "没有读到世界书（一本都没有）", wiBooksFail: "世界书列表读不出来 ⇒ 刷新页面再试", wiLoadFail: "这本世界书读不出来 ⇒ 换一本试试", wiNoEntries: "这本世界书里没有可用的条目", wiBack: "‹ 换一本", wiOk: "确定", wiLoading: "读取中…", wiCount: "已选 {n} 条", wiOff: "（世界书里是停用的）", wiUnnamed: "未命名条目", wiNone: "一条都没勾 ⇒ 什么都没做", wiDone: "已把 {n} 条世界书内容缝到「{x}」后面", wiDoneTail: "原来那一行不在了 ⇒ {n} 条已放到预设最后", wiNoBody: "（其中 {m} 条没有正文）", wiGone: "那一行已经不在了 ⇒ 没有缝", wiErr: "这一批没缝成 ⇒ 一个字都没写", wiExpand: "展开", wiCollapse: "收起", wiEmptyBody: "（这一条没有正文）",  insCopyDone: "已复制出「{n}」", insCopyTail: "原来那一行不在了 ⇒ 复制出来的「{n}」放到了预设最后", insCopyGone: "「{n}」已经不在了 ⇒ 没有复制", inlineInsCopySuffix: "（副本）", insDelDone: "已从预设里彻底删除「{n}」", insDelClean: "（顺手清掉了 {g} 张顺序表里的 {r} 行残留）", insDelNoSave: "（只在界面上；要存进预设就点酒馆的「更新预设」）", insDelGone: "「{n}」已经不在预设里了", insDelForbid: "「{n}」是系统提示词 ⇒ 不能删（酒馆也不让删）", insDelFail: "删除时出错了 ⇒ 没有删", floatBarEnable: "开启悬浮窗", floatPanelClear: "清空", floatFuncLabel: "功能型（点图标直接执行）", floatPanelLabel: "面板型（点图标打开设置浮窗）", floatPanelAll: "全选面板", routeLabel: "本次Cline上游：", routeNone: "暂无数据", floatClineEntry: "Cline 提供商入口（点开选择）", floatRouteBadge: "悬浮条显示上游徽标", flamePauseOnCollapse: "收起悬浮球时暂停粒子特效", stopRerollName: "停止重roll", entryMenuGroup: "拓展菜单（左下角）", consoleEntryTitle: "余温总控台", entryInlineGroup: "输入框旁（发送栏）", clineRouteAlertLabel: "实际路由与指定不符时提醒", opencodeLabel: "OpenCode 请求标头", opencodeHint: "仅当渠道为「自定义」且基础 URL 包含 opencode 时（忽略大小写），注入 X-Opencode-Session 请求头。同一聊天复用同一个会话 ID。", opencodeHintSummary: "说明", opencodeSession: "本聊天 Session ID：",
         apiHint: "密钥以明文保存在本地 settings.json，勿外传该文件；仅 Custom(OpenAI兼容) 连接生效。切换会同步改写 URL、密钥、模型名 三项，预置/采样等其它参数一概不动；命中 limit/quota/rate 即触发。",
         dblSave: "保存",
         dblEditLabel: "双击正文直接改字",
@@ -747,7 +752,7 @@ const UI = {
         apiModel: "Model", apiKey: "Key", apiAge: "{d}d {h}h", apiFetchModels: "Fetch available models", apiFetchBtn: "Fetch", apiModelsLoading: "Fetching models…", apiModelEmpty: "No models returned (check URL/key)", apiModelErr: "Failed to fetch models",
         apiNoPool: "Pool is empty: add an endpoint first", apiNotCustom: "Not a Custom (OpenAI-compatible) connection - pool inactive",
         apiBannerMsg: "Quota limit hit.", apiBannerSwitch: "⇄ Switch to {name} ({n}/{total})", apiSwitched: "Switched to {name} ({n}/{total})",
-        apiMenuEntry: "Extensions menu entry", apiMenuSwitch: "Switch to next API", apiOnlyOne: "Only one entry in the pool - nothing to switch to", clineCustomAdd: "+ Add", clineCustomPlaceholder: "Custom provider name", clineCustomEmpty: "Type a provider name first", clineCustomDup: "{p} already exists", clineCustomAdded: "Added {p} (available in dropdown and popup)", clineEnabled: "Use Cline provider routing (credit: the source)", clineSectionTitle: "Cline settings", clineModelOverride: "Credits model prefix override", clineMethodLabel: "Method: subscription provider routing (credit: the source)", clineUpTitle: "Move up (auto-switch order)", clineDownTitle: "Move down (auto-switch order)", upBtn: "📊 Live upstream status", upTitle: "kimi-k3 upstream live status", upLoading: "Loading... (OpenRouter, no key needed)", upRefreshing: "Refreshing...", upFailed: "Failed to fetch - openrouter.ai may be unreachable from your network; retry with ↻", upSwitch: "Use", upProvider: "Provider", upIn: "In $/M", upOut: "Out $/M", upCache: "Cache $/M", upLat: "Latency", upTps: "Throughput", upUp5m: "Up(5m)", upUptime: "Uptime(1d)", upHint: "✓ = switchable here · ★ = current · latency/throughput = last 30 min (blank when no traffic) · sorted: switchable first, uptime desc. Data from OpenRouter public API.", snapNamePh: "Profile name…", snapSaveBtn: "💾 Save current", snapApply: "Apply", snapDel: "Delete profile", snapEmpty: "No saved profiles yet: enter a name and hit Save", snapRecovery: "↩ Auto-recovery snapshot (saved before last switch)", snapSaved: "Saved profile \"{n}\"", snapNeedName: "Enter a profile name first", clineDSTip: "Use Cline for DeepSeek with deepseek as the upstream (official caching works)!", clineDSBtn: "⇄ One-click deepseek upstream", clineDSSwitched: "Switched: provider=deepseek (official upstream with caching)", clineOverrideWarn: "WARNING (tested): credits only - locks provider and overrides model to a vendor prefix like moonshotai/kimi-k3.", clineProvLabel: "Provider:", clineMenuEntry: "Extensions menu entry", clineTitle: "Switch Cline Provider", clineMenuSwitch: "Switch Cline provider", clineSwitched: "Switched to {p}", clineNeedEnable: "Enable \"Use Cline provider routing\" in Uncommon first", clinePassWarn: "Model has cline-pass/ prefix: provider routing will NOT work (tested). Use a vendor prefix like moonshotai/kimi-k3", clineDeadWarn: "⚠️ Deprecated: Cline can no longer route to the K3 provider! (DS still works)", clineHint: "Injects the selected provider into every request. Delete anything in Extra Parameters! Only needed for the cline channel; turn off elsewhere. Different providers give K3 different flavors - test them yourself.", psnapNoPreset: "Preset data not found", schemeTitle: "Preset Scheme Switch (Preset/API/Toggles)", schemeNew: "+ New scheme", schemeNewName: "New scheme", schemeEdit: "Edit", schemeOverwrite: "Overwrite", schemeSwitch: "Switch", schemeDeleteConfirm: "Delete this scheme?", schemeNotConfigured: "(not configured)", schemeEditTitle: "Edit scheme", schemeIconLabel: "Icon", schemeIconUpload: "Upload image", schemeBadgeLabel: "Badge:", schemeBadgeAuto: "Auto", schemeBadgeSameTitle: "Show badge for same icon", schemeMoveUp: "Move up", schemeMoveDown: "Move down", schemeNameLabel: "Scheme name", schemeProfileLabel: "Connection profile", schemeNoProfile: "Don't switch connection", schemePresetLabel: "Preset", schemeNoPreset: "Don't switch preset", schemeTogglesLabel: "Entry toggles", schemeTogglesCount: "{n}", schemeTogglesAuto: "Auto-captured {n} toggles (follows preset: {p})", schemeTogglesDisabled: "Don't switch preset selected - toggles unavailable", schemeRecapture: "🔄 Re-capture", schemeShowInBar: "Show in floating bar", schemeBallSync: "Sync ball icon on switch", schemeGenerating: "Generation in progress - switch later", schemeSwitchIncomplete: "The connection profile did not finish switching. Nothing else was applied; wait for it to finish, then click the scheme again.", schemePartialIncomplete: "Some settings were applied, but the scheme did not complete.", schemeProfileBusy: "The previous connection profile is still switching. Wait for it to finish before switching again.", schemeProfileMissing: "Connection profile \"{n}\" no longer exists - edit this scheme again", schemePresetMissing: "Preset \"{n}\" no longer exists", schemeNeedConnExt: "Enable the \"Connection Profiles\" extension in the tavern first", schemeNoProfiles: "(save a connection profile in the tavern's API panel first)", schemeSwitchedTo: "Switched to \"{n}\"", schemeOverwritten: "Overwrote \"{n}\" with the current state", schemeDeleted: "Deleted \"{n}\"", schemeCreated: "Scheme created - press Edit to bind preset/API/toggles", schemeBindPreset: "Preset", schemeBindProfile: "Connection", schemeBindToggles: "Toggles", schemeIconBad: "That file is not an image - nothing changed", schemeIconBig: "This image is too large (over 300KB) - pick a smaller one", floatCardTitle: "Floating Bar", floatCardTag: "One-click tag fix (direct run)", tagFixNow: "Fix tags now", baseTitle: "Basics (Small Features / Floating Bar)", baseGroupShortcuts: "Shortcuts", baseGroupFloat: "Floating bar", baseGroupLang: "Language", ballIconGroup: "Custom floating-ball icon", ballIconPick: "Choose image…", ballIconReset: "Reset", ballIconPrev: "Current icon preview", ballIconBad: "That file is not an image - nothing changed", ballIconBig: "This image is too large for the browser to store - pick a smaller one", ballIconSaved: "Switched to your icon", ballIconResetDone: "Back to the default fireball", inlineInsLabel: "Add an \"Insert prompt\" button to each row of the preset panel", inlineInsDelLabel: "Add a \"Delete\" button to each row of the preset panel", inlineInsSaveLabel: "Also save the preset when saving an entry", inlineInsSaveHint: "", inlineInsBtnTitle: "Insert a prompt or duplicate this entry", inlineInsNewName: "New Prompt", inlineInsNoId: "Could not generate a unique id - nothing was inserted", inlineInsNoDef: "The tavern did not accept this new prompt - nothing was inserted (you can try again)", inlineInsNoOrder: "Preset order list not found - nothing was written (try reloading the page)", inlineInsFail: "Something went wrong while inserting - nothing was written to the preset", inlineInsFailNoBtn: "Could not find the tavern's \"Update preset\" button - not saved (this insertion stays on screen only)", inlineInsMsgPlaced: "Inserted after \"{n}\"", inlineInsAtTail: "That row is gone - inserted at the end of the preset", inlineInsMsgNoSave: " (on screen only; press the tavern's \"Update preset\" to save it)", inlineInsEntrySavedPreset: "Entry saved, and we updated the preset \"{p}\" for you", inlineInsEntrySavedNoName: "Entry saved, but the name of your current preset is unreadable - not written to the preset file", inlineInsEntrySavedUnknown: "Entry saved, but we could not confirm it reached the preset file - please press the tavern's \"Update preset\" (it may not have been saved)", inlineInsMsgSaved: "; entry saved, and we updated the preset \"{p}\" for you", inlineInsMsgSaveUnknown: ", but we could not confirm it reached the preset file - please press the tavern's \"Update preset\" yourself, or check the console (it may not have been saved)", inlineInsMsgNoName: ", but the name of your current preset is unreadable - not saved (this insertion stays on screen only)", insAskTitle: "What should happen to this entry?", insAskWho: "Entry: {n}", insAskRemove: "Remove", insAskRemoveHint: "The tavern's own Remove - only hides it; link it back later by inserting a prompt", insAskDel: "Delete", insAskDelHint: "Deletes it for good once you are sure; it cannot be recovered", insAskIns: "Insert a new prompt", insAskInsHint: "Inserts a new one after this entry; fill in the content and press the tavern's Save", insAskCopy: "Duplicate this entry", insAskCopyHint: "Copies this entry and inserts the copy right after it; the name gets a (copy) suffix", insAskCancel: "Cancel", insAskWi: "Pick from a World Info book", insAskWiHint: "Pick several World Info entries and stitch them after this one", wiTitle: "Pick from a World Info book", wiSub: "The entries you pick go right after \"{n}\" (in the order you tick them)", wiNoBooks: "No World Info books found (none at all)", wiBooksFail: "Could not read the World Info list - reload the page and try again", wiLoadFail: "Could not read this book - try another one", wiNoEntries: "This book has no usable entries", wiBack: "< another book", wiOk: "OK", wiLoading: "Loading...", wiCount: "{n} selected", wiOff: "(disabled in the book)", wiUnnamed: "Unnamed entry", wiNone: "Nothing selected - nothing was done", wiDone: "Stitched {n} World Info entries after \"{x}\"", wiDoneTail: "That row was gone - the {n} entries were placed at the end", wiNoBody: " ({m} of them had no text)", wiGone: "That row is no longer there - nothing was stitched", wiErr: "This batch failed - nothing was written", wiExpand: "Expand", wiCollapse: "Collapse", wiEmptyBody: "(no text in this entry)",  insCopyDone: "Made a copy: {n}", insCopyTail: "The row was gone - the copy {n} was placed at the end of the preset", insCopyGone: "{n} is no longer there - nothing was duplicated", inlineInsCopySuffix: " (copy)", insDelDone: "Permanently deleted \"{n}\" from the preset", insDelClean: " (also cleaned {r} leftover row(s) in {g} order list(s))", insDelNoSave: " (on screen only; press the tavern's \"Update preset\" to save it)", insDelGone: "\"{n}\" is no longer in the preset", insDelForbid: "\"{n}\" is a system prompt - the tavern does not allow deleting it", insDelFail: "Something went wrong while deleting - nothing was deleted", floatBarEnable: "Enable floating bar", floatPanelClear: "Clear", floatFuncLabel: "Actions (run directly)", floatPanelLabel: "Panels (open settings popup)", floatPanelAll: "Select all panels", routeLabel: "Upstream this time: ", routeNone: "No data yet", floatClineEntry: "Cline provider entry (click to pick)", floatRouteBadge: "Show upstream badge on bar", flamePauseOnCollapse: "Pause particles when collapsed", stopRerollName: "Stop reroll", entryMenuGroup: "Extensions menu (bottom-left)", consoleEntryTitle: "Control center", entryInlineGroup: "Beside input (send bar)", clineRouteAlertLabel: "Alert when route mismatches", opencodeLabel: "Opencode request header (enable after 9/6)", opencodeHint: "Adds the X-Opencode-Session header only for the Custom source when the base URL contains opencode (case-insensitive). Each chat reuses its own session ID.", opencodeHintSummary: "Details", opencodeSession: "Session ID for this chat: ",
+        apiMenuEntry: "Extensions menu entry", apiMenuSwitch: "Switch to next API", apiOnlyOne: "Only one entry in the pool - nothing to switch to", clineCustomAdd: "+ Add", clineCustomPlaceholder: "Custom provider name", clineCustomEmpty: "Type a provider name first", clineCustomDup: "{p} already exists", clineCustomAdded: "Added {p} (available in dropdown and popup)", clineEnabled: "Use Cline provider routing (credit: the source)", clineSectionTitle: "Cline settings", clineModelOverride: "Credits model prefix override", clineMethodLabel: "Method: subscription provider routing (credit: the source)", clineUpTitle: "Move up (auto-switch order)", clineDownTitle: "Move down (auto-switch order)", upBtn: "📊 Live upstream status", upTitle: "kimi-k3 upstream live status", upLoading: "Loading... (OpenRouter, no key needed)", upRefreshing: "Refreshing...", upFailed: "Failed to fetch - openrouter.ai may be unreachable from your network; retry with ↻", upSwitch: "Use", upProvider: "Provider", upIn: "In $/M", upOut: "Out $/M", upCache: "Cache $/M", upLat: "Latency", upTps: "Throughput", upUp5m: "Up(5m)", upUptime: "Uptime(1d)", upHint: "✓ = switchable here · ★ = current · latency/throughput = last 30 min (blank when no traffic) · sorted: switchable first, uptime desc. Data from OpenRouter public API.", snapNamePh: "Profile name…", snapSaveBtn: "💾 Save current", snapApply: "Apply", snapDel: "Delete profile", snapEmpty: "No saved profiles yet: enter a name and hit Save", snapRecovery: "↩ Auto-recovery snapshot (saved before last switch)", snapSaved: "Saved profile \"{n}\"", snapNeedName: "Enter a profile name first", clineDSTip: "Use Cline for DeepSeek with deepseek as the upstream (official caching works)!", clineDSBtn: "⇄ One-click deepseek upstream", clineDSSwitched: "Switched: provider=deepseek (official upstream with caching)", clineOverrideWarn: "WARNING (tested): credits only - locks provider and overrides model to a vendor prefix like moonshotai/kimi-k3.", clineProvLabel: "Provider:", clineMenuEntry: "Extensions menu entry", clineTitle: "Switch Cline Provider", clineMenuSwitch: "Switch Cline provider", clineSwitched: "Switched to {p}", clineNeedEnable: "Enable \"Use Cline provider routing\" in Uncommon first", clinePassWarn: "Model has cline-pass/ prefix: provider routing will NOT work (tested). Use a vendor prefix like moonshotai/kimi-k3", clineDeadWarn: "⚠️ Deprecated: Cline can no longer route to the K3 provider! (DS still works)", clineHint: "Injects the selected provider into every request. Delete anything in Extra Parameters! Only needed for the cline channel; turn off elsewhere. Different providers give K3 different flavors - test them yourself.", psnapNoPreset: "Preset data not found", schemeTitle: "Preset Scheme Switch (Preset/API/Toggles)", schemeNew: "+ New scheme", schemeNewName: "New scheme", schemeEdit: "Edit", schemeOverwrite: "Overwrite", schemeSwitch: "Switch", schemeDeleteConfirm: "Delete this scheme?", schemeNotConfigured: "(not configured)", schemeEditTitle: "Edit scheme", schemeIconLabel: "Icon", schemeIconUpload: "Upload image", schemeBadgeLabel: "Badge:", schemeBadgeAuto: "Auto", schemeBadgeSameTitle: "Show badge for same icon", schemeMoveUp: "Move up", schemeMoveDown: "Move down", schemeNameLabel: "Scheme name", schemeProfileLabel: "Connection profile", schemeNoProfile: "Don't switch connection", schemePresetLabel: "Preset", schemeNoPreset: "Don't switch preset", schemeTogglesLabel: "Entry toggles", schemeTogglesCount: "{n}", schemeTogglesAuto: "Auto-captured {n} toggles (follows preset: {p})", schemeTogglesDisabled: "Don't switch preset selected - toggles unavailable", schemeRecapture: "🔄 Re-capture", schemeShowInBar: "Show in floating bar", schemeBallSync: "Sync ball icon on switch", schemeGenerating: "Generation in progress - switch later", schemeSwitchIncomplete: "The connection profile did not finish switching. Nothing else was applied; wait for it to finish, then click the scheme again.", schemePartialIncomplete: "Some settings were applied, but the scheme did not complete.", schemeProfileBusy: "The previous connection profile is still switching. Wait for it to finish before switching again.", schemeProfileMissing: "Connection profile \"{n}\" no longer exists - edit this scheme again", schemePresetMissing: "Preset \"{n}\" no longer exists", schemeNeedConnExt: "Enable the \"Connection Profiles\" extension in the tavern first", schemeNoProfiles: "(save a connection profile in the tavern's API panel first)", schemeSwitchedTo: "Switched to \"{n}\"", schemeOverwritten: "Overwrote \"{n}\" with the current state", schemeDeleted: "Deleted \"{n}\"", schemeCreated: "Scheme created - press Edit to bind preset/API/toggles", schemeBindPreset: "Preset", schemeBindProfile: "Connection", schemeBindToggles: "Toggles", schemeIconBad: "That file is not an image - nothing changed", schemeIconBig: "This image is too large (over 300KB) - pick a smaller one", floatCardTitle: "Floating Bar", floatCardTag: "One-click tag fix (direct run)", tagFixNow: "Fix tags now", baseTitle: "Basics (Small Features / Floating Bar)", baseGroupShortcuts: "Shortcuts", baseGroupFloat: "Floating bar", baseGroupLang: "Language", ballIconGroup: "Custom floating-ball icon", ballIconPick: "Choose image…", ballIconReset: "Reset", ballIconPrev: "Current icon preview", ballIconBad: "That file is not an image - nothing changed", ballIconBig: "This image is too large for the browser to store - pick a smaller one", ballIconSaved: "Switched to your icon", ballIconResetDone: "Back to the default fireball", inlineInsLabel: "Add an \"Insert prompt\" button to each row of the preset panel", inlineInsDelLabel: "Add a \"Delete\" button to each row of the preset panel", inlineInsSaveLabel: "Also save the preset when saving an entry", inlineInsSaveHint: "", inlineInsBtnTitle: "Insert a prompt or duplicate this entry", inlineInsNewName: "New Prompt", inlineInsNoId: "Could not generate a unique id - nothing was inserted", inlineInsNoDef: "The tavern did not accept this new prompt - nothing was inserted (you can try again)", inlineInsNoOrder: "Preset order list not found - nothing was written (try reloading the page)", inlineInsFail: "Something went wrong while inserting - nothing was written to the preset", inlineInsFailNoBtn: "Could not find the tavern's \"Update preset\" button - not saved (this insertion stays on screen only)", inlineInsMsgPlaced: "Inserted after \"{n}\"", inlineInsAtTail: "That row is gone - inserted at the end of the preset", inlineInsMsgNoSave: " (on screen only; press the tavern's \"Update preset\" to save it)", inlineInsEntrySavedPreset: "Entry saved, and we updated the preset \"{p}\" for you", inlineInsEntrySavedNoName: "Entry saved, but the name of your current preset is unreadable - not written to the preset file", inlineInsEntrySavedUnknown: "Entry saved, but we could not confirm it reached the preset file - please press the tavern's \"Update preset\" (it may not have been saved)", inlineInsMsgSaved: "; entry saved, and we updated the preset \"{p}\" for you", inlineInsMsgSaveUnknown: ", but we could not confirm it reached the preset file - please press the tavern's \"Update preset\" yourself, or check the console (it may not have been saved)", inlineInsMsgNoName: ", but the name of your current preset is unreadable - not saved (this insertion stays on screen only)", insAskTitle: "What should happen to this entry?", insAskWho: "Entry: {n}", insAskRemove: "Remove", insAskRemoveHint: "The tavern's own Remove - only hides it; link it back later by inserting a prompt", insAskDel: "Delete", insAskDelHint: "Deletes it for good once you are sure; it cannot be recovered", insAskIns: "Insert a new prompt", insAskInsHint: "Inserts a new one after this entry; fill in the content and press the tavern's Save", insAskCopy: "Duplicate this entry", insAskCopyHint: "Copies this entry and inserts the copy right after it; the name gets a (copy) suffix", insAskCancel: "Cancel", insAskWi: "Pick from a World Info book", insAskWiHint: "Pick several World Info entries and stitch them after this one", wiTitle: "Pick from a World Info book", wiSub: "The entries you pick go right after \"{n}\" (in the order you tick them)", wiNoBooks: "No World Info books found (none at all)", wiBooksFail: "Could not read the World Info list - reload the page and try again", wiLoadFail: "Could not read this book - try another one", wiNoEntries: "This book has no usable entries", wiBack: "< another book", wiOk: "OK", wiLoading: "Loading...", wiCount: "{n} selected", wiOff: "(disabled in the book)", wiUnnamed: "Unnamed entry", wiNone: "Nothing selected - nothing was done", wiDone: "Stitched {n} World Info entries after \"{x}\"", wiDoneTail: "That row was gone - the {n} entries were placed at the end", wiNoBody: " ({m} of them had no text)", wiGone: "That row is no longer there - nothing was stitched", wiErr: "This batch failed - nothing was written", wiExpand: "Expand", wiCollapse: "Collapse", wiEmptyBody: "(no text in this entry)",  insCopyDone: "Made a copy: {n}", insCopyTail: "The row was gone - the copy {n} was placed at the end of the preset", insCopyGone: "{n} is no longer there - nothing was duplicated", inlineInsCopySuffix: " (copy)", insDelDone: "Permanently deleted \"{n}\" from the preset", insDelClean: " (also cleaned {r} leftover row(s) in {g} order list(s))", insDelNoSave: " (on screen only; press the tavern's \"Update preset\" to save it)", insDelGone: "\"{n}\" is no longer in the preset", insDelForbid: "\"{n}\" is a system prompt - the tavern does not allow deleting it", insDelFail: "Something went wrong while deleting - nothing was deleted", floatBarEnable: "Enable floating bar", floatPanelClear: "Clear", floatFuncLabel: "Actions (run directly)", floatPanelLabel: "Panels (open settings popup)", floatPanelAll: "Select all panels", routeLabel: "Upstream this time: ", routeNone: "No data yet", floatClineEntry: "Cline provider entry (click to pick)", floatRouteBadge: "Show upstream badge on bar", flamePauseOnCollapse: "Pause particles when collapsed", stopRerollName: "Stop reroll", entryMenuGroup: "Extensions menu (bottom-left)", consoleEntryTitle: "Yuwen Control Center", entryInlineGroup: "Beside input (send bar)", clineRouteAlertLabel: "Alert when route mismatches", opencodeLabel: "Opencode request header (enable after 9/6)", opencodeHint: "Adds the X-Opencode-Session header only for the Custom source when the base URL contains opencode (case-insensitive). Each chat reuses its own session ID.", opencodeHintSummary: "Details", opencodeSession: "Session ID for this chat: ",
         apiHint: "Keys are stored in plaintext in local settings.json - do not share that file. Only applies to Custom (OpenAI-compatible) connections. Switching syncs three fields: URL, key and model name - presets/sampling untouched. Triggers on limit/quota/rate.",
         dblSave: "Save",
         dblEditLabel: "Double-click message text to edit it in place",
@@ -836,7 +841,7 @@ const UI = {
         apiModel: "모델명", apiKey: "키", apiAge: "{d}일 {h}시간", apiFetchModels: "사용 가능한 모델 가져오기", apiFetchBtn: "가져오기", apiModelsLoading: "모델 가져오는 중…", apiModelEmpty: "모델이 없습니다 (URL/키 확인)", apiModelErr: "모델 가져오기 실패",
         apiNoPool: "풀이 비어 있음: 먼저 엔드포인트 추가", apiNotCustom: "Custom(OpenAI 호환) 연결이 아님 - 풀 동작 안 함",
         apiBannerMsg: "할당량 초과 감지.", apiBannerSwitch: "⇄ {name}(으)로 전환 ({n}/{total})", apiSwitched: "{name}(으)로 전환됨 ({n}/{total})",
-        apiMenuEntry: "확장 메뉴 항목", apiMenuSwitch: "다음 API로 전환", apiOnlyOne: "풀에 이 항목 하나뿐, 전환할 다음 항목 없음", clineEnabled: "Cline 공급자 지정 사용 (정보원 감사)", clineSectionTitle: "Cline 설정", clineModelOverride: "크레딧 모델 접두사 덮어쓰기", clineMethodLabel: "방식: 구독 공급자 지정", clineUpTitle: "위로(자동 전환 순서)", clineDownTitle: "아래로(자동 전환 순서)", upBtn: "📊 업스트림 실시간 현황", upTitle: "kimi-k3 업스트림 현황", upLoading: "로딩 중... (OpenRouter)", upRefreshing: "새로고침 중...", upFailed: "가져오기 실패 - 네트워크에서 openrouter.ai 접근 불가 가능, ↻로 재시도", upSwitch: "전환", upProvider: "공급자", upIn: "입력$/M", upOut: "출력$/M", upCache: "캐시$/M", upLat: "지연", upTps: "처리량", upUp5m: "가동(5m)", upUptime: "가동률(1d)", upHint: "✓=여기서 전환 가능 · ★=현재 · 지연/처리량=최근 30분 · 정렬: 전환 가능 우선. OpenRouter 공개 API 기준.", snapNamePh: "프로필 이름…", snapSaveBtn: "💾 현재 상태 저장", snapApply: "적용", snapDel: "이 프로필 삭제", snapEmpty: "저장된 프로필 없음: 이름 입력 후 저장", snapRecovery: "↩ 복구 스냅샷(전환 전 자동 저장)", snapSaved: "\"{n}\" 프로필 저장됨", snapNeedName: "먼저 프로필 이름을 입력하세요", clineDSTip: "Cline으로 DeepSeek 사용 - deepseek 업스트림 지정(공식 캐시 적용)!", clineDSBtn: "⇄ 원클릭 deepseek 업스트림", clineDSSwitched: "전환됨: 공급자=deepseek(공식 업스트림, 캐시)", clineOverrideWarn: "주의(실측): 크레딧 소모 - 공급자 지정 및 moonshotai/kimi-k3 등 벤더 접두사로 모델 덮어쓰기.", clineProvLabel: "공급자:", clineMenuEntry: "확장 메뉴 항목", clineTitle: "Cline 공급자 전환", clineMenuSwitch: "Cline 공급자 전환", clineSwitched: "{p}(으)로 전환됨", clineNeedEnable: "먼저 비상용에서 Cline 공급자 지정을 체크하세요", clinePassWarn: "모델명에 cline-pass/ 접두사 감지: 공급자 지정 무효(실측). moonshotai/kimi-k3 같은 벤더 접두사 사용", clineCustomAdd: "＋ 추가", clineCustomPlaceholder: "지정 공급자 이름", clineCustomEmpty: "공급자 이름을 먼저 입력하세요", clineCustomDup: "{p} 이미 있음", clineCustomAdded: "{p} 추가됨 (드롭다운과 팝업에서 사용 가능)", clineDeadWarn: "⚠️ 만료: Cline에서 K3 공급자 지정이 더 이상 불가! (DS는 가능)", clineHint: "설정 시 매 요청에 지정 공급자를 자동 주입합니다. 추가 매개변수의 모든 내용을 삭제하세요! cline 채널에서만 필요, 다른 곳에서는 끄세요. 제공자마다 K3 풍미가 다르니 직접 테스트해보세요.", psnapNoPreset: "프리셋 데이터 없음", schemeTitle: "프리셋 스킴 전환 (프리셋/API/토글)", schemeNew: "＋ 새 스킴", schemeNewName: "새 스킴", schemeEdit: "편집", schemeOverwrite: "덮어쓰기", schemeSwitch: "전환", schemeDeleteConfirm: "이 스킴을 삭제할까요?", schemeNotConfigured: "(미설정)", schemeEditTitle: "스킴 편집", schemeIconLabel: "아이콘", schemeIconUpload: "이미지 업로드", schemeBadgeLabel: "배지:", schemeBadgeAuto: "자동", schemeBadgeSameTitle: "동일 아이콘 배지 표시", schemeMoveUp: "위로", schemeMoveDown: "아래로", schemeNameLabel: "스킴 이름", schemeProfileLabel: "연결 프로필", schemeNoProfile: "연결 전환 안 함", schemePresetLabel: "프리셋", schemeNoPreset: "프리셋 전환 안 함", schemeTogglesLabel: "항목 토글", schemeTogglesCount: "{n}개", schemeTogglesAuto: "토글 {n}개 자동 캡처됨 (프리셋 따름: {p})", schemeTogglesDisabled: "프리셋 전환 안 함 선택됨 - 토글 사용 불가", schemeRecapture: "🔄 다시 캡처", schemeShowInBar: "플로팅 바에 표시", schemeBallSync: "전환 시 볼 아이콘 동기화", schemeGenerating: "생성 중입니다 - 잠시 후 전환하세요", schemeSwitchIncomplete: "연결 프로필 전환이 끝나지 않았습니다. 이번에는 다른 항목을 적용하지 않았습니다. 끝난 뒤 이 방식을 다시 누르세요.", schemePartialIncomplete: "일부 설정은 적용되었지만 방식 전환이 완료되지 않았습니다.", schemeProfileBusy: "이전 연결 프로필 전환이 아직 끝나지 않았습니다. 끝난 뒤 다시 전환하세요.", schemeProfileMissing: "연결 프로필 「{n}」이(가) 없습니다 - 스킴을 다시 편집하세요", schemePresetMissing: "프리셋 「{n}」이(가) 없습니다", schemeNeedConnExt: "먼저 술집에서 「Connection Profiles」 확장을 켜세요", schemeNoProfiles: "(먼저 술집 API 패널에서 연결 프로필을 저장하세요)", schemeSwitchedTo: "「{n}」(으)로 전환했습니다", schemeOverwritten: "현재 상태로 「{n}」을(를) 덮어썼습니다", schemeDeleted: "「{n}」을(를) 삭제했습니다", schemeCreated: "스킴을 만들었습니다 - 「편집」을 눌러 프리셋/연결/토글을 묶으세요", schemeBindPreset: "프리셋", schemeBindProfile: "연결", schemeBindToggles: "토글", schemeIconBad: "이미지 파일이 아닙니다 - 변경하지 않았습니다", schemeIconBig: "이미지가 너무 큽니다 (300KB 초과) - 더 작은 것을 고르세요", floatCardTitle: "플로팅 바", floatCardTag: "태그 원클릭 수리 (즉시 실행)", tagFixNow: "태그 지금 수리", baseTitle: "기본 설정 (소기능 통합/플로팅 바)", baseGroupShortcuts: "편의 기능", baseGroupFloat: "플로팅 바 관련 기능", baseGroupLang: "언어 설정", ballIconGroup: "플로팅 볼 아이콘 사용자 지정", ballIconPick: "이미지 선택…", ballIconReset: "기본값 복원", ballIconPrev: "현재 아이콘 미리보기", ballIconBad: "이미지 파일이 아닙니다 - 변경하지 않았습니다", ballIconBig: "이미지가 너무 커서 브라우저에 저장할 수 없습니다 - 더 작은 것을 고르세요", ballIconSaved: "선택한 아이콘으로 바꿨습니다", ballIconResetDone: "기본 불꽃으로 복원했습니다", inlineInsLabel: "프리셋 패널의 각 행에 「프롬프트 삽입」 버튼 추가", inlineInsDelLabel: "프리셋 패널의 각 행에 「삭제」 버튼 추가", inlineInsSaveLabel: "항목을 저장할 때 프리셋도 함께 저장", inlineInsSaveHint: "", inlineInsBtnTitle: "프롬프트 삽입 또는 이 항목 복사", inlineInsNewName: "새 프롬프트", inlineInsNoId: "고유 번호를 만들지 못했습니다 ⇒ 이번에는 삽입하지 않았습니다", inlineInsNoDef: "술집이 이 새 프롬프트를 받지 않았습니다 ⇒ 이번에는 삽입하지 않았습니다 (다시 시도해 보세요)", inlineInsNoOrder: "프리셋 순서 목록을 찾지 못했습니다 ⇒ 아무것도 쓰지 않았습니다 (페이지를 새로고침해 보세요)", inlineInsFail: "삽입 중 오류 ⇒ 프리셋에 쓰지 않았습니다", inlineInsFailNoBtn: "술집의 「프리셋 업데이트」 버튼을 찾지 못했습니다 ⇒ 저장되지 않았습니다 (화면에만 반영)", inlineInsMsgPlaced: "「{n}」 뒤에 삽입했습니다", inlineInsAtTail: "그 행이 사라졌습니다 ⇒ 프리셋 맨 끝에 넣었습니다", inlineInsMsgNoSave: " (화면에만; 저장하려면 술집의 「프리셋 업데이트」를 누르세요)", inlineInsEntrySavedPreset: "항목이 저장되었고, 프리셋 「{p}」도 대신 업데이트했습니다", inlineInsEntrySavedNoName: "항목은 저장되었지만, 사용 중인 프리셋 이름을 읽을 수 없습니다 ⇒ 프리셋 파일에 저장하지 않았습니다", inlineInsEntrySavedUnknown: "항목은 저장되었지만, 프리셋 파일에 쓰였는지 확인하지 못했습니다 ⇒ 술집의 「프리셋 업데이트」를 눌러 보세요 (이번엔 저장되지 않았을 수 있습니다)", inlineInsMsgSaved: "; 항목이 저장되었고, 프리셋 「{p}」도 대신 업데이트했습니다", inlineInsMsgSaveUnknown: ", 프리셋 파일에 쓰였는지 확인하지 못했습니다 ⇒ 술집의 「프리셋 업데이트」를 직접 눌러 보세요 (이번엔 저장되지 않았을 수 있습니다)", inlineInsMsgNoName: ", 하지만 사용 중인 프리셋 이름을 읽을 수 없습니다 ⇒ 저장하지 않았습니다 (화면에만 반영)", insAskTitle: "이 항목을 어떻게 할까요?", insAskWho: "이 항목: {n}", insAskRemove: "제거", insAskRemoveHint: "술집의 원래 Remove - 목록에서만 숨기고, 나중에 프롬프트를 다시 끼워 연결할 수 있습니다", insAskDel: "삭제", insAskDelHint: "필요 없다고 확인되면 완전히 삭제하며 되찾을 수 없습니다", insAskIns: "새 프롬프트 삽입", insAskInsHint: "이 항목 뒤에 새로 하나 삽입합니다. 내용을 채우고 술집의 저장을 누르세요", insAskCopy: "이 항목 복사", insAskCopyHint: "이 항목을 복사해 바로 뒤에 넣습니다. 이름에 (복사)가 붙습니다", insAskCancel: "취소", insAskWi: "세계서(월드 인포)에서 고르기", insAskWiHint: "세계서 항목 몇 개를 골라 이 항목 뒤에 이어 붙입니다", wiTitle: "세계서에서 고르기", wiSub: "고른 항목은 「{n}」 뒤에 붙습니다 (체크한 순서대로)", wiNoBooks: "세계서를 읽지 못했습니다 (한 권도 없음)", wiBooksFail: "세계서 목록을 읽지 못했습니다 ⇒ 페이지를 새로고침 후 다시 시도", wiLoadFail: "이 책을 읽지 못했습니다 ⇒ 다른 책을 골라 보세요", wiNoEntries: "이 세계서에는 쓸 수 있는 항목이 없습니다", wiBack: "‹ 다른 책", wiOk: "확인", wiLoading: "불러오는 중...", wiCount: "{n}개 선택", wiOff: "(세계서에서 중지됨)", wiUnnamed: "이름 없는 항목", wiNone: "아무것도 고르지 않음 ⇒ 아무 일도 하지 않았습니다", wiDone: "세계서 {n}개를 「{x}」 뒤에 이어 붙였습니다", wiDoneTail: "그 줄이 사라졌습니다 ⇒ {n}개를 프리셋 맨 끝에 넣었습니다", wiNoBody: " (그중 {m}개는 본문이 없습니다)", wiGone: "그 줄이 이미 없습니다 ⇒ 이어 붙이지 않았습니다", wiErr: "이번 묶음은 실패했습니다 ⇒ 아무것도 쓰지 않았습니다", wiExpand: "펼치기", wiCollapse: "접기", wiEmptyBody: "(이 항목에는 본문이 없습니다)",  insCopyDone: "복사했습니다: {n}", insCopyTail: "원래 줄이 사라졌습니다 ⇒ 복사본 {n}을(를) 프리셋 맨 끝에 넣었습니다", insCopyGone: "{n}이(가) 이미 없습니다 ⇒ 복사하지 않았습니다", inlineInsCopySuffix: " (복사)", insDelDone: "프리셋에서 「{n}」을(를) 완전히 삭제했습니다", insDelClean: " (순서 목록 {g}개에서 남은 줄 {r}개도 정리했습니다)", insDelNoSave: " (화면에만; 저장하려면 술집의 「프리셋 업데이트」를 누르세요)", insDelGone: "「{n}」은(는) 이미 프리셋에 없습니다", insDelForbid: "「{n}」은(는) 시스템 프롬프트라 삭제할 수 없습니다", insDelFail: "삭제 중 오류 ⇒ 아무것도 삭제하지 않았습니다", floatBarEnable: "플로팅 바 켜기", floatPanelClear: "비우기", floatFuncLabel: "기능형 (아이콘 즉시 실행)", floatPanelLabel: "패널형 (아이콘 클릭 시 설정 팝업)", floatPanelAll: "모든 패널 선택", routeLabel: "이번 Cline 업스트림: ", routeNone: "데이터 없음", floatClineEntry: "Cline 공급자 입구 (클릭하여 선택)", floatRouteBadge: "플로팅 바에 업스트림 배지 표시", flamePauseOnCollapse: "접힐 때 파티클 효과 일시중지", stopRerollName: "리롤 중지", entryMenuGroup: "확장 메뉴 (좌하단)", consoleEntryTitle: "통합 콘솔", entryInlineGroup: "입력창 옆 (보내기 바)", clineRouteAlertLabel: "라우팅 불일치 시 알림", opencodeLabel: "Opencode 요청 헤더 (9/6 이후 활성화 필요)", opencodeHint: "커스텀 소스의 기본 URL에 opencode가 포함된 경우에만(대소문자 구분 없음) X-Opencode-Session 헤더를 추가합니다. 같은 채팅에서는 동일한 세션 ID를 사용합니다.", opencodeHintSummary: "설명", opencodeSession: "이 대화의 Session ID: ",
+        apiMenuEntry: "확장 메뉴 항목", apiMenuSwitch: "다음 API로 전환", apiOnlyOne: "풀에 이 항목 하나뿐, 전환할 다음 항목 없음", clineEnabled: "Cline 공급자 지정 사용 (정보원 감사)", clineSectionTitle: "Cline 설정", clineModelOverride: "크레딧 모델 접두사 덮어쓰기", clineMethodLabel: "방식: 구독 공급자 지정", clineUpTitle: "위로(자동 전환 순서)", clineDownTitle: "아래로(자동 전환 순서)", upBtn: "📊 업스트림 실시간 현황", upTitle: "kimi-k3 업스트림 현황", upLoading: "로딩 중... (OpenRouter)", upRefreshing: "새로고침 중...", upFailed: "가져오기 실패 - 네트워크에서 openrouter.ai 접근 불가 가능, ↻로 재시도", upSwitch: "전환", upProvider: "공급자", upIn: "입력$/M", upOut: "출력$/M", upCache: "캐시$/M", upLat: "지연", upTps: "처리량", upUp5m: "가동(5m)", upUptime: "가동률(1d)", upHint: "✓=여기서 전환 가능 · ★=현재 · 지연/처리량=최근 30분 · 정렬: 전환 가능 우선. OpenRouter 공개 API 기준.", snapNamePh: "프로필 이름…", snapSaveBtn: "💾 현재 상태 저장", snapApply: "적용", snapDel: "이 프로필 삭제", snapEmpty: "저장된 프로필 없음: 이름 입력 후 저장", snapRecovery: "↩ 복구 스냅샷(전환 전 자동 저장)", snapSaved: "\"{n}\" 프로필 저장됨", snapNeedName: "먼저 프로필 이름을 입력하세요", clineDSTip: "Cline으로 DeepSeek 사용 - deepseek 업스트림 지정(공식 캐시 적용)!", clineDSBtn: "⇄ 원클릭 deepseek 업스트림", clineDSSwitched: "전환됨: 공급자=deepseek(공식 업스트림, 캐시)", clineOverrideWarn: "주의(실측): 크레딧 소모 - 공급자 지정 및 moonshotai/kimi-k3 등 벤더 접두사로 모델 덮어쓰기.", clineProvLabel: "공급자:", clineMenuEntry: "확장 메뉴 항목", clineTitle: "Cline 공급자 전환", clineMenuSwitch: "Cline 공급자 전환", clineSwitched: "{p}(으)로 전환됨", clineNeedEnable: "먼저 비상용에서 Cline 공급자 지정을 체크하세요", clinePassWarn: "모델명에 cline-pass/ 접두사 감지: 공급자 지정 무효(실측). moonshotai/kimi-k3 같은 벤더 접두사 사용", clineCustomAdd: "＋ 추가", clineCustomPlaceholder: "지정 공급자 이름", clineCustomEmpty: "공급자 이름을 먼저 입력하세요", clineCustomDup: "{p} 이미 있음", clineCustomAdded: "{p} 추가됨 (드롭다운과 팝업에서 사용 가능)", clineDeadWarn: "⚠️ 만료: Cline에서 K3 공급자 지정이 더 이상 불가! (DS는 가능)", clineHint: "설정 시 매 요청에 지정 공급자를 자동 주입합니다. 추가 매개변수의 모든 내용을 삭제하세요! cline 채널에서만 필요, 다른 곳에서는 끄세요. 제공자마다 K3 풍미가 다르니 직접 테스트해보세요.", psnapNoPreset: "프리셋 데이터 없음", schemeTitle: "프리셋 스킴 전환 (프리셋/API/토글)", schemeNew: "＋ 새 스킴", schemeNewName: "새 스킴", schemeEdit: "편집", schemeOverwrite: "덮어쓰기", schemeSwitch: "전환", schemeDeleteConfirm: "이 스킴을 삭제할까요?", schemeNotConfigured: "(미설정)", schemeEditTitle: "스킴 편집", schemeIconLabel: "아이콘", schemeIconUpload: "이미지 업로드", schemeBadgeLabel: "배지:", schemeBadgeAuto: "자동", schemeBadgeSameTitle: "동일 아이콘 배지 표시", schemeMoveUp: "위로", schemeMoveDown: "아래로", schemeNameLabel: "스킴 이름", schemeProfileLabel: "연결 프로필", schemeNoProfile: "연결 전환 안 함", schemePresetLabel: "프리셋", schemeNoPreset: "프리셋 전환 안 함", schemeTogglesLabel: "항목 토글", schemeTogglesCount: "{n}개", schemeTogglesAuto: "토글 {n}개 자동 캡처됨 (프리셋 따름: {p})", schemeTogglesDisabled: "프리셋 전환 안 함 선택됨 - 토글 사용 불가", schemeRecapture: "🔄 다시 캡처", schemeShowInBar: "플로팅 바에 표시", schemeBallSync: "전환 시 볼 아이콘 동기화", schemeGenerating: "생성 중입니다 - 잠시 후 전환하세요", schemeSwitchIncomplete: "연결 프로필 전환이 끝나지 않았습니다. 이번에는 다른 항목을 적용하지 않았습니다. 끝난 뒤 이 방식을 다시 누르세요.", schemePartialIncomplete: "일부 설정은 적용되었지만 방식 전환이 완료되지 않았습니다.", schemeProfileBusy: "이전 연결 프로필 전환이 아직 끝나지 않았습니다. 끝난 뒤 다시 전환하세요.", schemeProfileMissing: "연결 프로필 「{n}」이(가) 없습니다 - 스킴을 다시 편집하세요", schemePresetMissing: "프리셋 「{n}」이(가) 없습니다", schemeNeedConnExt: "먼저 술집에서 「Connection Profiles」 확장을 켜세요", schemeNoProfiles: "(먼저 술집 API 패널에서 연결 프로필을 저장하세요)", schemeSwitchedTo: "「{n}」(으)로 전환했습니다", schemeOverwritten: "현재 상태로 「{n}」을(를) 덮어썼습니다", schemeDeleted: "「{n}」을(를) 삭제했습니다", schemeCreated: "스킴을 만들었습니다 - 「편집」을 눌러 프리셋/연결/토글을 묶으세요", schemeBindPreset: "프리셋", schemeBindProfile: "연결", schemeBindToggles: "토글", schemeIconBad: "이미지 파일이 아닙니다 - 변경하지 않았습니다", schemeIconBig: "이미지가 너무 큽니다 (300KB 초과) - 더 작은 것을 고르세요", floatCardTitle: "플로팅 바", floatCardTag: "태그 원클릭 수리 (즉시 실행)", tagFixNow: "태그 지금 수리", baseTitle: "기본 설정 (소기능 통합/플로팅 바)", baseGroupShortcuts: "편의 기능", baseGroupFloat: "플로팅 바 관련 기능", baseGroupLang: "언어 설정", ballIconGroup: "플로팅 볼 아이콘 사용자 지정", ballIconPick: "이미지 선택…", ballIconReset: "기본값 복원", ballIconPrev: "현재 아이콘 미리보기", ballIconBad: "이미지 파일이 아닙니다 - 변경하지 않았습니다", ballIconBig: "이미지가 너무 커서 브라우저에 저장할 수 없습니다 - 더 작은 것을 고르세요", ballIconSaved: "선택한 아이콘으로 바꿨습니다", ballIconResetDone: "기본 불꽃으로 복원했습니다", inlineInsLabel: "프리셋 패널의 각 행에 「프롬프트 삽입」 버튼 추가", inlineInsDelLabel: "프리셋 패널의 각 행에 「삭제」 버튼 추가", inlineInsSaveLabel: "항목을 저장할 때 프리셋도 함께 저장", inlineInsSaveHint: "", inlineInsBtnTitle: "프롬프트 삽입 또는 이 항목 복사", inlineInsNewName: "새 프롬프트", inlineInsNoId: "고유 번호를 만들지 못했습니다 ⇒ 이번에는 삽입하지 않았습니다", inlineInsNoDef: "술집이 이 새 프롬프트를 받지 않았습니다 ⇒ 이번에는 삽입하지 않았습니다 (다시 시도해 보세요)", inlineInsNoOrder: "프리셋 순서 목록을 찾지 못했습니다 ⇒ 아무것도 쓰지 않았습니다 (페이지를 새로고침해 보세요)", inlineInsFail: "삽입 중 오류 ⇒ 프리셋에 쓰지 않았습니다", inlineInsFailNoBtn: "술집의 「프리셋 업데이트」 버튼을 찾지 못했습니다 ⇒ 저장되지 않았습니다 (화면에만 반영)", inlineInsMsgPlaced: "「{n}」 뒤에 삽입했습니다", inlineInsAtTail: "그 행이 사라졌습니다 ⇒ 프리셋 맨 끝에 넣었습니다", inlineInsMsgNoSave: " (화면에만; 저장하려면 술집의 「프리셋 업데이트」를 누르세요)", inlineInsEntrySavedPreset: "항목이 저장되었고, 프리셋 「{p}」도 대신 업데이트했습니다", inlineInsEntrySavedNoName: "항목은 저장되었지만, 사용 중인 프리셋 이름을 읽을 수 없습니다 ⇒ 프리셋 파일에 저장하지 않았습니다", inlineInsEntrySavedUnknown: "항목은 저장되었지만, 프리셋 파일에 쓰였는지 확인하지 못했습니다 ⇒ 술집의 「프리셋 업데이트」를 눌러 보세요 (이번엔 저장되지 않았을 수 있습니다)", inlineInsMsgSaved: "; 항목이 저장되었고, 프리셋 「{p}」도 대신 업데이트했습니다", inlineInsMsgSaveUnknown: ", 프리셋 파일에 쓰였는지 확인하지 못했습니다 ⇒ 술집의 「프리셋 업데이트」를 직접 눌러 보세요 (이번엔 저장되지 않았을 수 있습니다)", inlineInsMsgNoName: ", 하지만 사용 중인 프리셋 이름을 읽을 수 없습니다 ⇒ 저장하지 않았습니다 (화면에만 반영)", insAskTitle: "이 항목을 어떻게 할까요?", insAskWho: "이 항목: {n}", insAskRemove: "제거", insAskRemoveHint: "술집의 원래 Remove - 목록에서만 숨기고, 나중에 프롬프트를 다시 끼워 연결할 수 있습니다", insAskDel: "삭제", insAskDelHint: "필요 없다고 확인되면 완전히 삭제하며 되찾을 수 없습니다", insAskIns: "새 프롬프트 삽입", insAskInsHint: "이 항목 뒤에 새로 하나 삽입합니다. 내용을 채우고 술집의 저장을 누르세요", insAskCopy: "이 항목 복사", insAskCopyHint: "이 항목을 복사해 바로 뒤에 넣습니다. 이름에 (복사)가 붙습니다", insAskCancel: "취소", insAskWi: "세계서(월드 인포)에서 고르기", insAskWiHint: "세계서 항목 몇 개를 골라 이 항목 뒤에 이어 붙입니다", wiTitle: "세계서에서 고르기", wiSub: "고른 항목은 「{n}」 뒤에 붙습니다 (체크한 순서대로)", wiNoBooks: "세계서를 읽지 못했습니다 (한 권도 없음)", wiBooksFail: "세계서 목록을 읽지 못했습니다 ⇒ 페이지를 새로고침 후 다시 시도", wiLoadFail: "이 책을 읽지 못했습니다 ⇒ 다른 책을 골라 보세요", wiNoEntries: "이 세계서에는 쓸 수 있는 항목이 없습니다", wiBack: "‹ 다른 책", wiOk: "확인", wiLoading: "불러오는 중...", wiCount: "{n}개 선택", wiOff: "(세계서에서 중지됨)", wiUnnamed: "이름 없는 항목", wiNone: "아무것도 고르지 않음 ⇒ 아무 일도 하지 않았습니다", wiDone: "세계서 {n}개를 「{x}」 뒤에 이어 붙였습니다", wiDoneTail: "그 줄이 사라졌습니다 ⇒ {n}개를 프리셋 맨 끝에 넣었습니다", wiNoBody: " (그중 {m}개는 본문이 없습니다)", wiGone: "그 줄이 이미 없습니다 ⇒ 이어 붙이지 않았습니다", wiErr: "이번 묶음은 실패했습니다 ⇒ 아무것도 쓰지 않았습니다", wiExpand: "펼치기", wiCollapse: "접기", wiEmptyBody: "(이 항목에는 본문이 없습니다)",  insCopyDone: "복사했습니다: {n}", insCopyTail: "원래 줄이 사라졌습니다 ⇒ 복사본 {n}을(를) 프리셋 맨 끝에 넣었습니다", insCopyGone: "{n}이(가) 이미 없습니다 ⇒ 복사하지 않았습니다", inlineInsCopySuffix: " (복사)", insDelDone: "프리셋에서 「{n}」을(를) 완전히 삭제했습니다", insDelClean: " (순서 목록 {g}개에서 남은 줄 {r}개도 정리했습니다)", insDelNoSave: " (화면에만; 저장하려면 술집의 「프리셋 업데이트」를 누르세요)", insDelGone: "「{n}」은(는) 이미 프리셋에 없습니다", insDelForbid: "「{n}」은(는) 시스템 프롬프트라 삭제할 수 없습니다", insDelFail: "삭제 중 오류 ⇒ 아무것도 삭제하지 않았습니다", floatBarEnable: "플로팅 바 켜기", floatPanelClear: "비우기", floatFuncLabel: "기능형 (아이콘 즉시 실행)", floatPanelLabel: "패널형 (아이콘 클릭 시 설정 팝업)", floatPanelAll: "모든 패널 선택", routeLabel: "이번 Cline 업스트림: ", routeNone: "데이터 없음", floatClineEntry: "Cline 공급자 입구 (클릭하여 선택)", floatRouteBadge: "플로팅 바에 업스트림 배지 표시", flamePauseOnCollapse: "접힐 때 파티클 효과 일시중지", stopRerollName: "리롤 중지", entryMenuGroup: "확장 메뉴 (좌하단)", consoleEntryTitle: "위윈 통합 콘솔", entryInlineGroup: "입력창 옆 (보내기 바)", clineRouteAlertLabel: "라우팅 불일치 시 알림", opencodeLabel: "Opencode 요청 헤더 (9/6 이후 활성화 필요)", opencodeHint: "커스텀 소스의 기본 URL에 opencode가 포함된 경우에만(대소문자 구분 없음) X-Opencode-Session 헤더를 추가합니다. 같은 채팅에서는 동일한 세션 ID를 사용합니다.", opencodeHintSummary: "설명", opencodeSession: "이 대화의 Session ID: ",
         apiHint: "키는 로컬 settings.json에 평문 저장됨 - 파일 공유 금지. Custom(OpenAI 호환) 연결에서만 동작. 전환 시 URL·키·모델명 세 항목을 함께 변경, 프리셋/샘플링은 불변. limit/quota/rate 에서 트리거.",
         dblSave: "저장",
         dblEditLabel: "메시지 본문을 두 번 클릭하면 그 자리에서 바로 수정",
@@ -1063,6 +1068,13 @@ if (!extension_settings[extensionName]) {
     extension_settings[extensionName] = defaultSettings;
 }
 const settings = extension_settings[extensionName];
+if (settings.historyMenuDefaultVersion !== defaultSettings.historyMenuDefaultVersion) {
+    settings.historyMenuBtn = defaultSettings.historyMenuBtn;
+    settings.historyMenuDefaultVersion = defaultSettings.historyMenuDefaultVersion;
+    saveSettingsDebounced();
+} else if (typeof settings.historyMenuBtn !== "boolean") {
+    settings.historyMenuBtn = defaultSettings.historyMenuBtn;
+}
 if (typeof settings.vertexRegionEnabled !== 'boolean') {
     settings.vertexRegionEnabled = settings.vertex429Fallback === '' ? false : defaultSettings.vertexRegionEnabled;
 }
@@ -2586,7 +2598,7 @@ function applyRequestInjections(bodyObj) {
         }
 
         // 发给 AI 的状态由发送模式决定，与聊天显示独立。
-        const nsfwPolicy = settings.nsfwEnabled ? settings.nsfwSendPolicy : 'off';
+        const nsfwPolicy = outgoingNsfwPolicy();
         if (nsfwPolicy !== 'history' && msgs && msgs.length) {
             try {
                 if (nsfwPolicy === 'latest') {
@@ -7261,8 +7273,39 @@ function updateStopRerollEntries() {
     }
 }
 
+function outgoingNsfwPolicy() {
+    return settings.nsfwEnabled ? settings.nsfwSendPolicy : 'off';
+}
+
+let historyEditor;
+function openYwHistory() {
+    historyEditor ??= createHistoryEditor({
+        access: createHistoryAccess({
+            host: ST_Script, regex: ST_Regex, tauri: !!window.__TAURITAVERN__,
+            toolSupport: () => ywConsoleContext()?.isToolCallingSupported?.(),
+            groupId: () => ywConsoleContext()?.groupId,
+            nsfwPolicy: outgoingNsfwPolicy, stripHistory: nsfwStripHistory,
+            createDiff: () => {
+                const Diff = tavernLib.DiffMatchPatch || window.diff_match_patch;
+                if (!Diff) return undefined;
+                const matcher = new Diff();
+                matcher.Diff_Timeout = 0.2;
+                return (from,to) => matcher.diff_main(from,to);
+            },
+        }),
+        events: event_types, eventSource, language: () => settings.language,
+        renderMarkup: text => historyMarkdown(text,{
+            converter: ST_Script.converter, sanitizer: DOMPurify, encodeTags: power_user.encode_tags,
+            fix: power_user.auto_fix_generated_markdown ? fixMarkdown : undefined,
+        }),
+    });
+    historyEditor.open();
+}
+function historyEntryTitle() {
+    return { zh: '历史记录修改', en: 'Edit chat history', ko: '채팅 기록 편집' }[settings.language] ?? '历史记录修改';
+}
 function updateConsoleEntries() {
-    $('#kimi_console_menu_item, #kimi_console_inline_entry').remove();
+    $('#kimi_console_menu_item, #kimi_console_inline_entry, #kimi_history_menu_item').remove();
     const label = t('consoleEntryTitle');
     const icon = __kimiSvgIcon('fa-fire');
     const openHome = () => getYwUnifiedConsole().center.open('home');
@@ -7274,6 +7317,12 @@ function updateConsoleEntries() {
                 // 让点击冒泡到酒馆，由它同步关闭菜单并清理开合状态。
                 openHome();
             })
+            .appendTo('#extensionsMenu');
+    }
+    if (settings.historyMenuBtn) {
+        $('<a id="kimi_history_menu_item" class="list-group-item" href="#"></a>')
+            .append(__kimiSvgIcon('fa-list-check'), ' ' + historyEntryTitle())
+            .on('click', event => { event.preventDefault(); openYwHistory(); })
             .appendTo('#extensionsMenu');
     }
     if (settings.consoleInlineBtn) {
@@ -11886,6 +11935,8 @@ function ywConsoleModules() {
         description: key === 'fix' ? '原有低频选项与路由诊断' : '',
         open: container => ywMountOriginalCard(key, container),
     }));
+    modules.push({ id:'action:history', label:historyEntryTitle(), category:'聊天与生成',
+        emoji:'📖', kind:'action', run:openYwHistory });
     const actionEmojis = { 'action:stop': '⏹️', 'action:tag-now': '🏷️', 'action:cline': '🔌', 'action:playfav': '⭐', 'action:playlatest': '🎭' };
     const action = (id, label, run) => ({ id, label, category: '快捷动作', emoji: actionEmojis[id], kind: 'action', run });
     modules.push(action('action:stop', '停止自动重Roll', () => window.__kimiStopReroll?.()));
@@ -11988,6 +12039,7 @@ function getYwUnifiedConsole() {
         getModules: ywConsoleModules, getCurrentPreset: getCurrentPresetName, getHomeSchemes: ywHomeSchemes, getActiveScheme: ywActiveHomeScheme,
         moveHomeScheme: (id, dir) => moveSchemeBy(id, dir, true),
         getStoreUpdateNotice: ywOfficialUpdateNotice, openOfficialStore: ywOpenOfficialStore,
+        openHistory: openYwHistory, historyLabel: historyEntryTitle,
         mountPresetControls: (el, opts) => presets.mount(el, opts),
         openHomeLayoutEditor: () => {
             center.open('preset');
@@ -12266,6 +12318,12 @@ ${t('yuwenStreamFoldLabel')}
         <input type="checkbox" class="kimi-entry" data-entry="console_menu" ${settings.consoleMenuBtn ? 'checked' : ''}/>
         <span class="kimi-entry-ico" style="color:var(--SmartThemeQuoteColor)">${__kimiSvgIcon('fa-fire')}</span>
         <span class="kimi-entry-txt">${t('consoleEntryTitle')}</span>
+    </label>
+
+    <label class="kimi-entry-row">
+        <input type="checkbox" class="kimi-entry" data-entry="history_menu" ${settings.historyMenuBtn ? 'checked' : ''}/>
+        <span class="kimi-entry-ico">${__kimiSvgIcon('fa-list-check')}</span>
+        <span class="kimi-entry-txt">${historyEntryTitle()}</span>
     </label>
 
     <div class="kimi-sep"></div>
@@ -13724,6 +13782,10 @@ const storeBuild = 'v2.2.135';
             settings.stopRerollInlineBtn = on;
             saveSettingsDebounced();
             updateStopRerollEntries();
+        } else if (which === 'history_menu') {
+            settings.historyMenuBtn = on;
+            saveSettingsDebounced();
+            updateConsoleEntries();
         } else if (which === 'console_menu' || which === 'console_inline') {
             settings[which === 'console_menu' ? 'consoleMenuBtn' : 'consoleInlineBtn'] = on;
             saveSettingsDebounced();
@@ -14683,12 +14745,12 @@ eventSource.on(event_types.CHAT_CHANGED, function () {
    ============================================================================================ */
 const YWDBL_STYLE_ID = 'kimi-dbl-edit-style';
 const YWDBL_BTN_CLASS = 'yw-dbl-edit-save';
+const YWDBL_MARK_CLASS = 'yw-dbl-edit-paragraph-highlight';
 const YWDBL_HOST_CLASS = 'yw-dbl-edit-host';   // 挂在 .mes_text 上：暂时只显示我们的编辑面
 const YWDBL_TA_CLASS = 'yw-dbl-edit-input';
 const ywDblEditDebug = { off: false, noAnchor: false, noDblExit: false };   // ★探针假证口：off=关双击入口；noAnchor=关锚定补偿；noDblExit=关「再次双击退出」
 let ywDblEditSess = null;      // 本次就地编辑的账（编辑面 / 保存钮 / 锚点几何 / 监听清单）
 let ywDblEditObs = null;       // 盯我们的编辑面是否被外部重渲染摘掉
-let ywDblEditRepos = null;     // 滚动/缩放时把「保存」摆回那一行旁边
 let ywDblEditAnchorLog = [];   // ★W137 只读诊断环（锚定函数每次返回的 out；产品逻辑一个字节都不读它）
 let ywDblEditEngine = null;    // null=还没查过 / false=查不到 / {getRegexedString,regex_placement}=可用（动态 import，失败不拖垮插件）
 let ywDblEditOaPrev = null;    // 编辑期间"冻结滚动锚定"时`#chat`原来的 overflow-anchor 值（收尾还原）
@@ -14735,17 +14797,22 @@ function ywDblEditEnsureStyle() {
                 —— max-height 那条会把编辑面**掐到 90dvh**、下半截看不见（探针实测 815px 截 1598px）；
              ② 主题/用户自定义 CSS 里 `textarea:not([type=search]){ background-color:… !important; border:1px solid … !important }`（inline#custom-style）
                 —— `!important` 不拼优先级，只能同样 `!important` 才盖得住。
-           保存钮：只写"布局那几行"，按钮本体沿用酒馆原生 .menu_button（不另起一套视觉语言）。
-           z-index=999：压过 #chat（style.css:861 那层 30），又不抢抽屉/弹窗（3000+）。 */
+           保存钮沿用酒馆原生 .menu_button，固定在本楼的段落右边距内。 */
         st.textContent = '#chat .mes_text .' + YWDBL_TA_CLASS + '{display:block !important;width:100% !important;box-sizing:border-box !important;margin:0 !important;padding:0 !important;'
             + 'border:0 !important;background:transparent !important;background-color:transparent !important;outline:none !important;box-shadow:none !important;'
             + 'color:inherit;font:inherit;line-height:inherit;letter-spacing:inherit;text-align:inherit;'
             + 'white-space:pre-wrap;overflow-wrap:break-word;'
             + 'resize:none !important;overflow:hidden !important;max-height:none !important;min-height:1.2em !important}'
             + '#chat .mes_text .' + YWDBL_TA_CLASS + ':focus{outline:none !important;border:0 !important;box-shadow:none !important}'
-            + '#chat .mes_text.' + YWDBL_HOST_CLASS + '>:not(.' + YWDBL_TA_CLASS + '){display:none !important}'
-            + '.' + YWDBL_BTN_CLASS + '{position:fixed;z-index:999;margin:0;width:32px;height:32px;min-width:32px;min-height:32px;'
-            + 'padding:0;box-sizing:border-box;border-radius:6px;display:flex;align-items:center;justify-content:center;font-size:.95em;line-height:1}'
+            + '#chat .mes_text.' + YWDBL_HOST_CLASS + '{position:relative;isolation:isolate;padding-inline-end:max(36px,var(--mes-right-spacing,30px)) !important}'
+            + '#chat .mes_text.' + YWDBL_HOST_CLASS + '>:not(:is(.' + YWDBL_TA_CLASS + ',.' + YWDBL_BTN_CLASS + ',.' + YWDBL_MARK_CLASS + ')){display:none !important}'
+            + '#chat .mes_text.' + YWDBL_HOST_CLASS + ' > .' + YWDBL_TA_CLASS + '{position:relative;z-index:1}'
+            + '.' + YWDBL_MARK_CLASS + '{position:absolute;pointer-events:none;z-index:0;border-radius:5px;'
+            + 'background-color:color-mix(in srgb,var(--SmartThemeQuoteColor,currentColor) 12%,transparent)}'
+            + '#chat .mes_text.' + YWDBL_HOST_CLASS + ' > .' + YWDBL_BTN_CLASS + '{position:absolute;inset-inline-end:2px;z-index:2;margin:0;width:30px;height:30px;min-width:30px;min-height:30px;'
+            + 'padding:0;box-sizing:border-box;border-radius:6px;display:flex;align-items:center;justify-content:center;font-size:.95em;line-height:1;transition-property:background-color,border-color,color,box-shadow !important}'
+            + '@media (pointer:coarse){#chat .mes_text.' + YWDBL_HOST_CLASS + ' > .' + YWDBL_BTN_CLASS + '{width:34px;height:34px;min-width:34px;min-height:34px}}'
+
             + '.' + YWDBL_BTN_CLASS + ':focus-visible{outline:2px solid var(--SmartThemeQuoteColor);outline-offset:1px}'
             + '.' + YWDBL_BTN_CLASS + '>i{pointer-events:none}';
         document.head.appendChild(st);
@@ -14820,33 +14887,40 @@ function ywDblEditMapAfterToRaw(afterText, raw, ratio) {
  *  镜像的排版规则逐项复制自 textarea 自己（font / line-height / padding / 宽度 / white-space / overflow-wrap…）。
  *  ★y 只是"候选"：真正落地的 y 由 ywDblEditPrefixHeight()（textarea 本体排版）说了算；
  *    这里还负责"这一行是**哪一行**"（视觉行判定）与"这一行的右缘"（保存钮横向摆放用）。量不到返回 null 值。 */
+function ywDblEditCreateMirror(ta, fullText) {
+    const cs = getComputedStyle(ta);
+    const padL = parseFloat(cs.paddingLeft) || 0;
+    const padR = parseFloat(cs.paddingRight) || 0;
+    const padT = parseFloat(cs.paddingTop) || 0;
+    const innerW = Math.max(0, ta.clientWidth - padL - padR);
+    const m = document.createElement('div');
+    m.setAttribute('aria-hidden', 'true');
+    const st = m.style;
+    st.position = 'fixed'; st.left = '-100000px'; st.top = '0';
+    st.visibility = 'hidden'; st.pointerEvents = 'none';
+    st.margin = '0'; st.border = '0'; st.boxSizing = 'content-box';
+    st.width = innerW + 'px';
+    st.paddingTop = cs.paddingTop; st.paddingBottom = cs.paddingBottom;
+    st.paddingLeft = cs.paddingLeft; st.paddingRight = cs.paddingRight;
+    st.fontFamily = cs.fontFamily; st.fontSize = cs.fontSize; st.fontWeight = cs.fontWeight;
+    st.fontStyle = cs.fontStyle; st.fontVariant = cs.fontVariant;
+    st.letterSpacing = cs.letterSpacing; st.wordSpacing = cs.wordSpacing;
+    st.lineHeight = cs.lineHeight; st.textAlign = cs.textAlign;
+    st.textIndent = cs.textIndent; st.tabSize = cs.tabSize;
+    st.whiteSpace = cs.whiteSpace; st.overflowWrap = cs.overflowWrap;
+    st.wordBreak = cs.wordBreak; st.direction = cs.direction;
+    const textNode = document.createTextNode(String(fullText || ''));
+    m.appendChild(textNode);
+    document.body.appendChild(m);
+    return { m,textNode,padL,padT };
+}
+
 function ywDblEditMeasureLine(ta, fullText, upto) {
     const out = { y: null, lineH: null, lineRight: null, x: null, lineStart: null };
+    let mirror;
     try {
-        const cs = getComputedStyle(ta);
-        const padL = parseFloat(cs.paddingLeft) || 0;
-        const padR = parseFloat(cs.paddingRight) || 0;
-        const padT = parseFloat(cs.paddingTop) || 0;
-        const innerW = Math.max(0, ta.clientWidth - padL - padR);
-        const m = document.createElement('div');
-        m.setAttribute('aria-hidden', 'true');
-        const st = m.style;
-        st.position = 'fixed'; st.left = '-100000px'; st.top = '0';
-        st.visibility = 'hidden'; st.pointerEvents = 'none';
-        st.margin = '0'; st.border = '0'; st.boxSizing = 'content-box';
-        st.width = innerW + 'px';
-        st.paddingTop = cs.paddingTop; st.paddingBottom = cs.paddingBottom;
-        st.paddingLeft = cs.paddingLeft; st.paddingRight = cs.paddingRight;
-        st.fontFamily = cs.fontFamily; st.fontSize = cs.fontSize; st.fontWeight = cs.fontWeight;
-        st.fontStyle = cs.fontStyle; st.fontVariant = cs.fontVariant;
-        st.letterSpacing = cs.letterSpacing; st.wordSpacing = cs.wordSpacing;
-        st.lineHeight = cs.lineHeight; st.textAlign = cs.textAlign;
-        st.textIndent = cs.textIndent; st.tabSize = cs.tabSize;
-        st.whiteSpace = cs.whiteSpace; st.overflowWrap = cs.overflowWrap;
-        st.wordBreak = cs.wordBreak; st.direction = cs.direction;
-        const textNode = document.createTextNode(String(fullText || ''));
-        m.appendChild(textNode);
-        document.body.appendChild(m);
+        const { m,textNode,padL,padT } = ywDblEditCreateMirror(ta,fullText);
+        mirror = m;
         const mRect = m.getBoundingClientRect();
         let caretRect = null;
         if (upto >= 0 && upto <= textNode.length) {
@@ -14886,8 +14960,7 @@ function ywDblEditMeasureLine(ta, fullText, upto) {
             out.lineStart = lo;
         }
         if (caretRect && caretRect.height > 0) out.x = caretRect.left - (mRect.left + padL);
-        document.body.removeChild(m);
-    } catch (e) { /* 量不到就走按比例那条 */ }
+    } catch (e) { /* 量不到就走按比例那条 */ } finally { mirror?.remove(); }
     return out;
 }
 
@@ -15093,40 +15166,110 @@ function ywDblEditCompensate(sess) {
     } catch (e) { return null; }
 }
 
-/** 摆「保存」：优先"那一行文字的右边 +10"；右边放不下 ⇒ 摆该行**下方** +6。
- *  两档都不会与"那一行"的文字相交（这正是作者要的"避让"：不遮字）。 */
+/** The edit surface is still a single textarea. Measure paragraphs once per layout. */
+function ywDblEditParagraphLayout(sess) {
+    const ta = sess.ta;
+    const value = ta.value;
+    const width = ta.clientWidth;
+    if (sess.paragraphLayout?.value === value && sess.paragraphLayout.width === width) return sess.paragraphLayout;
+    if (!width) return null;
+    const { m, textNode } = ywDblEditCreateMirror(ta,value);
+    const parts = [];
+    const lineHeight = parseFloat(getComputedStyle(ta).lineHeight) || 20;
+    try {
+        const origin = m.getBoundingClientRect();
+        const scale = m.offsetWidth ? origin.width/m.offsetWidth : 1;
+        const range = document.createRange();
+        let start = 0;
+        function add(end) {
+            const chunk = value.slice(start,end);
+            if (!chunk.trim()) return;
+            range.setStart(textNode,start+chunk.length-chunk.trimStart().length);
+            range.setEnd(textNode,start+chunk.trimEnd().length);
+            const rect = range.getBoundingClientRect();
+            if (rect.height > 0) parts.push({
+                start,end,top:(rect.top-origin.top)/(scale || 1),bottom:(rect.bottom-origin.top)/(scale || 1),
+            });
+        }
+        for (const gap of value.matchAll(/\n[ \t]*\n(?:[ \t]*\n)*/g)) {
+            add(gap.index);
+            start = gap.index + gap[0].length;
+        }
+        add(value.length);
+    } finally {
+        m.remove();
+    }
+    if (!parts.length) parts.push({start:0,end:value.length,top:0,bottom:lineHeight});
+    return sess.paragraphLayout = { value,width,lineHeight,parts };
+}
+
+/** Keep the button in the floor's own gutter so scrolling moves it with the text. */
 function ywDblEditPlaceButton() {
     const sess = ywDblEditSess;
-    if (!sess || !sess.btn || !sess.ta) return;
-    if (!document.body.contains(sess.btn) || !document.body.contains(sess.ta)) return;
-    const lineVp = ywDblEditLineTopVp(sess);
-    if (lineVp === null) return;
-    const taRect = sess.ta.getBoundingClientRect();
-    let mesRect = taRect;
-    try { mesRect = sess.mesText.getBoundingClientRect(); } catch (e) { }
-    const bw = sess.btn.offsetWidth || 32, bh = sess.btn.offsetHeight || 32;
-    const lineH = sess.lineH || 20;
-    let left = null, top = null;
-    if (sess.lineRightContent !== null && sess.lineRightContent !== undefined) {
-        const rightEdgeVp = taRect.left + (sess.bLeft || 0) + (sess.padL || 0) + sess.lineRightContent;
-        const candLeft = rightEdgeVp + 10;
-        const limit = Math.min(taRect.right, window.innerWidth - 6, Math.max(mesRect.right, taRect.right) + 80);
-        if (candLeft >= Math.max(mesRect.left, taRect.left) && candLeft + bw <= limit) {
-            left = candLeft;
-            top = lineVp + (lineH - bh) / 2;
-        }
+    if (!sess?.btn?.isConnected || !sess.ta.isConnected) return;
+    const layout = ywDblEditParagraphLayout(sess);
+    if (!layout) return;
+    const { parts,lineHeight } = layout;
+    const ta = sess.ta;
+    const rect = ta.getBoundingClientRect();
+    const viewportScale = ta.offsetHeight ? rect.height/ta.offsetHeight || 1 : 1;
+    const height = sess.btn.offsetHeight || 30;
+    const offsetY = ta.offsetTop - ta.scrollTop;
+    const active = parts.find((part,index)=> {
+        const next = parts[index+1];
+        return !next || ta.selectionStart < (part.end+next.start)/2;
+    }) || parts[0];
+    const pointerY = sess.hoverY == null ? null : (sess.hoverY-rect.top)/viewportScale+ta.scrollTop;
+    // The empty space between paragraphs belongs to its nearest paragraph.
+    const hover = pointerY === null ? null : parts.find((part,index)=>{
+        const next = parts[index+1];
+        return !next || pointerY < (part.bottom+next.top)/2;
+    });
+    const marked = hover || active;
+    sess.highlight.style.left = ta.offsetLeft+'px';
+    sess.highlight.style.width = ta.offsetWidth+'px';
+    sess.highlight.style.top = Math.max(0,offsetY+marked.top-2)+'px';
+    sess.highlight.style.height = marked.bottom-marked.top+4+'px';
+
+    const chat = sess.chatEl?.getBoundingClientRect();
+    const viewport = window.visualViewport;
+    const viewTop = viewport?.offsetTop || 0;
+    const viewBottom = viewTop+(viewport?.height || innerHeight);
+    const clipTop = (Math.max(viewTop,chat?.top ?? 0)-rect.top)/viewportScale+ta.scrollTop;
+    const clipBottom = (Math.min(viewBottom,chat?.bottom ?? viewBottom)-rect.top)/viewportScale+ta.scrollTop;
+    const glyphHeight = marked.bottom-marked.top;
+    const lastCenter = marked.bottom-Math.min(glyphHeight,lineHeight)/2;
+    const hoveredLine = hover ? Math.max(0,Math.floor((pointerY-marked.top)/lineHeight)) : null;
+    let center = hover ? Math.min(lastCenter,marked.top+(hoveredLine+0.5)*lineHeight) : lastCenter;
+    const clicked = sess.paragraphClick;
+    const nearby = hover ? pointerY : clicked?.index===ta.selectionStart && clicked.width===ta.clientWidth ? clicked.y : null;
+    if (center+height/2>clipBottom && nearby !== null && nearby>=marked.top-2 && nearby<=marked.bottom+2
+        && nearby>=clipTop && nearby<=clipBottom) {
+        center = nearby;
     }
-    if (left === null) {
-        const lo = Math.max(taRect.left + 2, 4);
-        const hi = Math.max(lo, Math.min(taRect.right - bw - 2, window.innerWidth - bw - 6));
-        left = Math.max(lo, Math.min((sess.clickX || taRect.left) - bw / 2, hi));
-        top = lineVp + lineH + 6;
+    if (marked.bottom>clipTop && marked.top<clipBottom && clipBottom-clipTop>=height) {
+        center = Math.max(clipTop+height/2,Math.min(center,clipBottom-height/2));
     }
-    top = Math.max(4, Math.min(window.innerHeight - bh - 4, top));
-    left = Math.max(4, Math.min(window.innerWidth - bw - 4, left));
-    sess.btn.style.left = Math.round(left) + 'px';
-    sess.btn.style.top = Math.round(top) + 'px';
+    const top = Math.max(0,offsetY+center-height/2);
+    sess.btn.style.top = Math.round(top)+'px';
 }
+
+function ywDblEditQueuePlacement(sess, resize = false) {
+    if (ywDblEditSess !== sess || sess.closing) return;
+    if (resize) sess.needsResize = true;
+    if (sess._raf) return;
+    sess._raf = requestAnimationFrame(()=>{
+        sess._raf = 0;
+        if (ywDblEditSess !== sess || sess.closing) return;
+        if (sess.needsResize) {
+            sess.needsResize = false;
+            sess.paragraphLayout = null;
+            ywDblEditAutosize(sess.ta);
+        }
+        ywDblEditPlaceButton();
+    });
+}
+
 
 /** 删除模式（原生那颗铅笔此刻整排不可用）：拿酒馆自己那个删除工具条的可见性当判据（style.css 里默认 display:none） */
 function ywDblEditIsDeleteMode() {
@@ -15196,7 +15339,7 @@ function ywDblEditEnter(mesid, mesEl, mesText, info) {
     ta.className = YWDBL_TA_CLASS + ' mdHotkeys';      // mdHotkeys：沿用酒馆原生 Ctrl+B/I/U/K 那几个 markdown 快捷键
     ta.spellcheck = false;
     ta.value = raw;
-    ta.style.display = 'none';                         // ★先别让它进流（见下面那段"不许提交 44px 那一帧"）
+    ta.style.setProperty('display','none','important'); // Measure before it enters the flow.
     mesText.classList.add(YWDBL_HOST_CLASS);
     mesText.appendChild(ta);
     ywDblEditEnsureStyle();
@@ -15210,7 +15353,7 @@ function ywDblEditEnter(mesid, mesEl, mesText, info) {
         const need = ywDblEditMeasureTextHeight(ta, raw, innerW);
         if (need) ta.style.height = need + 'px';
     } catch (e) { }
-    ta.style.display = '';
+    ta.style.removeProperty('display');
     /* 光标：双击处 → 原文位置（映射天生有 ±1 字的不确定性：正落在"行首/行尾"边界时，用"你点在被点行的偏左还是偏右"选相邻两行） */
     let caretRaw = null;
     try { caretRaw = ywDblEditMapRenderedToRaw(info.beforeText, raw, info.ratio); } catch (e) { caretRaw = null; }
@@ -15241,7 +15384,7 @@ function ywDblEditEnter(mesid, mesEl, mesText, info) {
     const cs = getComputedStyle(ta);
     const lineH = parseFloat(cs.lineHeight) || 20;
     const sess = {
-        mesid: mesid, mesEl: mesEl, mesText: mesText, ta: ta,
+        mesid: mesid, mesEl: mesEl, mesText: mesText, ta: ta, chatEl:document.getElementById('chat'),
         rawAtEntry: raw, rawSquashLen: ywDblEditSquashWithMap(raw).out.length,
         bTop: parseFloat(cs.borderTopWidth) || 0, bLeft: parseFloat(cs.borderLeftWidth) || 0,
         padT: parseFloat(cs.paddingTop) || 0, padL: parseFloat(cs.paddingLeft) || 0,
@@ -15277,14 +15420,18 @@ function ywDblEditArmButton(sess) {
     ico.setAttribute('aria-hidden', 'true');
     btn.appendChild(ico);
     const stop = function (ev) { ev.stopPropagation(); };
-    btn.addEventListener('mousedown', stop);
+    btn.addEventListener('mousedown', ev=>{ ev.preventDefault(); stop(ev); });
     btn.addEventListener('pointerdown', stop);
     btn.addEventListener('dblclick', stop);
     btn.addEventListener('click', function (ev) {
         ev.preventDefault(); ev.stopPropagation();
         ywDblEditCommit(sess);
     });
-    document.body.appendChild(btn);                    // 挂在 body 上（fixed）—— 它不是弹层，也不挡消息本体
+    const highlight = document.createElement('div');
+    highlight.className = YWDBL_MARK_CLASS;
+    highlight.setAttribute('aria-hidden','true');
+    sess.mesText.append(highlight,btn);
+    sess.highlight = highlight;
     sess.btn = btn;
     ywDblEditPlaceButton();
 }
@@ -15297,30 +15444,64 @@ function ywDblEditArmWatchers(sess) {
         try { el.addEventListener(type, fn, opt); } catch (e) { return; }
         sess._ls.push({ el: el, type: type, fn: fn, opt: opt });
     };
-    const reposition = function () {
-        if (ywDblEditSess !== sess || sess.closing) return;
-        ywDblEditAutosize(sess.ta);                    // 宽度变了（缩放/换主题字体）⇒ 换行也会变，高度要重算
-        if (sess._raf2) return;
-        sess._raf2 = requestAnimationFrame(function () {
-            sess._raf2 = 0;
-            if (ywDblEditSess !== sess || sess.closing) return;
-            ywDblEditRefreshAnchor(sess, sess.ta.selectionStart);
-            ywDblEditPlaceButton();
+    const reposition = () => ywDblEditQueuePlacement(sess);
+    const reflow = () => ywDblEditQueuePlacement(sess,true);
+    on(chatEl,'scroll',reposition,{passive:true});
+    on(sess.ta,'scroll',reposition,{passive:true});
+    on(window,'resize',reflow);
+    on(window.visualViewport,'resize',reflow);
+    on(window.visualViewport,'scroll',reposition,{passive:true});
+    if (typeof ResizeObserver === 'function') {
+        let width = sess.ta.clientWidth;
+        sess.widthObserver = new ResizeObserver(()=>{
+            const next = sess.ta.clientWidth;
+            if (next === width) return;
+            width = next;
+            reflow();
         });
+        sess.widthObserver.observe(sess.ta);
+    }
+
+    /* User interaction cancels only the old scroll correction, while the button still follows. */
+    const touch = () => { if (ywDblEditSess === sess) sess.userTouched = true; };
+    on(chatEl,'wheel',touch,{passive:true});
+    on(chatEl,'touchstart',touch,{passive:true});
+    on(chatEl,'mousedown',touch,{passive:true});
+    on(sess.ta,'wheel',touch,{passive:true});
+    const followCaret = () => {
+        if (sess.hoverY == null) return;
+        sess.hoverY = null;
+        reposition();
     };
-    ywDblEditRepos = reposition;
-    on(chatEl, 'scroll', reposition, { passive: true });
-    on(window, 'resize', reposition);
-    /* 用户一动手（滚轮/触摸/按下/键盘/打字）就不再替他纠偏（绝不跟用户抢） */
-    const touch = function () { if (ywDblEditSess === sess) sess.userTouched = true; };
-    on(chatEl, 'wheel', touch, { passive: true });
-    on(chatEl, 'touchstart', touch, { passive: true });
-    on(chatEl, 'mousedown', touch, { passive: true });
-    on(sess.ta, 'wheel', touch, { passive: true });
-    on(sess.ta, 'keydown', touch);
-    on(sess.ta, 'input', touch);
-    /* 打字 ⇒ 自动高度 + 让「保存」跟着你正写的这一行（别被顶到别处/盖住字） */
-    on(sess.ta, 'input', function () { ywDblEditOnInput(sess); });
+    on(sess.ta,'keydown',()=>{touch();followCaret();});
+    on(sess.ta,'click',event=>{
+        const ta = sess.ta;
+        const rect = ta.getBoundingClientRect();
+        const scale = ta.offsetHeight ? rect.height/ta.offsetHeight || 1 : 1;
+        sess.paragraphClick = { index:ta.selectionStart,width:ta.clientWidth,y:(event.clientY-rect.top)/scale+ta.scrollTop };
+        reposition();
+    });
+    on(sess.ta,'select',reposition);
+    on(sess.ta,'keyup',reposition);
+    on(document,'selectionchange',()=>{
+        if (document.activeElement === sess.ta) reposition();
+    });
+    on(sess.ta,'input',()=>{
+        touch();
+        sess.paragraphClick = null;
+        sess.hoverY = null;
+        reflow();
+    });
+    on(sess.mesText,'pointerdown',event=>{
+        if (event.pointerType === 'touch') followCaret();
+    },{passive:true});
+    on(sess.mesText,'pointermove',event=>{
+        if (event.pointerType === 'touch' || sess.btn.contains(event.target)) return;
+        sess.hoverY = event.clientY;
+        reposition();
+    },{passive:true});
+    on(sess.mesText,'pointerleave',followCaret);
+
     /* Esc = 放弃（恢复原样，同样锚定）；其余键一律放行（回车换行、快捷键都是原生行为）。
        ★挂在文档层（捕获）而不是只挂编辑面：作者要的交互是"点过别处再按 Esc 也能放弃"——
        只挂编辑面时，点过别处焦点就跑了，Esc 落不到编辑面上（探针实测：D3 那条）。 */
@@ -15345,19 +15526,6 @@ function ywDblEditArmWatchers(sess) {
         });
         ywDblEditObs.observe(watch, { childList: true, subtree: true });
     } catch (e) { }
-}
-
-/** 打字：先把高度交还给内容，再（下一帧）重算"你正写的那一行"并把保存钮摆过去 */
-function ywDblEditOnInput(sess) {
-    if (ywDblEditSess !== sess || sess.closing) return;
-    ywDblEditAutosize(sess.ta);
-    if (sess._raf) return;
-    sess._raf = requestAnimationFrame(function () {
-        sess._raf = 0;
-        if (ywDblEditSess !== sess || sess.closing) return;
-        ywDblEditRefreshAnchor(sess, sess.ta.selectionStart);
-        ywDblEditPlaceButton();
-    });
 }
 
 /** 迟到纠偏：编辑面高度/滚动条是异步定型的 ⇒ 再量一次"那一行在哪"，漂了超过 3px 才补（用户动过手就一律不补） */
@@ -15598,11 +15766,11 @@ function ywDblEditDrop() {
     const sess = ywDblEditSess;
     try { if (ywDblEditObs) ywDblEditObs.disconnect(); } catch (e) { }
     ywDblEditObs = null;
-    ywDblEditRepos = null;
     if (sess) {
         sess.closing = true;
         try { if (sess._raf) cancelAnimationFrame(sess._raf); } catch (e) { }
-        try { if (sess._raf2) cancelAnimationFrame(sess._raf2); } catch (e) { }
+        sess.widthObserver?.disconnect();
+        sess.highlight?.remove();
         try {
             if (Array.isArray(sess._ls)) {
                 for (let i = 0; i < sess._ls.length; i++) {
