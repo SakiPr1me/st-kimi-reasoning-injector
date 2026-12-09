@@ -5,7 +5,7 @@
    - 不写业务数据；只通过 getSettings/saveSettings 保存 controlCenter.favorites/recent。
    ========================================================================== */
 
-export const CONTROL_CENTER_VERSION = '1.3.37';
+export const CONTROL_CENTER_VERSION = '1.3.38';
 export const PANEL_SELECTOR = '#ywcc-root .ywcc-panel';
 
 const ROOT_ID = 'ywcc-root';
@@ -1527,8 +1527,12 @@ export function createControlCenter(options) {
     function refreshStoreBroadcast() {
         const banner = state.refs.homeBroadcast;
         if (!banner?.isConnected) return;
-        const text = deps.getStoreBroadcast?.()?.text?.replace(/\s+/gu, ' ').trim() || '';
+        const notice = deps.getStoreBroadcast?.();
+        const text = notice?.text?.replace(/\s+/gu, ' ').trim() || '';
+        banner.dataset.noticeId = notice?.id || '';
         paintMarquee(banner, text);
+        banner.setAttribute('aria-description', text);
+        banner.title = text ? text + '\n点击标为已读' : '';
     }
 
     function watchStoreBroadcast() {
@@ -1552,8 +1556,9 @@ export function createControlCenter(options) {
         banner.title = text;
     }
 
-    function homeMarquee(label, className = '') {
-        const banner = H('span', 'ywcc-patch-notice ywcc-patch-viewport' + className);
+    function homeMarquee(label, { tag = 'span', className = '' } = {}) {
+        const banner = H(tag, 'ywcc-patch-notice ywcc-patch-viewport' + className);
+        if (tag === 'button') banner.type = 'button';
         banner.hidden = true;
         banner.tabIndex = 0;
         banner.setAttribute('aria-label', label);
@@ -1680,7 +1685,13 @@ export function createControlCenter(options) {
             history.addEventListener('click', deps.openHistory);
             eyebrow.appendChild(history);
         }
-        const broadcast = homeMarquee('商店广播', ' ywcc-home-broadcast');
+        const broadcast = homeMarquee('商店广播，点击标为已读', { tag: 'button', className: ' ywcc-home-broadcast' });
+        broadcast.addEventListener('click', () => {
+            const focused = doc.activeElement === broadcast;
+            if (deps.ackStoreBroadcast?.(broadcast.dataset.noticeId) && focused) {
+                eyebrow.querySelector('.ywcc-history-link')?.focus({ preventScroll: true });
+            }
+        });
         eyebrow.appendChild(broadcast);
         hero.appendChild(eyebrow);
         const name = H('p', 'ywcc-preset-name' + (preset ? '' : ' is-muted'), preset || '未读取到当前预设');

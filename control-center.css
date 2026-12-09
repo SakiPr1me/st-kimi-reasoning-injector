@@ -395,10 +395,21 @@
 #ywcc-root.ywcc-root .ywcc-eyebrow-label,
 #ywcc-root.ywcc-root .ywcc-history-link { flex: none; }
 #ywcc-root.ywcc-root .ywcc-home-broadcast {
+    margin: 0;
     margin-inline-start: 8px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    font-family: inherit;
     font-weight: 400;
     letter-spacing: normal;
+    text-align: start;
     text-transform: none;
+    cursor: pointer;
+}
+#ywcc-root.ywcc-root .ywcc-home-broadcast:focus-visible {
+    outline: 1px solid var(--ywcc-blue);
+    outline-offset: -1px;
 }
 
 #ywcc-root.ywcc-root .ywcc-eyebrow:has(.ywcc-home-broadcast:not([hidden])) { grid-column: 1 / -1; }
