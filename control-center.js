@@ -5,7 +5,7 @@
    - 不写业务数据；只通过 getSettings/saveSettings 保存 controlCenter.favorites/recent。
    ========================================================================== */
 
-export const CONTROL_CENTER_VERSION = '1.3.35';
+export const CONTROL_CENTER_VERSION = '1.3.37';
 export const PANEL_SELECTOR = '#ywcc-root .ywcc-panel';
 
 const ROOT_ID = 'ywcc-root';
@@ -1521,12 +1521,44 @@ export function createControlCenter(options) {
         if (!banner?.isConnected) return;
         const notice = getStoreUpdateNoticeSafe();
         const text = notice.pending ? notice.notes?.join('　｜　') || '' : '';
+        paintMarquee(banner, text);
+    }
+
+    function refreshStoreBroadcast() {
+        const banner = state.refs.homeBroadcast;
+        if (!banner?.isConnected) return;
+        const text = deps.getStoreBroadcast?.()?.text?.replace(/\s+/gu, ' ').trim() || '';
+        paintMarquee(banner, text);
+    }
+
+    function watchStoreBroadcast() {
+        if (!deps.syncStoreBroadcast) return;
+        const sync = () => { if (!doc.hidden) void deps.syncStoreBroadcast(); };
+        const timer = win.setInterval(sync, 60000);
+        doc.addEventListener('visibilitychange', sync);
+        state.pageCleanup = () => {
+            win.clearInterval(timer);
+            doc.removeEventListener('visibilitychange', sync);
+        };
+        sync();
+    }
+
+    function paintMarquee(banner, text) {
         banner.hidden = !text;
         const line = banner.querySelector('.ywcc-patch-line');
         if (line.textContent === text) return;
         line.textContent = text;
         line.style.setProperty('--ywcc-patch-speed', Math.max(12, 9 + Array.from(text).length / 5) + 's');
         banner.title = text;
+    }
+
+    function homeMarquee(label, className = '') {
+        const banner = H('span', 'ywcc-patch-notice ywcc-patch-viewport' + className);
+        banner.hidden = true;
+        banner.tabIndex = 0;
+        banner.setAttribute('aria-label', label);
+        banner.appendChild(H('span', 'ywcc-patch-line'));
+        return banner;
     }
 
     function openOfficialStoreFromHome() {
@@ -1640,14 +1672,17 @@ export function createControlCenter(options) {
 
         const hero = H('section', 'ywcc-hero');
         const heroText = H('div', 'ywcc-hero-text');
-        const eyebrow = H('p', 'ywcc-eyebrow', '当前预设');
+        const eyebrow = H('p', 'ywcc-eyebrow');
+        eyebrow.appendChild(H('span', 'ywcc-eyebrow-label', '当前预设'));
         if (typeof deps.openHistory === 'function') {
             const history = H('button', 'ywcc-history-link', deps.historyLabel?.() || '历史记录修改');
             history.type = 'button';
             history.addEventListener('click', deps.openHistory);
             eyebrow.appendChild(history);
         }
-        heroText.appendChild(eyebrow);
+        const broadcast = homeMarquee('商店广播', ' ywcc-home-broadcast');
+        eyebrow.appendChild(broadcast);
+        hero.appendChild(eyebrow);
         const name = H('p', 'ywcc-preset-name' + (preset ? '' : ' is-muted'), preset || '未读取到当前预设');
         heroText.appendChild(name);
         /* 生效方案只做一行小字；图标已经放在总控标题左侧，这里不重复放图。 */
@@ -1660,11 +1695,7 @@ export function createControlCenter(options) {
         state.headerHost?.appendChild(renderHomeTools());
         const updateRow = H('div', 'ywcc-home-update');
         const store = renderHomeStoreButton();
-        const banner = H('div', 'ywcc-patch-notice ywcc-patch-viewport');
-        banner.hidden = true;
-        banner.tabIndex = 0;
-        banner.setAttribute('aria-label', '补丁更新说明');
-        banner.appendChild(H('span', 'ywcc-patch-line'));
+        const banner = homeMarquee('补丁更新说明');
         updateRow.append(store, banner);
         hero.appendChild(updateRow);
         page.appendChild(hero);
@@ -1706,6 +1737,7 @@ export function createControlCenter(options) {
             homeSchemesHost: schemeHost,
             homeSortButtons: sortButtons,
             homePatchNotice: banner,
+            homeBroadcast: broadcast,
             homeCommonHost: commonHost,
             homeFavHost: favHost,
             homeRecentHost: recentHost
@@ -1714,6 +1746,8 @@ export function createControlCenter(options) {
         renderHomeFavorites();
         renderHomeRecent();
         updateHomePatchNotice();
+        refreshStoreBroadcast();
+        watchStoreBroadcast();
         state.registrySig = registrySigOf(result);
     }
 
@@ -2459,6 +2493,7 @@ export function createControlCenter(options) {
         open: open,
         close: function () { closeInternal(false); },
         refresh: refresh,
+        refreshStoreBroadcast: refreshStoreBroadcast,
         dispose: dispose,
         isOpen: function () { return state.open; },
         getPanelRect: getPanelRect

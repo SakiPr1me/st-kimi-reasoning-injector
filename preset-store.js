@@ -160,7 +160,7 @@ const EXT = 'preset_store';
    （VERSION/BUILD 两处 + index.js 的 storeBuild = 三处成对；主 Agent 接手 index.js 那一位）。 */
 /* ★★feedback12（2026-11-13 · 作者纠正）：更新对象是官方**补丁包**（真实 kind = ywp-entry / ywp-patch），
    不是整份 ywp-preset。2.2.121 → **2.2.122**（VERSION/BUILD 两处 + index.js storeBuild 成对）。 */
-const VERSION = '2.2.135';
+const VERSION = '2.2.136';
 // ★P12（2026-09-20）默认后端从本地假后端切到**已部署的 Cloudflare Pages 真后端** + 加"测试隔离覆盖口子"
 //   （见下面 STORE_API 的注释）→ 与 index.js 的 storeBuild 一起升到 v1.7.0
 // ★§21（2026-09-21 · 商店交互 v3）：卡片收紧+标题用主题引用色+更新日期 / 顶栏只剩 4 颗统一样式 /
@@ -262,7 +262,7 @@ const VERSION = '2.2.135';
    `syncCommentCount` 两处字面必须逐字相同）；② 整份预设卡底排四颗统一外形 + 收紧（CSS 一条 (0,3,0) 规则 +
    手机档给「缝入」补 32 热区）。 */
 /* ★W279a（2026-10-29 · 收口补救）：BUILD 从 v2.2.87 追平（W211 起多波只升 VERSION/storeBuild 漏了 BUILD；纯显示对齐，逻辑零改动）；★W279b 随发版升 v2.2.118 */
-const BUILD = 'v2.2.135';
+const BUILD = 'v2.2.136';
 const API_ID = 'openai';
 /** ★后端地址就这一处（P12 已切真后端）。两层含义：
  *  ① **默认值 = 作者部署的 Cloudflare Pages 后端**（★★2026-10-09 切换后 = **`https://ywp-store-b.pages.dev`（备胎/D1）**；旧默认 `https://ywp-store-sakiprime.pages.dev` = 数据源，留档不删）：
@@ -649,8 +649,7 @@ const S = {
            这就是"只从最近一次成功拉取渲染、本地只存已读 id"那条纪律的落点。
            拉失败 / 离线 / 摆的是缓存 ⇒ **`S.notice` 一个字节都不许动**（留着上一次成功那份；
            从来没成功过 ⇒ 它一直是 null ⇒ 什么都不画 —— "没开过酒馆的人下次打开也不显示"）。
-           赋值点**只有 `refresh()` 拉成功那一支**（grep `S.notice =` 应恰好 1 处）+ 作者侧
-           `loadNotice()` / 推·取消回执那三处（都是服务端当场给的权威读数，同一条"成功才算"纪律）。
+           商店列表、首页同步与作者侧操作共用同一份公告。
        · `nadm`       = 作者侧「待审」页那一行的读数：`{ notice, gotAt, miss, err }`；`null` = 还没问过。
          `miss:true`（老后端 404 / 离线 / 403）⇒ 界面**如实说一句人话**、不画按钮（与 `S.awin` 同一套）。
        · `nadmDraft`  = 那个多行框里的草稿（**只活在这一屏**、不落盘；重绘必须从它取值 —— 与 `S.connD`
@@ -2039,8 +2038,7 @@ async function refresh(silent) {
            成功拉取渲染、绝不从缓存复活"的纪律，落点就是这一行）。
            ★`saveCache(S.cards)` 那本缓存**不收**公告（它的白名单里没有、也不许有）⇒ 摆缓存时一个字节都拿不到。
            ★随后就地画一次：横幅挂在挂载点**外面**（不归 renderAll 管），与 `bannerTick()` 同一套。 */
-        S.notice = noticeOfList(r);
-        noticeTick();
+        setStoreBroadcast(noticeOfList(r));
         /* ★★U15（§BV-2 追溯色）：**首次真拉到列表**（= 服务端活着）时，问一次我那份「名字颜色 / 头像底色」——
            换设备/清了 localStorage 时颜色自己回来（拿不到就用本机值，见 pullMyProfile）。
            fire-and-forget + 只发一次（S.profTried）：**不拖慢刷新、失败也不弹任何东西**。 */
@@ -2652,12 +2650,54 @@ function noticeAck() {
  *   · 横幅挂在挂载点**外面** ⇒ 事件得自己挂（`el.onclick`），并单独过一次 `applyAutoInk`
  *     （浅色主题下那句公告也要 ≥4.5，与另两条横幅同一条纪律）；
  *   · 出错只影响这一条横幅（warn 留痕），不影响别的任何东西。 */
+let broadcastCheckedAt = 0;
+let broadcastRevision = 0;
+let broadcastRequest = null;
+let visibleBroadcastKey = '';
+
+export function getStoreBroadcast() {
+    const notice = noticeVisible();
+    return notice ? { id: notice.id, text: notice.text } : null;
+}
+
+function setStoreBroadcast(notice, checkedAt = Date.now()) {
+    S.notice = notice;
+    broadcastCheckedAt = checkedAt;
+    broadcastRevision++;
+    noticeTick();
+}
+
+export async function syncStoreBroadcast() {
+    if (S.busy || Date.now() - broadcastCheckedAt < 60000) return;
+    const scope = apiScope();
+    if (broadcastRequest?.epoch === scope.epoch) return;
+    broadcastRequest = scope;
+    const revision = broadcastRevision;
+    broadcastCheckedAt = Date.now();
+    try {
+        const result = await request('/list');
+        if (!S.busy && apiScopeCurrent(scope) && revision === broadcastRevision &&
+            result && Object.hasOwn(result, 'notice')) {
+            setStoreBroadcast(noticeOfList(result), broadcastCheckedAt);
+        }
+    } catch {
+        // 离线保留最近拉到的公告，下次打开首页或定时检查时重试。
+    } finally {
+        if (broadcastRequest === scope) broadcastRequest = null;
+    }
+}
+
 function noticeTick() {
     try {
+        const n = noticeVisible();
+        const key = n ? JSON.stringify([n.id, n.text]) : '';
+        if (key !== visibleBroadcastKey) {
+            visibleBroadcastKey = key;
+            window.dispatchEvent(new Event('yw-store-broadcast'));
+        }
         const card = bannerHost();
         if (!card || !card.parentNode) return;
         let el = $('#yws-noticebanner');
-        const n = noticeVisible();
         if (!n) { if (el) el.remove(); return; }
         if (!el) {
             el = document.createElement('div');
@@ -13730,7 +13770,8 @@ function apiSwitchNow(m) {
  *  ★只清**内存里的读数**，用户数据（凭据 / 缝入记账 / 收藏 / 已阅账）一个字节都不动。 */
 function apiAfterSwitch(kind, addr) {
     S.apiEpoch = (Number(S.apiEpoch) || 0) + 1;
-    S.notice = null; S.nadm = null; S.sewBusy = false;
+    setStoreBroadcast(null, 0);
+    S.nadm = null; S.sewBusy = false;
     S.mineGone = null; S.mineGhost = null;
     if (S.wiz && S.wiz.baseIsCloud) {
         S.wiz.baseCloudPreset = null; S.wiz.baseCloudState = 'failed';
@@ -14113,8 +14154,7 @@ async function loadNotice(silent) {
         S.nadm = { notice: n, gotAt: Date.now(), miss: false, err: 0 };
         /* ★这一发也是"一次成功的 /list 拉取"⇒ 本机那条横幅跟着对齐（与 `refresh()` 那一支同一把尺：
            拉到了就以它为准；横幅那边自带"一模一样就不重写"的闸）。 */
-        S.notice = n;
-        noticeTick();
+        setStoreBroadcast(n);
     } catch (e) { if (!apiScopeCurrent(backendScope)) return null;
         const st = Number((e && e.status) || 0);
         /* ★拿不到**保留上一份已知读数**（"问不到"不等于"没有公告"），只标 miss + 记状态码。 */
@@ -14173,9 +14213,8 @@ async function noticePush(m, textArg) {
         const r = await api.noticePush(text);
         const n = noticeShape(r && r.notice);
         S.nadm = { notice: n, gotAt: Date.now(), miss: false, err: 0 };
-        S.notice = n;                                      // ★本机那条横幅也当场跟着走（同一次权威读数）
-        S.nadmDraft = '';                                  // 推成功了 ⇒ 框里清空（要接着改就重打）
-        noticeTick();
+        S.nadmDraft = '';
+        setStoreBroadcast(n);
         toast('success', '公告推上去了 —— 大家打开商店就能在顶上看到；点过「已阅」的人也会因为这是一条新的重新看到。');
         return true;
     } catch (e) {
@@ -14198,8 +14237,7 @@ async function noticeCancel() {
     try {
         const r = await api.noticeClear();
         S.nadm = { notice: null, gotAt: Date.now(), miss: false, err: 0 };
-        S.notice = null;                                   // 本机那条横幅当场摘掉
-        noticeTick();
+        setStoreBroadcast(null);
         toast('success', (r && r.cleared)
             ? '已取消推送 —— 所有人那边都不再显示这条（这段时间没开过商店的人，下次打开也不会看到）。'
             : '当前本来就没有在推的公告 —— 已经清干净了。');

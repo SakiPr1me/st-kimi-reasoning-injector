@@ -1,4 +1,5 @@
 import { extension_settings } from "../../../extensions.js";
+import { canUseVertexSupportRequest, vertexSupportHealth, vertexSupportGenerate, loadVertexInstallers } from "./yuwen-vertex-ui.js?b=v1.46.495";
 import { saveSettings, saveSettingsDebounced, substituteParams, eventSource, event_types, messageFormatting, stopGeneration, Generate, getRequestHeaders, is_send_press, saveChatConditional, appendMediaToMessage, addCopyToCodeBlocks, extractMessageBias, removeMacros, showSwipeButtons } from "../../../../script.js";
 // ★W142 旧版酒馆兼容：同上那句**不再**命名导入 `ensureSwipes` —— 它是 ST 1.15.0 才有的导出，
 //   命名导入会在**链接期**（模块体执行之前）把整个插件炸掉（作者 2026-10-14 报的"拓展里看不到、管理拓展里还在"）。
@@ -21,7 +22,7 @@ import { oai_settings } from "../../../openai.js"; // Cline cline-pass 前缀检
 import { createCustomModelManager } from './custom-models.js?b=v1.0.4';
 import { createSchemeSwitcher } from './scheme-api.js?b=v1.0.0';
 import { createSelfUpdater } from './self-update.js?b=v1.0.0';
-import { createControlCenter } from './control-center.js?b=v1.3.35';
+import { createControlCenter } from './control-center.js?b=v1.3.37';
 import { createHistoryAccess, createHistoryEditor, historyMarkdown } from './history-editor.js?b=v1.0.4';
 import { createPresetControls } from './preset-controls.js?b=v1.4.48';
 import { createTalkFloors } from './talk-floors.js?b=v1.1.1';
@@ -386,7 +387,7 @@ function ywEnsureSwipesFallback(message) {
 /* ★W279b（2026-10-29 · 作者口令"推送记得升版本"）：1.46.147 → **1.46.148**（随 W279a 戳补救一起推；自更新触发靠本号 + manifest 成对升） */
 /* ★W288（2026-11-04 · 作者报「完整生成后又自己重来，横幅挂着 这次没生成出内容」）：1.46.148 → **1.46.149**
    （修 800ms 失败检查不取消 ⇒ 新一代开始后被旧定时器误判；见下方 __genSeq 注释） */
-const PLUGIN_VERSION = '1.46.486'; // 与 manifest.json version 同步。
+const PLUGIN_VERSION = '1.46.495'; // 与 manifest.json version 同步。
 const { RegexProvider, runRegexScript } = ST_Regex;
 console.log("[余温工具箱] v" + PLUGIN_VERSION + " 已加载（中/英/韩；兼容 ST 1.13 起（1.13.0 / 1.13.5 / 1.14.0 / …/ 1.19 逐档实证可加载，见 W142）× 旧WebView；标签修复拆分 tag-fixer.js）");
 const extensionName = "kimi_reasoning_injector";
@@ -596,7 +597,8 @@ const UI = {
         dsEffortLabel: "Deepseek思考强度：", dsEffortOff: "off（不注入，用 DeepSeek 默认 high）", dsEffortLow: "low（flash: low / pro: high）", dsEffortHigh: "high（flash: high / pro: high）", dsEffortXhigh: "xhigh（flash: high / pro: max）", dsEffortMax: "max（flash: max / pro: max）",
         k3EffortLabel: "Kimi3 思考强度：", k3EffortOff: "off（不注入，用 K3 默认 max）", k3EffortLow: "low（思考快）", k3EffortHigh: "high", k3EffortMax: "max（思考最久）",
         geminiThinkingLabel: "Gemini思考强度",
-        geminiThinkingHint: "如使用vertex的json直连，请不要使用ST酒馆（不改后端传不出去），请转用TT酒馆！其它中转正常使用。默认低，推荐低。",
+        geminiThinkingHint: "默认低，手动选择优先。",
+        geminiStSupport: {"title":"启用 ST Vertex 支持","checking":"正在检查这台酒馆…","ready":"现在可以直接选思考档位和在自动重roll里面切区域了~","missing":"ST酒馆不支持vertex传参（只能默认中，而低更容易破限及预设思维链大思考），以及切不了us和eu区域，电脑点击下载/手机Termux来安装后端，即可正常使用。","incompatible":"组件版本不匹配，请重新安装。","unavailable":"暂时查不到状态，重启 ST 后再试一次。","windows":"下载 Windows 安装","terminal":"复制 Termux / Linux 命令","copied":"已复制","check":"重新检查","loadError":"无法准备安装文件，请刷新酒馆再试。","cardTitle":"ST Vertex 支持","pendingLabel":"待安装","readyLabel":"已就绪","checkingLabel":"检查中","otherLabel":"待检查","termuxButton":"复制安装命令","termuxHelp":"点「复制安装命令」。打开 Termux，从左边缘右滑，点 NEW SESSION（新会话），长按粘贴并回车。安装器会自己找酒馆。","termuxCopied":"已复制。到 Termux 新会话粘贴，按回车。","phoneHelp":"请到运行酒馆的那台设备上打开工具箱安装。"},
         geminiThinkingChoices: {"DEFAULT":"不注入","MINIMAL":"极低","LOW":"低","MEDIUM":"中","HIGH":"高","XHIGH":"超高"},
         injectLabel: "注入破限：", injectSettingsTitle: "注入设置", customModelsTitle: "自定义模型", injectStep1: "step 1：中破限·原生思维链夺舍（gemini需要关闭我）", injectStep2: "step 2：强破限·正文输出思维链夺舍（大多数渠道已失效，别选我）",
         injectTitle: "注入（模型/渠道/附加参数）", modelTitle: "模型参数", rerollTitle: "自动重Roll/截断（妙妙方法）", autoStopTitle: "自动截断", beautifyTitle: "思维链", presetUpdTitle: "预设更新器（更新时对比/保存自缝内容）", presetStoreTitle: "条目商店（上传/缝入条目/小剧场收藏）", playFavTitle: "小剧场收藏", playFavNow: "立即打开一次", playFavNotReady: "条目商店还没准备好（正在加载，或者这个包里没有它）—— 过一两秒再点一次。", playFavJumpFail: "商店打开了，但没能打开「收藏记录」—— 在商店里点一下「⭐ 收藏记录」。",
@@ -688,7 +690,8 @@ const UI = {
         dsEffortLabel: "DeepSeek Effort: ", dsEffortOff: "off (no inject, DeepSeek default high)", dsEffortLow: "low (flash: low / pro: high)", dsEffortHigh: "high (flash: high / pro: high)", dsEffortXhigh: "xhigh (flash: high / pro: max)", dsEffortMax: "max (flash: max / pro: max)",
         k3EffortLabel: "Kimi3 Effort: ", k3EffortOff: "off (no inject, K3 default max)", k3EffortLow: "low (fast thinking)", k3EffortHigh: "high", k3EffortMax: "max (longest thinking)",
         geminiThinkingLabel: "Gemini thinking level",
-        geminiThinkingHint: "For direct Vertex JSON connections, use TauriTavern. SillyTavern needs a backend patch to send the thinking level. Other relays can be used as usual. Low is the default and recommended level.",
+        geminiThinkingHint: "Defaults to Low. Your selection takes priority.",
+        geminiStSupport: {"title":"Enable ST Vertex support","checking":"Checking this ST server…","ready":"Choose the thinking level here and switch regions in Auto Reroll.","missing":"Stock ST uses the default Medium for Vertex Gemini 4 and cannot switch to us or eu. Install the backend using the Windows download or Termux. Low can help presets follow their extended thinking format.","incompatible":"Component version mismatch. Run the installer again.","unavailable":"Could not check this server. Restart ST and try again.","windows":"Download Windows installer","terminal":"Copy Termux / Linux command","copied":"Copied","check":"Check again","loadError":"Could not load the installer. Refresh ST and try again.","cardTitle":"ST Vertex support","pendingLabel":"Not installed","readyLabel":"Ready","checkingLabel":"Checking","otherLabel":"Check needed","termuxButton":"Copy install command","termuxHelp":"Copy the command. In Termux, swipe in from the left edge and tap NEW SESSION. Long-press to paste and press Enter. The installer finds ST automatically.","termuxCopied":"Copied. Paste in a new Termux session and press Enter.","phoneHelp":"Open the toolbox on the device running ST to install."},
         geminiThinkingChoices: {"DEFAULT":"No override","MINIMAL":"Minimal","LOW":"Low","MEDIUM":"Medium","HIGH":"High","XHIGH":"Extra high"},
         injectLabel: "Injection Modes: ", injectSettingsTitle: "Injection settings", customModelsTitle: "Custom models", injectStep1: "step 1: medium jailbreak - native CoT takeover (turn me off for gemini)", injectStep2: "step 2: strong jailbreak - body CoT takeover (defunct on most channels - don't pick me)",
         injectTitle: "Injection (Model / Channel / Extra Params)", modelTitle: "Model Settings", rerollTitle: "Auto Reroll / Truncate (the neat trick)", autoStopTitle: "Auto-Stop", beautifyTitle: "Chain of Thought", presetUpdTitle: "Preset Updater (Compare on Update / Save Stitched Content)", presetStoreTitle: "Entry Store (Upload / Stitch Entries / Theater Favorites)", playFavTitle: "Play favorites", playFavNow: "Open once", playFavNotReady: "The entry store isn't ready yet (still loading, or not included in this build) — try again in a second.", playFavJumpFail: "The store opened but the favorites view did not — click the ⭐ favorites button in the store.",
@@ -777,7 +780,8 @@ const UI = {
         dsEffortLabel: "DeepSeek 강도: ", dsEffortOff: "off (주입 안 함, DeepSeek 기본 high)", dsEffortLow: "low (flash: low / pro: high)", dsEffortHigh: "high (flash: high / pro: high)", dsEffortXhigh: "xhigh (flash: high / pro: max)", dsEffortMax: "max (flash: max / pro: max)",
         k3EffortLabel: "Kimi3 강도: ", k3EffortOff: "off (주입 안 함, K3 기본 max)", k3EffortLow: "low (빠른 사고)", k3EffortHigh: "high", k3EffortMax: "max (가장 긴 사고)",
         geminiThinkingLabel: "Gemini 추론 강도",
-        geminiThinkingHint: "Vertex JSON 직접 연결에는 TauriTavern을 사용하세요. SillyTavern은 백엔드 수정이 있어야 추론 강도를 전송할 수 있습니다. 다른 중계는 평소처럼 사용하세요. 기본값과 권장값은 낮음입니다.",
+        geminiThinkingHint: "기본값은 낮음이며 직접 선택한 값이 우선합니다.",
+        geminiStSupport: {"title":"ST Vertex 지원 사용","checking":"ST 상태를 확인하는 중…","ready":"추론 강도를 선택하고 자동 재생성에서 리전을 전환할 수 있습니다.","missing":"기본 ST는 Vertex Gemini 4에서 기본 강도인 중간을 사용하고 us 또는 eu로 전환할 수 없습니다. Windows 설치 파일이나 Termux로 백엔드를 설치하세요. 낮은 강도는 프리셋의 긴 추론 형식을 따르는 데 도움이 될 수 있습니다.","incompatible":"버전이 일치하지 않습니다. 다시 설치하세요.","unavailable":"상태를 확인할 수 없습니다. ST를 재시작한 후 다시 시도하세요.","windows":"Windows 설치 파일 받기","terminal":"Termux / Linux 명령 복사","copied":"복사됨","check":"다시 확인","loadError":"설치 파일을 불러올 수 없습니다. 새로고침하세요.","cardTitle":"ST Vertex 지원","pendingLabel":"설치 필요","readyLabel":"준비됨","checkingLabel":"확인 중","otherLabel":"확인 필요","termuxButton":"설치 명령 복사","termuxHelp":"명령을 복사하세요. Termux 왼쪽 가장자리에서 밀어 NEW SESSION을 누르세요. 길게 눌러 붙여넣고 Enter를 누르면 ST 폴더를 자동으로 찾습니다.","termuxCopied":"복사했습니다. Termux 새 세션에 붙여넣고 Enter를 누르세요.","phoneHelp":"ST가 실행 중인 기기에서 도구 상자를 열어 설치하세요."},
         geminiThinkingChoices: {"DEFAULT":"덮어쓰지 않음","MINIMAL":"최소","LOW":"낮음","MEDIUM":"중간","HIGH":"높음","XHIGH":"매우 높음"},
         injectLabel: "주입 모드: ", injectSettingsTitle: "주입 설정", customModelsTitle: "사용자 정의 모델", injectStep1: "step 1: 중간 탈옥·네이티브 CoT 탈취 (gemini는 끄세요)", injectStep2: "step 2: 강한 탈옥·본문 CoT 탈취 (대부분 채널에서 무효 — 고르지 마세요)",
         injectTitle: "주입 (모델/채널/추가 파라미터)", modelTitle: "모델 설정", rerollTitle: "자동 reroll/중단 (꿀팁 방법)", autoStopTitle: "자동 중단", beautifyTitle: "사고 과정", presetUpdTitle: "프리셋 업데이터 (업데이트 시 비교/이어붙인 내용 저장)", presetStoreTitle: "항목 상점 (업로드/항목 이어붙이기/소극장 즐겨찾기)", playFavTitle: "소극장 즐겨찾기", playFavNow: "한 번 열기", playFavNotReady: "항목 상점이 아직 준비되지 않았습니다(불러오는 중이거나 이 빌드에 없음) — 잠시 후 다시 눌러 주세요.", playFavJumpFail: "상점은 열렸지만 즐겨찾기를 열지 못했습니다 — 상점에서 ⭐ 즐겨찾기 버튼을 눌러 주세요.",
@@ -2707,6 +2711,12 @@ window.fetch = async function(...args) {
             const endpoint = new URL(resource, window.location.href);
             const isTt = !!window.__TAURITAVERN__;
             const changeRegion = vertexRegionChangeEnabled();
+            if (!isTt && settings.enabled && endpoint.origin === window.location.origin
+                && endpoint.pathname === '/api/backends/chat-completions/generate'
+                && canUseVertexSupportRequest(parsed) && !config.signal?.aborted
+                && await ywCheckVertexSupport()) {
+                args[0] = vertexSupportGenerate;
+            }
             if (endpoint.origin === window.location.origin && endpoint.pathname === '/api/backends/chat-completions/generate'
                 && isGenerating && !__genStartedDryRun && !streamGotToken && !config.signal?.aborted && (changeRegion || isTt)) {
                 const scope = rerollScope();
@@ -4979,6 +4989,82 @@ function ywSetNsfwMaster(want) {
 }
 let ywChainInjectionState = null;
 let ywInjectionPanelSync = null;
+let ywVertexSupportState = 'idle';
+let ywVertexSupportCheck = null;
+let ywVertexInstallerPromise = null;
+
+function ywVertexSupportText() {
+    return UI[settings.language]?.geminiStSupport ?? UI.zh.geminiStSupport;
+}
+function ywVertexSupportApplicable() {
+    if (window.__TAURITAVERN__) return false;
+    return canUseVertexSupportRequest({ ...oai_settings,
+        model: oai_settings?.vertexai_model,
+    });
+}
+function ywVertexSupportDevice() {
+    const userAgent = window.navigator.userAgent;
+    const mobile = /Android|iPhone|iPad|iPod|Mobile/i.test(userAgent)
+        || window.matchMedia('(pointer: coarse) and (max-width: 800px)').matches;
+    if (!mobile) return 'computer';
+    const loopback = /^(?:localhost|127(?:\.\d{1,3}){3}|\[::1\])$/i.test(window.location.hostname);
+    return /Android/i.test(userAgent) && loopback ? 'termux' : 'phone';
+}
+function ywRefreshVertexSupport() {
+    const guide = document.getElementById(extensionName + '_gemini_st_support');
+    if (!guide) return;
+    const applicable = ywVertexSupportApplicable();
+    guide.hidden = !applicable;
+    const jump = document.getElementById(extensionName + '_vertex_setup_jump');
+    const state = ywVertexSupportState;
+    const ready = state === 'ready';
+    if (jump) jump.hidden = !applicable || ready;
+    if (!applicable) return;
+    const text = ywVertexSupportText();
+    const device = ywVertexSupportDevice();
+    guide.dataset.ywVertexDevice = device;
+    guide.dataset.ywVertexState = state;
+    guide.querySelector('[data-yw-vertex-badge]').textContent = ready ? text.readyLabel
+        : state === 'missing' ? text.pendingLabel
+        : state === 'idle' || state === 'checking' ? text.checkingLabel : text.otherLabel;
+    guide.querySelector('[data-yw-vertex-status]').textContent = state === 'idle' ? ''
+        : state === 'missing' && device === 'termux' ? text.termuxHelp
+        : state === 'missing' && device === 'phone' ? text.phoneHelp : text[state];
+    guide.querySelector('[data-yw-vertex-install="terminal"]').textContent = device === 'termux' ? text.termuxButton : text.terminal;
+    guide.querySelector('[data-yw-vertex-actions]').hidden = ready || state === 'idle' || state === 'checking';
+    const check = guide.querySelector('[data-yw-vertex-check]');
+    check.hidden = ready || state === 'idle' || state === 'checking';
+    if (state === 'idle') void ywCheckVertexSupport();
+}
+function ywCheckVertexSupport(force = false) {
+    if (ywVertexSupportCheck) return ywVertexSupportCheck;
+    if (!force && ywVertexSupportState !== 'idle') return Promise.resolve(ywVertexSupportState === 'ready');
+    ywVertexSupportState = 'checking';
+    ywRefreshVertexSupport();
+    ywVertexSupportCheck = (async () => {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 4500);
+        try {
+            const response = await originalFetch.call(window, vertexSupportHealth, {
+                cache: 'no-store', headers: getRequestHeaders(), signal: controller.signal,
+            });
+            if (response.status === 404) return 'missing';
+            if (!response.ok) return 'unavailable';
+            const body = await response.json();
+            return body.ok && body.component === 'yuwen-vertex' && body.protocol === 1 && body.multiRegion === true
+                ? 'ready' : 'incompatible';
+        } catch {
+            return 'unavailable';
+        } finally { clearTimeout(timer); }
+    })().then(state => {
+        ywVertexSupportState = state;
+        ywVertexSupportCheck = null;
+        ywRefreshVertexSupport();
+        return state === 'ready';
+    });
+    return ywVertexSupportCheck;
+}
+
 function ywGeminiThinkingLevels(source, model, format, allowPendingModel = false) {
     model = String(model ?? '').trim();
     const levels = ['DEFAULT', 'LOW', 'MEDIUM', 'HIGH'];
@@ -5023,6 +5109,7 @@ function ywRefreshGeminiThinkingMenu() {
         || menu.levels.some((level, index) => input.options[index].value !== level)) input.innerHTML = menu.options;
     if (input.value !== menu.selected) input.value = menu.selected;
     input.disabled = menu.disabled;
+    ywRefreshVertexSupport();
 }
 function ywSetGeminiThinkingLevel(input) {
     if (input.disabled || !Array.from(input.options).some(option => option.value === input.value)) return;
@@ -5048,6 +5135,7 @@ if (event_types.OAI_PRESET_CHANGED_AFTER) eventSource.on(event_types.OAI_PRESET_
 $(document).on('input.kimiVertexRegion change.kimiVertexRegion', '#vertexai_region, #vertexai_auth_mode, #openai_reverse_proxy', () => {
     vertexRegionRetry.reset();
     updateVertexRegionReadout();
+    ywRefreshVertexSupport();
 });
 function ywSyncChainInjection() {
     const selected = selectStrictPromptScenario(oai_settings?.prompt_order);
@@ -9264,6 +9352,41 @@ const KIMI_SETTINGS_CSS = `
     opacity: 0.6;
 }
 /* Keep the injection subpanels aligned across the toolbox and control center. */
+.kimi-gemini-card {
+    --yw-vertex-accent: var(--SmartThemeQuoteColor, var(--kimi-menu-ink, #bfa6df));
+}
+.kimi-gemini-row { display:flex; justify-content:space-between; align-items:center; gap:.6em; font-weight:700; font-size:.95em; }
+.kimi-gemini-row > select { width:auto; min-width:8ch; max-width:48%; margin:0; font-size:.92em; }
+.kimi-gemini-hint { margin:.2rem 0 0; color:var(--kimi-ink-3, var(--SmartThemeBodyColor, inherit)); font-size:.72rem; }
+.kimi-vertex-setup { border-top:1px solid var(--SmartThemeBorderColor, rgba(127,127,127,.3)); margin-top:.55rem; padding-top:.45rem; font-size:.83em; }
+.kimi-vertex-setup[hidden], .kimi-vertex-setup [hidden], .kimi-vertex-jump[hidden] { display:none !important; }
+.kimi-vertex-heading { display:flex; align-items:center; flex-wrap:wrap; gap:.35rem; }
+.kimi-vertex-title { font-weight:650; }
+.kimi-vertex-badge { display:inline-flex; align-items:center; gap:.28rem; opacity:.78; font-size:.88em; white-space:nowrap; }
+.kimi-vertex-badge::before { content:""; width:.34rem; height:.34rem; border-radius:50%; background:currentColor; }
+.kimi-vertex-setup[data-yw-vertex-state="ready"] .kimi-vertex-badge { color:var(--yw-vertex-accent); opacity:1; }
+.kimi-vertex-hint { margin:.3rem 0 0; color:var(--kimi-ink-3, var(--SmartThemeBodyColor, inherit)); line-height:1.45; font-size:.75rem; }
+.kimi-vertex-setup [role="status"]:empty { display:none; }
+.kimi-vertex-actions { display:flex; flex-wrap:wrap; align-items:center; column-gap:.5rem; row-gap:.12rem; margin-top:.3rem; }
+.kimi-vertex-setup button.kimi-vertex-action {
+    width:auto; margin:0; border:1px solid transparent; box-shadow:none; background:transparent;
+    color:var(--SmartThemeBodyColor, inherit); padding:.15em .35em; min-height:28px;
+    cursor:pointer; font:inherit; font-size:.92em; line-height:1.2; white-space:nowrap;
+}
+.kimi-vertex-setup button.kimi-vertex-action:hover,
+.kimi-vertex-setup button.kimi-vertex-action:focus-visible { color:var(--yw-vertex-accent); }
+.kimi-vertex-setup button.kimi-vertex-check { margin-inline-start:auto; opacity:.75; }
+.kimi-vertex-setup[data-yw-vertex-device="computer"] button[data-yw-vertex-install="windows"],
+.kimi-vertex-setup[data-yw-vertex-device="termux"] button[data-yw-vertex-install="terminal"] {
+    padding-inline:.6em; border-color:var(--SmartThemeBorderColor, rgba(127,127,127,.3)); border-radius:5px;
+}
+.kimi-vertex-setup[data-yw-vertex-device="termux"] [data-yw-vertex-install="windows"],
+.kimi-vertex-setup[data-yw-vertex-device="phone"] .kimi-vertex-actions { display:none; }
+.kimi-vertex-setup textarea { box-sizing:border-box; width:100%; overflow-wrap:anywhere; margin:.25em 0 0; }
+.kimi-vertex-jump { font-size:.78em; }
+@media (pointer: coarse) {
+    .kimi-vertex-setup button.kimi-vertex-action { min-height:34px; }
+}
 .kimi-card[data-card="inject"] .kimi-inject-folds {
     --kimi-inject-row-height: 28px;
 }
@@ -12039,6 +12162,8 @@ function getYwUnifiedConsole() {
         getModules: ywConsoleModules, getCurrentPreset: getCurrentPresetName, getHomeSchemes: ywHomeSchemes, getActiveScheme: ywActiveHomeScheme,
         moveHomeScheme: (id, dir) => moveSchemeBy(id, dir, true),
         getStoreUpdateNotice: ywOfficialUpdateNotice, openOfficialStore: ywOpenOfficialStore,
+        getStoreBroadcast: () => storeApi?.getStoreBroadcast(),
+        syncStoreBroadcast: () => storeApi?.syncStoreBroadcast(),
         openHistory: openYwHistory, historyLabel: historyEntryTitle,
         mountPresetControls: (el, opts) => presets.mount(el, opts),
         openHomeLayoutEditor: () => {
@@ -12076,6 +12201,7 @@ function getYwUnifiedConsole() {
     document.addEventListener('click', event => { if (event.target?.closest?.('#completion_prompt_manager .prompt-manager-toggle-action')) queueMicrotask(() => { scenePlanCache = null; effectiveSceneCache = null; sceneBoundaryUi?.refresh(); ywSyncLinkedControls(); subscribers.forEach(fn => fn()); ywConsoleChanged(); }); });
     /* 列表广播不是强制重置：仍走签名门槛；刚缝入新增条目/改开关会因签名变化自然应用。 */
     window.addEventListener('yw-store-official-update', () => { ywSyncLinkedControls(); ywConsoleChanged(); });
+    window.addEventListener('yw-store-broadcast', center.refreshStoreBroadcast);
     ywSyncLinkedControls();
     actor.start();
     return ywUnifiedConsole;
@@ -12466,12 +12592,29 @@ ${poolEditorHtml('user', 'rand_user')}
 </div>
 </div>
 </div>
-<div class="kimi-sep"></div>
-<label class="kimi-fold-head" style="flex-wrap:wrap">
-<span style="font-size:0.95em;font-weight:700;color:var(--kimi-menu-ink,var(--golden-color,#e0a800))">${t('geminiThinkingLabel')}</span>
-<select id="${extensionName}_gemini_thinking_level" aria-label="${t('geminiThinkingLabel')}" aria-describedby="${extensionName}_gemini_thinking_hint" style="width:auto;min-width:8ch" ${geminiThinkingMenu.disabled ? 'disabled' : ''}>${geminiThinkingMenu.options}</select>
-<span id="${extensionName}_gemini_thinking_hint" class="kimi-hint" style="flex:0 0 100%;min-width:0;margin:0;font-size:.63em">${t('geminiThinkingHint')}</span>
+</div>
+<div class="kimi-inner-card kimi-gemini-card">
+<label class="kimi-gemini-row">
+    <span>${t('geminiThinkingLabel')}</span>
+    <select id="${extensionName}_gemini_thinking_level" aria-label="${t('geminiThinkingLabel')}" aria-describedby="${extensionName}_gemini_thinking_hint" ${geminiThinkingMenu.disabled ? 'disabled' : ''}>${geminiThinkingMenu.options}</select>
 </label>
+<p id="${extensionName}_gemini_thinking_hint" class="kimi-gemini-hint">${t('geminiThinkingHint')}</p>
+<section id="${extensionName}_gemini_st_support" class="kimi-vertex-setup" aria-labelledby="${extensionName}_vertex_setup_title" hidden>
+    <div class="kimi-vertex-heading">
+        <span id="${extensionName}_vertex_setup_title" class="kimi-vertex-title" tabindex="-1">${ywVertexSupportText().cardTitle}</span>
+        <span class="kimi-vertex-badge" data-yw-vertex-badge></span>
+        <button type="button" class="kimi-vertex-action kimi-vertex-check" data-yw-vertex-check hidden>${ywVertexSupportText().check}</button>
+    </div>
+    <p class="kimi-vertex-hint" data-yw-vertex-status role="status"></p>
+    <div data-yw-vertex-actions hidden>
+        <div class="kimi-vertex-actions">
+            <button type="button" class="kimi-vertex-action" data-yw-vertex-install="windows">${ywVertexSupportText().windows}</button>
+            <button type="button" class="kimi-vertex-action" data-yw-vertex-install="terminal">${ywVertexSupportText().terminal}</button>
+        </div>
+        <textarea data-yw-vertex-copy-fallback readonly rows="3" aria-label="${ywVertexSupportText().terminal}" hidden></textarea>
+    </div>
+    <p class="kimi-vertex-hint" data-yw-vertex-install-status role="status"></p>
+</section>
 </div>
 <div class="kimi-inner-card kimi-inject-folds">
 <div class="kimi-inject-opencode">
@@ -12648,6 +12791,7 @@ ${t('rerollEmpty')}
             <input id="${extensionName}_vertex_region_enabled" type="checkbox"/>
             ${t('vertexRegionLabel')}
         </label>
+        <button type="button" id="${extensionName}_vertex_setup_jump" class="kimi-btn kimi-vertex-jump" hidden>${ywVertexSupportText().title}</button>
         <select id="${extensionName}_vertex_region_mode" aria-label="${t('vertexRegionLabel')}" class="text_pole" style="flex:1;min-width:0">
             <option value="${VERTEX_RETRY_AUTO}" ${settings.vertexRegionMode === VERTEX_RETRY_AUTO ? 'selected' : ''}>${t('vertexRegionAuto')}</option>
             ${VERTEX_RETRY_LOCATIONS.map(region => '<option value="' + region + '"' + (settings.vertexRegionMode === region ? ' selected' : '') + '>' + region + '</option>').join('')}
@@ -13142,7 +13286,7 @@ ${(settings.clinePriority && settings.clinePriority.length ? settings.clinePrior
    ★同时升工具箱 PLUGIN_VERSION（1.46.27 → 1.46.28）：用户的自更新是拿**远端 manifest 的版本号**比本机 ——
      只升商店号、不升工具箱号，用户端就**不会**自动更新（作者今天当场踩到过）。 */
 /* ★W279b：v2.2.117 → **v2.2.118**（本波 preset-store.js 内容变了 [BUILD 对齐]，戳跟着走防旧缓存；与商店 VERSION/BUILD 成对） */
-const storeBuild = 'v2.2.135';
+const storeBuild = 'v2.2.136';
             import('./preset-store.js?b=' + storeBuild)
                 .then(smod => {
                     if (!panelScope.alive()) return;
@@ -14298,7 +14442,59 @@ const storeBuild = 'v2.2.135';
         ywSetGeminiThinkingLevel(this);
     });
 
-    // 多选注入方式：勾选/取消时增删数组元素
+    const vertexGuide = document.getElementById(extensionName + '_gemini_st_support');
+    const vertexStatus = vertexGuide.querySelector('[data-yw-vertex-install-status]');
+    const vertexCopy = vertexGuide.querySelector('[data-yw-vertex-copy-fallback]');
+    vertexGuide.querySelector('[data-yw-vertex-check]').addEventListener('click', () => void ywCheckVertexSupport(true));
+    document.getElementById(extensionName + '_vertex_setup_jump').addEventListener('click', () => {
+        openCardFloat('inject');
+        requestAnimationFrame(() => document.getElementById(extensionName + '_vertex_setup_title')?.focus());
+    });
+    vertexGuide.addEventListener('click', async event => {
+        const button = event.target.closest('[data-yw-vertex-install]');
+        if (!button || button.disabled) return;
+        button.disabled = true;
+        vertexCopy.hidden = true;
+        vertexStatus.textContent = '';
+        const kind = button.dataset.ywVertexInstall;
+        const labels = ywVertexSupportText();
+        try {
+            ywVertexInstallerPromise ??= loadVertexInstallers().catch(error => {
+                ywVertexInstallerPromise = null;
+                throw error;
+            });
+            const text = (await ywVertexInstallerPromise)[kind];
+            if (kind === 'windows') {
+                const link = document.createElement('a');
+                const blob = URL.createObjectURL(new Blob([text], { type: 'application/octet-stream' }));
+                link.href = blob;
+                link.download = 'Yuwen-Vertex-Setup.cmd';
+                document.body.appendChild(link);
+                link.click();
+                link.remove();
+                setTimeout(() => URL.revokeObjectURL(blob), 1000);
+            } else {
+                const copied = vertexGuide.dataset.ywVertexDevice === 'termux' ? labels.termuxCopied : labels.copied;
+                try {
+                    await navigator.clipboard.writeText(text);
+                    vertexStatus.textContent = copied;
+                } catch {
+                    vertexCopy.value = text;
+                    vertexCopy.hidden = false;
+                    vertexCopy.focus();
+                    vertexCopy.select();
+                    if (document.execCommand?.('copy')) {
+                        vertexCopy.hidden = true;
+                        vertexStatus.textContent = copied;
+                    }
+                }
+            }
+        } catch { vertexStatus.textContent = labels.loadError; }
+        finally { button.disabled = false; }
+    });
+    ywRefreshVertexSupport();
+
+    // 多选注入方式：勾上存数组，取消时移除
     function toggleInjectMode(mode, on) {
         if (!Array.isArray(settings.injectModes)) settings.injectModes = ['partial'];
         const set = new Set(settings.injectModes);
