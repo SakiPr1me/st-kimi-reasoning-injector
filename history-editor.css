@@ -143,5 +143,5 @@
 @media (pointer: coarse) {
     .yw-history :is(.ywh-close,.ywh-maximize) { width: 35px; min-height: 35px; }
     .yw-history :is(button,.ywh-search,.ywh-filters label) { min-height: 30px; }
-    .yw-history :is(.ywh-search,.ywh-field) { font-size: 16px; }
+    .yw-history .ywh-search { font-size: 16px; }
 }

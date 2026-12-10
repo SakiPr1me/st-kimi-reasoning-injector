@@ -1,4 +1,4 @@
-export const HISTORY_EDITOR_VERSION = '1.0.4';
+export const HISTORY_EDITOR_VERSION = '1.0.5';
 
 const asText = value => typeof value === 'string' ? value : '';
 const lf = text => text.replace(/\r\n?/g, '\n');
@@ -556,6 +556,25 @@ export function createHistoryEditor({ access, doc = document, events, eventSourc
     let reader, sourcePanel, sourceStatus, sourceScroll, sourceOpener;
     let dialog, list, search, status, tally, all, includeRaw, undoButton, snapshot, draft, undo, epoch = 0, limit = 100, waiting = false, saving = false;
     let opener, refreshNotice, refreshTimer = null, searchTimer = null;
+    const view = doc.defaultView;
+    const fieldHeightKey = 'yw-history-editor-height';
+    let fieldHeight = 0, heightTimer = null;
+    try { fieldHeight = Number(view.localStorage.getItem(fieldHeightKey)) || 0; } catch { /* Storage is optional. */ }
+    function saveFieldHeight() {
+        if (heightTimer === null) return;
+        clearTimeout(heightTimer);
+        heightTimer = null;
+        try { view.localStorage.setItem(fieldHeightKey,String(fieldHeight)); } catch { /* Keep it for this page. */ }
+    }
+    // Native dragging writes an inline pixel height. Viewport clamps do not change it.
+    const fieldResize = new view.MutationObserver(([{ target:field }])=>{
+        if (!field.isConnected || !field.style.height.endsWith('px')) return;
+        const height = Math.round(Number.parseFloat(field.style.height));
+        if (!Number.isFinite(height) || height <= 0 || height === fieldHeight) return;
+        fieldHeight = height;
+        clearTimeout(heightTimer);
+        heightTimer = setTimeout(saveFieldHeight,150);
+    });
     const element = (tag, className, text) => {
         const node = doc.createElement(tag);
         if (className) node.className = className;
@@ -608,6 +627,7 @@ export function createHistoryEditor({ access, doc = document, events, eventSourc
         else dialog.close();
     }
     function showSource(hit) {
+        fieldResize.disconnect();
         sourceScroll = list.scrollTop;
         sourceOpener = doc.activeElement;
         const heading = element('header','ywh-head');
@@ -702,7 +722,10 @@ export function createHistoryEditor({ access, doc = document, events, eventSourc
         sourceStatus.setAttribute('role','status');
         dialog.append(panel,sourcePanel);
         dialog.addEventListener('cancel',event=>{event.preventDefault();close();});
+        view.addEventListener('pagehide',saveFieldHeight);
         dialog.addEventListener('close',()=>{
+            fieldResize.disconnect();
+            saveFieldHeight();
             ++epoch;
             clearTimeout(refreshTimer);
             clearTimeout(searchTimer);
@@ -743,6 +766,7 @@ export function createHistoryEditor({ access, doc = document, events, eventSourc
     }
     function render() {
         if (!dialog?.open || !snapshot || saving || !sourcePanel.hidden) return;
+        fieldResize.disconnect();
         const top = list.scrollTop;
         const query = search.value.trim();
         const floor = /^#(\d+)$/.exec(query);
@@ -866,6 +890,10 @@ export function createHistoryEditor({ access, doc = document, events, eventSourc
             const field = element('textarea','ywh-field');
             field.setAttribute('aria-label',current.mode === 'raw' ? w().raw : w().editDepth);
             field.value = current.value;
+            if (current.mode !== 'raw') {
+                if (fieldHeight > 0 && Number.isFinite(fieldHeight)) field.style.height = fieldHeight+'px';
+                fieldResize.observe(field,{attributes:true,attributeFilter:['style']});
+            }
             field.addEventListener('input',()=>{current.value=field.value;});
             field.addEventListener('keydown',event=>{
                 if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {

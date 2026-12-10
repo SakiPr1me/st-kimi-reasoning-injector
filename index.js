@@ -23,7 +23,7 @@ import { createCustomModelManager } from './custom-models.js?b=v1.0.4';
 import { createSchemeSwitcher } from './scheme-api.js?b=v1.0.0';
 import { createSelfUpdater } from './self-update.js?b=v1.0.0';
 import { createControlCenter } from './control-center.js?b=v1.3.39';
-import { createHistoryAccess, createHistoryEditor, historyMarkdown } from './history-editor.js?b=v1.0.4';
+import { createHistoryAccess, createHistoryEditor, historyMarkdown } from './history-editor.js?b=v1.0.5';
 import { createPresetControls } from './preset-controls.js?b=v1.4.48';
 import { createTalkFloors } from './talk-floors.js?b=v1.1.1';
 import { createCompanion, COMPANION_DEFAULTS } from './companion.js?b=v1.3.4';
@@ -387,7 +387,7 @@ function ywEnsureSwipesFallback(message) {
 /* ★W279b（2026-10-29 · 作者口令"推送记得升版本"）：1.46.147 → **1.46.148**（随 W279a 戳补救一起推；自更新触发靠本号 + manifest 成对升） */
 /* ★W288（2026-11-04 · 作者报「完整生成后又自己重来，横幅挂着 这次没生成出内容」）：1.46.148 → **1.46.149**
    （修 800ms 失败检查不取消 ⇒ 新一代开始后被旧定时器误判；见下方 __genSeq 注释） */
-const PLUGIN_VERSION = '1.46.503'; // 与 manifest.json version 同步。
+const PLUGIN_VERSION = '1.46.504'; // 与 manifest.json version 同步。
 const { RegexProvider, runRegexScript } = ST_Regex;
 console.log("[余温工具箱] v" + PLUGIN_VERSION + " 已加载（中/英/韩；兼容 ST 1.13 起（1.13.0 / 1.13.5 / 1.14.0 / …/ 1.19 逐档实证可加载，见 W142）× 旧WebView；标签修复拆分 tag-fixer.js）");
 const extensionName = "kimi_reasoning_injector";
