@@ -299,7 +299,7 @@ function install({ root, config }) {
         else if (installed) fs.unlinkSync(destination);
         throw error;
     }
-    console.log('已安装到 ' + root);
+    console.log((existing ? '已更新到 ' : '已安装到 ') + root);
     showRestartGuide(root, configPath);
 }
 

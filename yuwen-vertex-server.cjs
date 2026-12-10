@@ -3,12 +3,13 @@
 
 const http = require('node:http');
 const path = require('node:path');
-const { randomBytes } = require('node:crypto');
+const { createHash, randomBytes } = require('node:crypto');
 const { pathToFileURL } = require('node:url');
 const { pipeline } = require('node:stream/promises');
 
 const info = { id: 'yuwen-vertex', name: '余温 Vertex 支持', description: 'Vertex service account routing and Gemini 4 thinking levels' };
 const protocol = 1;
+const componentVersion = 2;
 const modelPattern = /^gemini-4-(carbon|argon|hydrogen|neon)(?:-cyber-permissive)?$/;
 const regionPattern = /^(?:global|us|eu|[a-z]+(?:-[a-z]+)+[0-9]+)$/;
 
@@ -57,7 +58,7 @@ async function readNativeBody(request) {
     return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }
 
-function createRelay({ nativeRouter, fetch, readCredentials, agent }) {
+function createRelay({ nativeRouter, fetch, readCredentials, clearCredentials, agent }) {
     const pending = new Map();
     const active = new Set();
     const relay = http.createServer(async (req, res) => {
@@ -73,14 +74,26 @@ function createRelay({ nativeRouter, fetch, readCredentials, agent }) {
         const { signal } = job.controller;
         res.once('close', () => job.controller.abort());
         try {
-            const body = configureThinking(await readNativeBody(req), job.target);
-            const credentials = await readCredentials(job.directories, job.secretId, signal);
-            if (signal.aborted) return;
-            const upstream = await fetch(googleUrl(job.target, credentials.project), {
+            const body = JSON.stringify(configureThinking(await readNativeBody(req), job.target));
+            const getCredentials = () => readCredentials(job.directories, job.secretId, signal);
+            const send = credentials => fetch(googleUrl(job.target, credentials.project), {
                 method: 'POST', redirect: 'error', signal, agent,
                 headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + credentials.accessToken },
-                body: JSON.stringify(body),
+                body,
             });
+            let credentials = await getCredentials();
+            if (signal.aborted) return;
+            let upstream = await send(credentials);
+            if (upstream.status === 401) {
+                credentials.invalidate?.();
+                if (credentials.cached && !signal.aborted) {
+                    upstream.body?.destroy();
+                    credentials = await getCredentials();
+                    if (signal.aborted) return;
+                    upstream = await send(credentials);
+                    if (upstream.status === 401) credentials.invalidate?.();
+                }
+            }
             const type = upstream.headers.get('content-type') || 'application/json';
             res.writeHead(upstream.status, { 'Content-Type': type, 'Cache-Control': 'no-cache, no-transform' });
             await pipeline(upstream.body, res);
@@ -103,7 +116,7 @@ function createRelay({ nativeRouter, fetch, readCredentials, agent }) {
     function register(router) {
         router.get('/health', (req, res) => {
             if (!req.user?.directories) return res.sendStatus(401);
-            res.set('Cache-Control', 'no-store').json({ ok: true, component: info.id, protocol, multiRegion: true });
+            res.set('Cache-Control', 'no-store').json({ ok: true, component: info.id, protocol, multiRegion: true, componentVersion });
         });
         router.post('/generate', (req, res, next) => {
             if (!req.user?.directories) return res.sendStatus(401);
@@ -131,6 +144,7 @@ function createRelay({ nativeRouter, fetch, readCredentials, agent }) {
         for (const controller of active) controller.abort();
         active.clear();
         pending.clear();
+        clearCredentials?.();
         relay.closeAllConnections();
         return new Promise(resolve => relay.close(resolve));
     }
@@ -153,9 +167,56 @@ async function exchangeVertexToken(fetch, assertion, agent, signal) {
         body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion }),
     });
     if (!response.ok) throw new Error('Google OAuth rejected the service account');
-    const { access_token: token } = await response.json();
-    if (typeof token !== 'string' || !token) throw new Error('Google OAuth returned no token');
-    return token;
+    const { access_token: accessToken, expires_in: expiresIn } = await response.json();
+    if (typeof accessToken !== 'string' || !accessToken) throw new Error('Google OAuth returned no token');
+    return { accessToken, expiresIn };
+}
+
+function createCredentialReader({ secrets, google, fetch, agent }) {
+    const cache = new Map();
+    const remove = (key, entry) => {
+        if (cache.get(key) !== entry) return;
+        clearTimeout(entry.timer);
+        cache.delete(key);
+    };
+    const result = (key, entry, cached) => ({
+        project: entry.project, accessToken: entry.accessToken, cached,
+        invalidate: () => { if (key) remove(key, entry); },
+    });
+    async function readCredentials(directories, secretId, signal) {
+        // Check the currently selected secret even on a hit. Removed and rotated keys cannot reuse the old entry.
+        const json = secrets.readSecret(directories, secrets.SECRET_KEYS.VERTEXAI_SERVICE_ACCOUNT, secretId);
+        if (typeof json !== 'string' || !json) throw new Error('Missing Vertex service account');
+        const key = directories?.root ? createHash('sha256')
+            .update(JSON.stringify([directories.root, secretId, json])).digest('hex') : '';
+        const previous = cache.get(key);
+        if (previous?.expiresAt > Date.now()) return result(key, previous, true);
+        if (previous) remove(key, previous);
+
+        const account = JSON.parse(json);
+        const project = google.getProjectIdFromServiceAccount(account);
+        const assertion = await google.generateJWTToken(account);
+        const { accessToken, expiresIn } = await exchangeVertexToken(fetch, assertion, agent, signal);
+        const lifetime = Number(expiresIn);
+        const ttl = Math.min(lifetime, 3600) * 1000 - 60_000;
+        const entry = { project, accessToken, expiresAt: Date.now() + ttl, timer: null };
+        if (key && Number.isFinite(lifetime) && ttl > 0 && !signal.aborted) {
+            const replaced = cache.get(key);
+            if (replaced) remove(key, replaced);
+            if (cache.size >= 128) {
+                const [oldKey, oldEntry] = cache.entries().next().value;
+                remove(oldKey, oldEntry);
+            }
+            entry.timer = setTimeout(() => remove(key, entry), ttl);
+            entry.timer.unref();
+            cache.set(key, entry);
+        }
+        return result(key, entry, false);
+    }
+    return {
+        readCredentials,
+        clearCredentials: () => { for (const [key, entry] of cache) remove(key, entry); },
+    };
 }
 
 let component;
@@ -175,17 +236,8 @@ async function init(router) {
     // Respect the host's existing Vertex-only proxy without changing its other routes.
     const proxy = util.getConfigValue('gemini.vertexProxyUrl', '', 'string');
     const agent = proxy ? await createVertexProxy(proxy) : undefined;
-    component = createRelay({
-        nativeRouter: native.router, fetch: transport.default, agent,
-        async readCredentials(directories, secretId, signal) {
-            const json = secrets.readSecret(directories, secrets.SECRET_KEYS.VERTEXAI_SERVICE_ACCOUNT, secretId);
-            const account = JSON.parse(json);
-            const project = google.getProjectIdFromServiceAccount(account);
-            const assertion = await google.generateJWTToken(account);
-            const accessToken = await exchangeVertexToken(transport.default, assertion, agent, signal);
-            return { project, accessToken };
-        },
-    });
+    const credentials = createCredentialReader({ secrets, google, fetch: transport.default, agent });
+    component = createRelay({ nativeRouter: native.router, fetch: transport.default, agent, ...credentials });
     await component.start();
     component.register(router);
 }

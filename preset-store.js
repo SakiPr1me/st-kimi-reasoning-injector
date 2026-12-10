@@ -160,7 +160,7 @@ const EXT = 'preset_store';
    （VERSION/BUILD 两处 + index.js 的 storeBuild = 三处成对；主 Agent 接手 index.js 那一位）。 */
 /* ★★feedback12（2026-11-13 · 作者纠正）：更新对象是官方**补丁包**（真实 kind = ywp-entry / ywp-patch），
    不是整份 ywp-preset。2.2.121 → **2.2.122**（VERSION/BUILD 两处 + index.js storeBuild 成对）。 */
-const VERSION = '2.2.137';
+const VERSION = '2.2.138';
 // ★P12（2026-09-20）默认后端从本地假后端切到**已部署的 Cloudflare Pages 真后端** + 加"测试隔离覆盖口子"
 //   （见下面 STORE_API 的注释）→ 与 index.js 的 storeBuild 一起升到 v1.7.0
 // ★§21（2026-09-21 · 商店交互 v3）：卡片收紧+标题用主题引用色+更新日期 / 顶栏只剩 4 颗统一样式 /
@@ -262,7 +262,7 @@ const VERSION = '2.2.137';
    `syncCommentCount` 两处字面必须逐字相同）；② 整份预设卡底排四颗统一外形 + 收紧（CSS 一条 (0,3,0) 规则 +
    手机档给「缝入」补 32 热区）。 */
 /* ★W279a（2026-10-29 · 收口补救）：BUILD 从 v2.2.87 追平（W211 起多波只升 VERSION/storeBuild 漏了 BUILD；纯显示对齐，逻辑零改动）；★W279b 随发版升 v2.2.118 */
-const BUILD = 'v2.2.137';
+const BUILD = 'v2.2.138';
 const API_ID = 'openai';
 /** ★后端地址就这一处（P12 已切真后端）。两层含义：
  *  ① **默认值 = 作者部署的 Cloudflare Pages 后端**（★★2026-10-09 切换后 = **`https://ywp-store-b.pages.dev`（备胎/D1）**；旧默认 `https://ywp-store-sakiprime.pages.dev` = 数据源，留档不删）：
@@ -3122,6 +3122,15 @@ function applyAutoInk(root, skip, force) {
      · MutationObserver 的回调是**微任务** ⇒ 浏览器画下一帧**之前**就算好了（用户看不到闪一下错色）；
      · **只重新取色、不重建 DOM** ⇒ 滚动 / 焦点 / 输入内容一律不受影响（§21 铁律）；
      · 每个入口自己都有 key 缓存（主题变量进了 key）⇒ 没变就是零开销。 */
+export function refreshStoreCardTheme() {
+    const el = cardHost();
+    if (!el) return;
+    applyReadableSurface(el);
+    applyTitleInk({ el, kind: 'card' }, true);
+    applyAutoInk(el, null, true);
+    cmInkFix(el);
+}
+
 function applyAutoInkAll(force, freeze) {   // 与 `paint()` 里那几处取色调用一一对应（只是不重建 DOM）
     /* ★★wave6 收尾（2026-09-23）：出来的那几只"手"先把**受检面**算全 —— 挂载点 + 挂在挂载点**外面**的
        横幅/弹窗（原来那里是第二趟循环；现在一趟走完，复查那一步也要拿这份清单）。 */
@@ -4205,7 +4214,7 @@ function toolbar(targetCell) {
             '<b class="yws-whoname">' + esc(S.who) + '</b><span class="yws-dim">的全部卡片</span>' +
             '<button class="yws-btn yws-mini" data-act="who-back">← 回到全部</button>' +
             '<button class="yws-btn yws-mini" data-act="sewn-list">缝入记录</button>' +
-            (updAllCount() ? '<button class="yws-btn yws-mini yws-primary yws-updall" data-act="upd-all" title="只数你缝过、作者之后又改过的那几条 —— 一起带进更新器逐条挑，不会自动改任何东西。卡片日期上的红点是「作者更新过」，不分你缝没缝过，所以它可能比这个数多。">一键更新（我缝过的 ' + numOf(updAllCount()) + ' 条有更新）</button>' : '') +
+            (updAllCount() ? '<button class="yws-btn yws-mini yws-primary yws-updall" data-act="upd-all" title="只数你缝过、作者之后又改过的那几条 —— 一起带进更新器逐条挑，不会自动改任何东西。卡片日期上的红点是「作者更新过」，不分你缝没缝过，所以它可能比这个数多。">' + updateAllLabel(updAllCount()) + '</button>' : '') +
         '</div>';
     }
     const n = updAllCount();
@@ -4286,7 +4295,7 @@ function toolbar(targetCell) {
                 segBtn('only-unsewn', '没缝过', S.only === 'unsewn', '只看我还没缝过的（再点一次 = 回到「全部」）') + '</span>' +
             /* ★F2：**不自动更新** —— 点了**跳进更新器**（带着这些卡），让用户自己逐条挑（接收侧由 R6-e 做）。
                ★★W42：它从第 1 行**搬到这一行**（理由见上面那段"落地"的第 1 条）—— 动作名/字面/title **一个字没改**。 */
-            (n ? '<button class="yws-btn yws-mini yws-primary yws-updall" data-act="upd-all" title="只数你缝过、作者之后又改过的那几条 —— 一起带进更新器逐条挑，不会自动改任何东西。卡片日期上的红点是「作者更新过」，不分你缝没缝过，所以它可能比这个数多。">一键更新（我缝过的 ' + numOf(n) + ' 条有更新）</button>' : '') +
+            (n ? '<button class="yws-btn yws-mini yws-primary yws-updall" data-act="upd-all" title="只数你缝过、作者之后又改过的那几条 —— 一起带进更新器逐条挑，不会自动改任何东西。卡片日期上的红点是「作者更新过」，不分你缝没缝过，所以它可能比这个数多。">' + updateAllLabel(n) + '</button>' : '') +
             /* ★★W28-②（作者 2026-09-25 白天 · 台账 §GY 第 1 条）：**「⬇ 下载最新预设」从「官方条目」那一行搬到这里** ——
                作者原话："把 **下载最新预设** 从**官方条目后面**拿出来 放在**上面的 全部 我缝过 没缝过 后面** **统一风格**"。
                · **位置** = 「全部 / 我缝过 / 没缝过」那一组的**右边**（同一行、同一格 `.yws-tbrow-flt`）；
@@ -4322,6 +4331,9 @@ function toolbar(targetCell) {
     '</div>';
 }
 /** ★F2：现在有几张"我缝过、作者又更新了"的卡（= 一键更新那个入口的计数） */
+function updateAllLabel(count) {
+    return '一键更新（' + numOf(count) + ' 条）';
+}
 function updAllCount() {
     return (S.cards || []).filter(c => S.upToDate[String(c.id)]).length;
 }
@@ -9457,7 +9469,7 @@ function viewSewn() {
         : '<span class="yws-st yws-st-unk">离线：看不出来</span>';
     return '<div class="yws-wstep"><b>📌 缝入记录</b> <span class="yws-dim">（<span class="yws-sewnnum">' + numOf(rows.length) + '</span> 条）</span>' +
         '<div class="yws-wrow"><button class="yws-btn yws-mini" data-act="to-main">← 回商店</button>' +
-        (rows.some(r => r.state === 'upd') ? '<button class="yws-btn yws-mini yws-primary yws-updall" data-act="upd-all" title="只数你缝过、作者之后又改过的那几条 —— 一起带进更新器逐条挑，不会自动改任何东西。">一键更新（我缝过的 ' + numOf(rows.filter(r => r.state === 'upd').length) + ' 条有更新）</button>' : '') +
+        (rows.some(r => r.state === 'upd') ? '<button class="yws-btn yws-mini yws-primary yws-updall" data-act="upd-all" title="只数你缝过、作者之后又改过的那几条 —— 一起带进更新器逐条挑，不会自动改任何东西。">' + updateAllLabel(rows.filter(r => r.state === 'upd').length) + '</button>' : '') +
         '<span class="yws-dim">' + (S.cached ? '离线：下面是上次的数据，缝不了。' : '「重新缝」= 打开更新器逐条挑（不会自动改任何东西）。') + '</span></div>' +
         /* ★★BM-F：这一块包一层 yws-sewnlist —— 它是"删掉最后一条之后换成空态那句人话"的落点
            （repaintSewnRow 只碰它，不整块重绘）。类名只为一处就够，行仍是 yws-sewnrow（老断言照旧找得到）。 */
@@ -9519,7 +9531,7 @@ function repaintSewnRow(id) {
         if (ub) {
             const n = sewnRows().filter(r => r.state === 'upd').length;
             if (!n) { if (ub.remove) ub.remove(); }
-            else ub.textContent = '一键更新（' + numOf(n) + ' 条有更新）';
+            else ub.textContent = updateAllLabel(n);
         }
         const list = $('.yws-sewnlist', m.el);
         if (list && !$('.yws-sewnrow', list)) {

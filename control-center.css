@@ -2549,6 +2549,22 @@
 #ywcc-root.ywcc-root .ywcc-module-host .ywcc-original-card.kimi-card[data-card] > .kimi-card-body {
     padding: 0;
 }
+
+/* 商店保留自己的条目卡，通页底色交给总控外壳。 */
+#ywcc-root.ywcc-root {
+    --ywcc-store-backdrop: var(--ywcc-cream);
+}
+#ywcc-root.ywcc-root[data-ywcc-theme="dark"] {
+    --ywcc-store-backdrop: #17181c;
+}
+#ywcc-root.ywcc-root .ywcc-panel:has(.ywcc-original-card[data-card="presetstore"]) {
+    background-color: var(--ywcc-store-backdrop);
+}
+#ywcc-root.ywcc-root #kimi_presetstore_body.yws-host {
+    --yws-glass: var(--ywcc-surface);
+    background-color: transparent !important;
+}
+
 #ywcc-root.ywcc-root .ywcc-module-host .ywcc-original-card[data-card="presetstore"] > .kimi-card-body > .yws-box-main {
     margin: 0;
     padding: 0;
