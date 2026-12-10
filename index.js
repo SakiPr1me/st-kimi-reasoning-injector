@@ -387,7 +387,7 @@ function ywEnsureSwipesFallback(message) {
 /* ★W279b（2026-10-29 · 作者口令"推送记得升版本"）：1.46.147 → **1.46.148**（随 W279a 戳补救一起推；自更新触发靠本号 + manifest 成对升） */
 /* ★W288（2026-11-04 · 作者报「完整生成后又自己重来，横幅挂着 这次没生成出内容」）：1.46.148 → **1.46.149**
    （修 800ms 失败检查不取消 ⇒ 新一代开始后被旧定时器误判；见下方 __genSeq 注释） */
-const PLUGIN_VERSION = '1.46.499'; // 与 manifest.json version 同步。
+const PLUGIN_VERSION = '1.46.502'; // 与 manifest.json version 同步。
 const { RegexProvider, runRegexScript } = ST_Regex;
 console.log("[余温工具箱] v" + PLUGIN_VERSION + " 已加载（中/英/韩；兼容 ST 1.13 起（1.13.0 / 1.13.5 / 1.14.0 / …/ 1.19 逐档实证可加载，见 W142）× 旧WebView；标签修复拆分 tag-fixer.js）");
 const extensionName = "kimi_reasoning_injector";
@@ -598,7 +598,7 @@ const UI = {
         k3EffortLabel: "Kimi3 思考强度：", k3EffortOff: "off（不注入，用 K3 默认 max）", k3EffortLow: "low（思考快）", k3EffortHigh: "high", k3EffortMax: "max（思考最久）",
         geminiThinkingLabel: "Gemini思考强度",
         geminiThinkingHint: "默认低，手动选择优先。",
-        geminiStSupport: {"title":"启用 ST Vertex 支持","checking":"正在检查这台酒馆…","ready":"现在可以直接选思考档位和在自动重roll里面切区域了~","missing":"ST酒馆不支持vertex传参（只能默认中，而低更容易破限及预设思维链大思考），以及切不了us和eu区域，电脑点击下载/手机Termux来安装后端，即可正常使用。","incompatible":"组件版本不匹配，请重新安装。","unavailable":"暂时查不到状态，重启 ST 后再试一次。","windows":"下载 Windows 安装","terminal":"复制 Termux / Linux 命令","copied":"已复制","check":"重新检查","loadError":"无法准备安装文件，请刷新酒馆再试。","cardTitle":"ST Vertex 支持","pendingLabel":"待安装","readyLabel":"已就绪","checkingLabel":"检查中","otherLabel":"待检查","termuxButton":"复制安装命令","termuxHelp":"点「复制安装命令」。打开 Termux，从左边缘右滑，点 NEW SESSION（新会话），长按粘贴并回车。安装器会自己找酒馆。","termuxCopied":"已复制。到 Termux 新会话粘贴，按回车。","phoneHelp":"请到运行酒馆的那台设备上打开工具箱安装。","updateLabel":"已安装 · 有更新","update":"更新复用有效令牌（让你PVP更快），更新完重启ST酒馆就行。","updateWindows":"下载更新","updateTermux":"复制更新命令","updateTerminal":"复制 Termux / Linux 更新命令","updatePhone":"可以照常聊。想更新的话，到运行酒馆的那台设备打开工具箱。"},
+        geminiStSupport: {"title":"启用 ST Vertex 支持","checking":"正在检查这台酒馆…","ready":"现在可以直接选思考档位和在自动重roll里面切区域了~","missing":"复用有效令牌（PVP更快）、允许切换区域（PVP更容易出）、允许传递思考强度（开启预设大思考）\n电脑端下载安装，手机端复制命令进termux安装。后重启ST即可。","incompatible":"组件版本不匹配，请重新安装。","unavailable":"暂时查不到状态，重启 ST 后再试一次。","windows":"Windows安装","terminal":"复制 Termux / Linux 命令","copied":"已复制","check":"重新检查","loadError":"无法准备安装文件，请刷新酒馆再试。","cardTitle":"ST Vertex 支持","pendingLabel":"待安装","readyLabel":"已就绪","checkingLabel":"检查中","otherLabel":"待检查","termuxButton":"复制安装命令","termuxCopied":"已复制。到 Termux 新会话粘贴，按回车。","phoneHelp":"手机自己跑 Termux 就复制命令，在 Termux 新会话粘贴并回车。连电脑酒馆就在那台电脑上运行 Windows 安装包。","updateLabel":"已安装 · 有更新","update":"更新复用有效令牌（让你PVP更快），更新完重启ST酒馆就行。","updateWindows":"下载更新","updateTermux":"复制更新命令","updateTerminal":"复制 Termux / Linux 更新命令","manualCopy":"长按下方命令，全选并复制。"},
         geminiThinkingChoices: {"DEFAULT":"不注入","MINIMAL":"极低","LOW":"低","MEDIUM":"中","HIGH":"高","XHIGH":"超高"},
         injectLabel: "注入破限：", injectSettingsTitle: "注入设置", customModelsTitle: "自定义模型", injectStep1: "step 1：中破限·原生思维链夺舍（gemini需要关闭我）", injectStep2: "step 2：强破限·正文输出思维链夺舍（大多数渠道已失效，别选我）",
         injectTitle: "注入（模型/渠道/附加参数）", modelTitle: "模型参数", rerollTitle: "自动重Roll/截断（妙妙方法）", autoStopTitle: "自动截断", beautifyTitle: "思维链", presetUpdTitle: "预设更新器（更新时对比/保存自缝内容）", presetStoreTitle: "条目商店（上传/缝入条目/小剧场收藏）", playFavTitle: "小剧场收藏", playFavNow: "立即打开一次", playFavNotReady: "条目商店还没准备好（正在加载，或者这个包里没有它）—— 过一两秒再点一次。", playFavJumpFail: "商店打开了，但没能打开「收藏记录」—— 在商店里点一下「⭐ 收藏记录」。",
@@ -691,7 +691,7 @@ const UI = {
         k3EffortLabel: "Kimi3 Effort: ", k3EffortOff: "off (no inject, K3 default max)", k3EffortLow: "low (fast thinking)", k3EffortHigh: "high", k3EffortMax: "max (longest thinking)",
         geminiThinkingLabel: "Gemini thinking level",
         geminiThinkingHint: "Defaults to Low. Your selection takes priority.",
-        geminiStSupport: {"title":"Enable ST Vertex support","checking":"Checking this ST server…","ready":"Choose the thinking level here and switch regions in Auto Reroll.","missing":"Stock ST uses the default Medium for Vertex Gemini 4 and cannot switch to us or eu. Install the backend using the Windows download or Termux. Low can help presets follow their extended thinking format.","incompatible":"Component version mismatch. Run the installer again.","unavailable":"Could not check this server. Restart ST and try again.","windows":"Download Windows installer","terminal":"Copy Termux / Linux command","copied":"Copied","check":"Check again","loadError":"Could not load the installer. Refresh ST and try again.","cardTitle":"ST Vertex support","pendingLabel":"Not installed","readyLabel":"Ready","checkingLabel":"Checking","otherLabel":"Check needed","termuxButton":"Copy install command","termuxHelp":"Copy the command. In Termux, swipe in from the left edge and tap NEW SESSION. Long-press to paste and press Enter. The installer finds ST automatically.","termuxCopied":"Copied. Paste in a new Termux session and press Enter.","phoneHelp":"Open the toolbox on the device running ST to install.","updateLabel":"Installed · Update available","update":"The current component still works. Update to reduce Google authentication time, then restart ST.","updateWindows":"Download update","updateTermux":"Copy update command","updateTerminal":"Copy Termux / Linux update command","updatePhone":"The current component still works. To update, open the toolbox on the device running ST."},
+        geminiStSupport: {"title":"Enable ST Vertex support","checking":"Checking this ST server…","ready":"Choose the thinking level here and switch regions in Auto Reroll.","missing":"Reuse valid tokens for faster PVP retries, switch regions for a better chance of getting a reply, and send thinking levels to use extended thinking in presets.\nOn Windows, download and run the installer. On mobile, copy the command into Termux. Then restart ST.","incompatible":"Component version mismatch. Run the installer again.","unavailable":"Could not check this server. Restart ST and try again.","windows":"Windows installer","terminal":"Copy Termux / Linux command","copied":"Copied","check":"Check again","loadError":"Could not load the installer. Refresh ST and try again.","cardTitle":"ST Vertex support","pendingLabel":"Not installed","readyLabel":"Ready","checkingLabel":"Checking","otherLabel":"Check needed","termuxButton":"Copy install command","termuxCopied":"Copied. Paste in a new Termux session and press Enter.","phoneHelp":"If ST runs in Termux on this phone, copy and paste the command into a new Termux session. If ST runs on a Windows PC, run the installer on that PC.","updateLabel":"Installed · Update available","update":"The current component still works. Update to reduce Google authentication time, then restart ST.","updateWindows":"Download update","updateTermux":"Copy update command","updateTerminal":"Copy Termux / Linux update command","manualCopy":"Long-press the command below, select all, and copy."},
         geminiThinkingChoices: {"DEFAULT":"No override","MINIMAL":"Minimal","LOW":"Low","MEDIUM":"Medium","HIGH":"High","XHIGH":"Extra high"},
         injectLabel: "Injection Modes: ", injectSettingsTitle: "Injection settings", customModelsTitle: "Custom models", injectStep1: "step 1: medium jailbreak - native CoT takeover (turn me off for gemini)", injectStep2: "step 2: strong jailbreak - body CoT takeover (defunct on most channels - don't pick me)",
         injectTitle: "Injection (Model / Channel / Extra Params)", modelTitle: "Model Settings", rerollTitle: "Auto Reroll / Truncate (the neat trick)", autoStopTitle: "Auto-Stop", beautifyTitle: "Chain of Thought", presetUpdTitle: "Preset Updater (Compare on Update / Save Stitched Content)", presetStoreTitle: "Entry Store (Upload / Stitch Entries / Theater Favorites)", playFavTitle: "Play favorites", playFavNow: "Open once", playFavNotReady: "The entry store isn't ready yet (still loading, or not included in this build) — try again in a second.", playFavJumpFail: "The store opened but the favorites view did not — click the ⭐ favorites button in the store.",
@@ -781,7 +781,7 @@ const UI = {
         k3EffortLabel: "Kimi3 강도: ", k3EffortOff: "off (주입 안 함, K3 기본 max)", k3EffortLow: "low (빠른 사고)", k3EffortHigh: "high", k3EffortMax: "max (가장 긴 사고)",
         geminiThinkingLabel: "Gemini 추론 강도",
         geminiThinkingHint: "기본값은 낮음이며 직접 선택한 값이 우선합니다.",
-        geminiStSupport: {"title":"ST Vertex 지원 사용","checking":"ST 상태를 확인하는 중…","ready":"추론 강도를 선택하고 자동 재생성에서 리전을 전환할 수 있습니다.","missing":"기본 ST는 Vertex Gemini 4에서 기본 강도인 중간을 사용하고 us 또는 eu로 전환할 수 없습니다. Windows 설치 파일이나 Termux로 백엔드를 설치하세요. 낮은 강도는 프리셋의 긴 추론 형식을 따르는 데 도움이 될 수 있습니다.","incompatible":"버전이 일치하지 않습니다. 다시 설치하세요.","unavailable":"상태를 확인할 수 없습니다. ST를 재시작한 후 다시 시도하세요.","windows":"Windows 설치 파일 받기","terminal":"Termux / Linux 명령 복사","copied":"복사됨","check":"다시 확인","loadError":"설치 파일을 불러올 수 없습니다. 새로고침하세요.","cardTitle":"ST Vertex 지원","pendingLabel":"설치 필요","readyLabel":"준비됨","checkingLabel":"확인 중","otherLabel":"확인 필요","termuxButton":"설치 명령 복사","termuxHelp":"명령을 복사하세요. Termux 왼쪽 가장자리에서 밀어 NEW SESSION을 누르세요. 길게 눌러 붙여넣고 Enter를 누르면 ST 폴더를 자동으로 찾습니다.","termuxCopied":"복사했습니다. Termux 새 세션에 붙여넣고 Enter를 누르세요.","phoneHelp":"ST가 실행 중인 기기에서 도구 상자를 열어 설치하세요.","updateLabel":"설치됨 · 업데이트 가능","update":"현재도 사용할 수 있습니다. 업데이트하면 Google 인증 대기 시간이 줄어듭니다. 설치 후 ST를 다시 시작하세요.","updateWindows":"업데이트 다운로드","updateTermux":"업데이트 명령 복사","updateTerminal":"Termux / Linux 업데이트 명령 복사","updatePhone":"현재도 사용할 수 있습니다. 업데이트하려면 ST가 실행 중인 기기의 도구 상자를 열어 주세요."},
+        geminiStSupport: {"title":"ST Vertex 지원 사용","checking":"ST 상태를 확인하는 중…","ready":"추론 강도를 선택하고 자동 재생성에서 리전을 전환할 수 있습니다.","missing":"유효한 토큰을 재사용해 PVP 재시도 속도를 높이고, 리전을 바꿔 응답을 받을 가능성을 높이며, 추론 강도를 전달해 프리셋의 긴 추론을 사용할 수 있습니다.\nWindows에서는 설치 파일을 실행하고, 휴대폰에서는 명령을 Termux에 붙여넣으세요. 설치 후 ST를 다시 시작하세요.","incompatible":"버전이 일치하지 않습니다. 다시 설치하세요.","unavailable":"상태를 확인할 수 없습니다. ST를 재시작한 후 다시 시도하세요.","windows":"Windows 설치","terminal":"Termux / Linux 명령 복사","copied":"복사됨","check":"다시 확인","loadError":"설치 파일을 불러올 수 없습니다. 새로고침하세요.","cardTitle":"ST Vertex 지원","pendingLabel":"설치 필요","readyLabel":"준비됨","checkingLabel":"확인 중","otherLabel":"확인 필요","termuxButton":"설치 명령 복사","termuxCopied":"복사했습니다. Termux 새 세션에 붙여넣고 Enter를 누르세요.","phoneHelp":"이 휴대폰의 Termux에서 ST를 실행 중이면 명령을 복사해 Termux 새 세션에 붙여넣으세요. Windows PC에서 ST를 실행 중이면 해당 PC에서 설치 파일을 실행하세요.","updateLabel":"설치됨 · 업데이트 가능","update":"현재도 사용할 수 있습니다. 업데이트하면 Google 인증 대기 시간이 줄어듭니다. 설치 후 ST를 다시 시작하세요.","updateWindows":"업데이트 다운로드","updateTermux":"업데이트 명령 복사","updateTerminal":"Termux / Linux 업데이트 명령 복사","manualCopy":"아래 명령을 길게 눌러 전체 선택한 뒤 복사하세요."},
         geminiThinkingChoices: {"DEFAULT":"덮어쓰지 않음","MINIMAL":"최소","LOW":"낮음","MEDIUM":"중간","HIGH":"높음","XHIGH":"매우 높음"},
         injectLabel: "주입 모드: ", injectSettingsTitle: "주입 설정", customModelsTitle: "사용자 정의 모델", injectStep1: "step 1: 중간 탈옥·네이티브 CoT 탈취 (gemini는 끄세요)", injectStep2: "step 2: 강한 탈옥·본문 CoT 탈취 (대부분 채널에서 무효 — 고르지 마세요)",
         injectTitle: "주입 (모델/채널/추가 파라미터)", modelTitle: "모델 설정", rerollTitle: "자동 reroll/중단 (꿀팁 방법)", autoStopTitle: "자동 중단", beautifyTitle: "사고 과정", presetUpdTitle: "프리셋 업데이터 (업데이트 시 비교/이어붙인 내용 저장)", presetStoreTitle: "항목 상점 (업로드/항목 이어붙이기/소극장 즐겨찾기)", playFavTitle: "소극장 즐겨찾기", playFavNow: "한 번 열기", playFavNotReady: "항목 상점이 아직 준비되지 않았습니다(불러오는 중이거나 이 빌드에 없음) — 잠시 후 다시 눌러 주세요.", playFavJumpFail: "상점은 열렸지만 즐겨찾기를 열지 못했습니다 — 상점에서 ⭐ 즐겨찾기 버튼을 눌러 주세요.",
@@ -4997,12 +4997,6 @@ let ywVertexInstallerPromise = null;
 function ywVertexSupportText() {
     return UI[settings.language]?.geminiStSupport ?? UI.zh.geminiStSupport;
 }
-function ywVertexSupportApplicable() {
-    if (window.__TAURITAVERN__) return false;
-    return canUseVertexSupportRequest({ ...oai_settings,
-        model: oai_settings?.vertexai_model,
-    });
-}
 function ywVertexSupportDevice() {
     const userAgent = window.navigator.userAgent;
     const mobile = /Android|iPhone|iPad|iPod|Mobile/i.test(userAgent)
@@ -5014,14 +5008,19 @@ function ywVertexSupportDevice() {
 function ywRefreshVertexSupport() {
     const guide = document.getElementById(extensionName + '_gemini_st_support');
     if (!guide) return;
-    const applicable = ywVertexSupportApplicable();
-    guide.hidden = !applicable;
+    const isSt = !window.__TAURITAVERN__;
+    guide.hidden = !isSt;
     const jump = document.getElementById(extensionName + '_vertex_setup_jump');
     const state = ywVertexSupportState;
     const ready = state === 'ready';
     const update = state === 'update';
-    if (jump) jump.hidden = !applicable || ready;
-    if (!applicable) return;
+    if (jump) {
+        jump.hidden = !isSt || ready || !canUseVertexSupportRequest({
+            ...oai_settings,
+            model: oai_settings?.vertexai_model,
+        });
+    }
+    if (!isSt) return;
     const text = ywVertexSupportText();
     const device = ywVertexSupportDevice();
     guide.dataset.ywVertexDevice = device;
@@ -5031,11 +5030,9 @@ function ywRefreshVertexSupport() {
         : state === 'missing' ? text.pendingLabel
         : state === 'idle' || state === 'checking' ? text.checkingLabel : text.otherLabel;
     guide.querySelector('[data-yw-vertex-status]').textContent = state === 'idle' ? ''
-        : state === 'missing' && device === 'termux' ? text.termuxHelp
-        : state === 'missing' && device === 'phone' ? text.phoneHelp
-        : update && device === 'phone' ? text.updatePhone : text[state];
+        : update && device === 'phone' ? text.update + ' ' + text.phoneHelp : text[state];
     guide.querySelector('[data-yw-vertex-install="windows"]').textContent = update ? text.updateWindows : text.windows;
-    guide.querySelector('[data-yw-vertex-install="terminal"]').textContent = device === 'termux'
+    guide.querySelector('[data-yw-vertex-install="terminal"]').textContent = device !== 'computer'
         ? (update ? text.updateTermux : text.termuxButton)
         : (update ? text.updateTerminal : text.terminal);
     guide.querySelector('[data-yw-vertex-actions]').hidden = ready || state === 'idle' || state === 'checking';
@@ -9376,6 +9373,7 @@ const KIMI_SETTINGS_CSS = `
 .kimi-vertex-badge::before { content:""; width:.34rem; height:.34rem; border-radius:50%; background:currentColor; }
 .kimi-vertex-setup[data-yw-vertex-state="ready"] .kimi-vertex-badge { color:var(--yw-vertex-accent); opacity:1; }
 .kimi-vertex-hint { margin:.3rem 0 0; color:var(--kimi-ink-3, var(--SmartThemeBodyColor, inherit)); line-height:1.45; font-size:.75rem; }
+.kimi-vertex-setup [data-yw-vertex-status] { white-space:pre-line; }
 .kimi-vertex-setup [role="status"]:empty { display:none; }
 .kimi-vertex-actions { display:flex; flex-wrap:wrap; align-items:center; column-gap:.5rem; row-gap:.12rem; margin-top:.3rem; }
 .kimi-vertex-setup button.kimi-vertex-action {
@@ -9386,12 +9384,9 @@ const KIMI_SETTINGS_CSS = `
 .kimi-vertex-setup button.kimi-vertex-action:hover,
 .kimi-vertex-setup button.kimi-vertex-action:focus-visible { color:var(--yw-vertex-accent); }
 .kimi-vertex-setup button.kimi-vertex-check { margin-inline-start:auto; opacity:.75; }
-.kimi-vertex-setup[data-yw-vertex-device="computer"] button[data-yw-vertex-install="windows"],
-.kimi-vertex-setup[data-yw-vertex-device="termux"] button[data-yw-vertex-install="terminal"] {
+.kimi-vertex-actions button.kimi-vertex-action {
     padding-inline:.6em; border-color:var(--SmartThemeBorderColor, rgba(127,127,127,.3)); border-radius:5px;
 }
-.kimi-vertex-setup[data-yw-vertex-device="termux"] [data-yw-vertex-install="windows"],
-.kimi-vertex-setup[data-yw-vertex-device="phone"] .kimi-vertex-actions { display:none; }
 .kimi-vertex-setup textarea { box-sizing:border-box; width:100%; overflow-wrap:anywhere; margin:.25em 0 0; }
 .kimi-vertex-jump { font-size:.78em; }
 @media (pointer: coarse) {
@@ -14496,10 +14491,13 @@ const storeBuild = 'v2.2.138';
                     vertexCopy.hidden = false;
                     vertexCopy.focus();
                     vertexCopy.select();
-                    if (document.execCommand?.('copy')) {
-                        vertexCopy.hidden = true;
-                        vertexStatus.textContent = copied;
-                    }
+                    vertexStatus.textContent = labels.manualCopy;
+                    try {
+                        if (document.execCommand?.('copy')) {
+                            vertexCopy.hidden = true;
+                            vertexStatus.textContent = copied;
+                        }
+                    } catch { /* Leave the command visible for manual copying. */ }
                 }
             }
         } catch { vertexStatus.textContent = labels.loadError; }
