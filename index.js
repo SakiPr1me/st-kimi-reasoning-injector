@@ -19,7 +19,7 @@ import { createRerollGuard } from "./reroll-guard.js"; // v1.37.54 截断→重r
 import { createVertexRegionRetry, isVertexRegionRetryError, ttVertexPvpStatus, vertexRetryRequest, vertexFixedRegion, VERTEX_RETRY_LOCATIONS, VERTEX_RETRY_AUTO, VERTEX_MULTI_REGION_HEADER } from "./vertex-region-retry.js?b=v1.46.465";
 import { nsfwInit, buildInjection as nsfwBuildInjection, nsfwParse, nsfwApply, nsfwMountToMessage, nsfwReattachAll, nsfwChatId, nsfwList, nsfwEnsure, nsfwRemove, nsfwStaticText, nsfwApplyStatic, nsfwMarkMentions, nsfwAllFields, nsfwAddCustomField, nsfwDeleteCustomField, nsfwUpdateCustomField, nsfwSetFieldOverride, nsfwGetChar, nsfwFillDemo, nsfwDumpText, nsfwSaveSnap, nsfwRebuildFromChat, nsfwWrapBlocks, nsfwStripBlocks, nsfwPickForRequest, nsfwBuildSend, nsfwMountSender, nsfwShowSnapshot, nsfwStartObserver, nsfwStopObserver, nsfwClearSendOnce, nsfwInstallFormatterHook, nsfwChipsRender, nsfwRefreshSendUi, nsfwEnsureStyle, nsfwSetAutoSend, nsfwSetGuide, nsfwRewriteRequest, nsfwStripHistory, nsfwSetStat, nsfwSetStats, nsfwProfilesFromText, nsfwEditFloor, nsfwCompleteLatest, nsfwGuideSyncFromPreset, nsfwGuideAllows, NSFW_DEFAULT_RULES } from "./nsfw-panel.js?b=v1.46.442"; // ★W290 NSFW 状态栏
 import { oai_settings } from "../../../openai.js"; // Cline cline-pass 前缀检测用
-import { createCustomModelManager } from './custom-models.js?b=v1.0.4';
+import { createCustomModelManager } from './custom-models.js?b=v1.0.9';
 import { createSchemeSwitcher } from './scheme-api.js?b=v1.0.0';
 import { createSelfUpdater } from './self-update.js?b=v1.0.0';
 import { createControlCenter } from './control-center.js?b=v1.3.39';
@@ -387,7 +387,7 @@ function ywEnsureSwipesFallback(message) {
 /* ★W279b（2026-10-29 · 作者口令"推送记得升版本"）：1.46.147 → **1.46.148**（随 W279a 戳补救一起推；自更新触发靠本号 + manifest 成对升） */
 /* ★W288（2026-11-04 · 作者报「完整生成后又自己重来，横幅挂着 这次没生成出内容」）：1.46.148 → **1.46.149**
    （修 800ms 失败检查不取消 ⇒ 新一代开始后被旧定时器误判；见下方 __genSeq 注释） */
-const PLUGIN_VERSION = '1.46.504'; // 与 manifest.json version 同步。
+const PLUGIN_VERSION = '1.46.509'; // 与 manifest.json version 同步。
 const { RegexProvider, runRegexScript } = ST_Regex;
 console.log("[余温工具箱] v" + PLUGIN_VERSION + " 已加载（中/英/韩；兼容 ST 1.13 起（1.13.0 / 1.13.5 / 1.14.0 / …/ 1.19 逐档实证可加载，见 W142）× 旧WebView；标签修复拆分 tag-fixer.js）");
 const extensionName = "kimi_reasoning_injector";
@@ -1698,8 +1698,11 @@ function onSettingsReady(generateData) {
     if (settings.enabled === true && generateData) {
         const levels = ywGeminiThinkingLevels(generateData.chat_completion_source, generateData.model, generateData.custom_api_format);
         const level = ywGeminiEffectiveLevel(levels);
-        if (level !== 'DEFAULT' && generateData.chat_completion_source === 'custom') {
+        const source = generateData.chat_completion_source;
+        if (level !== 'DEFAULT' && source === 'custom') {
             applyCustomGeminiThinkingLevel(generateData, level);
+        } else if (level !== 'DEFAULT' && !['vertexai', 'makersuite'].includes(source)) {
+            generateData.reasoning_effort = level.toLowerCase();
         } else if (level !== 'DEFAULT') {
             // 2.5 使用宿主的预算映射。3/4 使用显式档位，避免旧宿主把 3.1 Pro 的中档映射到低档。
             const model = String(generateData.model);
@@ -5072,17 +5075,12 @@ function ywCheckVertexSupport(force = false) {
     return ywVertexSupportCheck;
 }
 
-function ywGeminiThinkingLevels(source, model, format, allowPendingModel = false) {
+function ywGeminiThinkingLevels(source, model, format) {
     model = String(model ?? '').trim();
     const levels = ['DEFAULT', 'LOW', 'MEDIUM', 'HIGH'];
-    if (source === 'custom' && (!format || format === 'openai_compat')) {
-        return isGeminiModelName(model) && !/(?:^|[-_/])(?:image|tts|live|native-audio|embedding)(?:$|[-_/])/i.test(model) ? levels : ['DEFAULT'];
-    }
-    if (!['vertexai', 'makersuite'].includes(source)) return ['DEFAULT'];
-    // 模型列表还没给出选择时，可以先保存常用档位。发送仍按实际模型判断。
-    if (!model && allowPendingModel) return levels;
-    if (!/^gemini-(?:(?:2\.5|3(?:\.\d+)?)-(?:pro|flash)|4-(?:carbon|argon|hydrogen|neon))(?:-|$)/i.test(model)
-        || /-(?:image|tts|live|native-audio)(?:-|$)/i.test(model)) return ['DEFAULT'];
+    if (!isGeminiModelName(model) || /(?:^|[-_/])(?:image|tts|live|native-audio|embedding)(?:$|[-_/])/i.test(model)) return ['DEFAULT'];
+    if (source === 'custom' && format && format !== 'openai_compat') return ['DEFAULT'];
+    if (!['vertexai', 'makersuite'].includes(source)) return levels;
     if (/^gemini-(?:3-flash|3\.1-flash-lite|3\.5-flash|3\.6-flash)(?:-|$)/i.test(model)) levels.splice(1, 0, 'MINIMAL');
     if (/^gemini-3-pro(?:-|$)/i.test(model)) levels.splice(levels.indexOf('MEDIUM'), 1);
     if (/^gemini-4-(?:hydrogen|neon)(?:-|$)/i.test(model)) levels.push('XHIGH');
@@ -5096,13 +5094,15 @@ function ywGeminiEffectiveLevel(levels) {
 }
 function ywGeminiThinkingMenu() {
     const source = oai_settings?.chat_completion_source;
-    const model = source === 'custom' ? oai_settings.custom_model
-        : source === 'vertexai' ? oai_settings.vertexai_model : oai_settings?.google_model;
-    const levels = ywGeminiThinkingLevels(source, model, oai_settings?.custom_api_format, true);
+    const model = source === 'vertexai' ? oai_settings.vertexai_model : oai_settings?.google_model;
+    const available = ywGeminiThinkingLevels(source, model, oai_settings?.custom_api_format);
+    const levels = ['DEFAULT', 'LOW', 'MEDIUM', 'HIGH'];
+    const saved = settings.geminiThinkingLevel;
+    if (available.includes('MINIMAL') || saved === 'MINIMAL') levels.splice(1, 0, 'MINIMAL');
+    if (available.includes('XHIGH') || saved === 'XHIGH') levels.push('XHIGH');
     const labels = UI[settings.language]?.geminiThinkingChoices ?? UI.zh.geminiThinkingChoices;
     const selected = ywGeminiEffectiveLevel(levels);
     return {
-        disabled: levels.length === 1,
         levels, selected,
         options: levels.map(level => '<option value="' + level + '"' +
             (level === selected ? ' selected' : '') + '>' + labels[level] + '</option>').join(''),
@@ -5115,7 +5115,7 @@ function ywRefreshGeminiThinkingMenu() {
     if (input.options.length !== menu.levels.length
         || menu.levels.some((level, index) => input.options[index].value !== level)) input.innerHTML = menu.options;
     if (input.value !== menu.selected) input.value = menu.selected;
-    input.disabled = menu.disabled;
+    input.disabled = false;
     ywRefreshVertexSupport();
 }
 function ywSetGeminiThinkingLevel(input) {
@@ -12604,7 +12604,7 @@ ${poolEditorHtml('user', 'rand_user')}
 <div class="kimi-inner-card kimi-gemini-card">
 <label class="kimi-gemini-row">
     <span>${t('geminiThinkingLabel')}</span>
-    <select id="${extensionName}_gemini_thinking_level" aria-label="${t('geminiThinkingLabel')}" aria-describedby="${extensionName}_gemini_thinking_hint" ${geminiThinkingMenu.disabled ? 'disabled' : ''}>${geminiThinkingMenu.options}</select>
+    <select id="${extensionName}_gemini_thinking_level" aria-label="${t('geminiThinkingLabel')}" aria-describedby="${extensionName}_gemini_thinking_hint">${geminiThinkingMenu.options}</select>
 </label>
 <p id="${extensionName}_gemini_thinking_hint" class="kimi-gemini-hint">${t('geminiThinkingHint')}</p>
 <section id="${extensionName}_gemini_st_support" class="kimi-vertex-setup" aria-labelledby="${extensionName}_vertex_setup_title" hidden>

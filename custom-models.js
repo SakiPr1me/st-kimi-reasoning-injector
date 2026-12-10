@@ -1,5 +1,45 @@
 // Custom model lists and target-bound selection. No request or credential interception.
-export const VERSION = '1.0.4';
+export const VERSION = '1.0.9';
+
+const QUICK_MODELS_CSS = `
+.yw-quick-models, button.yw-quick-model-button {
+    --ywm-ink: var(--SmartThemeBodyColor, #e8e6e3);
+    --ywm-control: color-mix(in srgb, var(--ywm-ink) 8%, transparent);
+    --ywm-border: color-mix(in srgb, var(--ywm-ink) 26%, transparent);
+    color: var(--ywm-ink);
+}
+button.yw-quick-model-button, .yw-quick-models button.kimi-btn {
+    appearance: none; font: inherit; color: var(--ywm-ink);
+    border: 1px solid var(--ywm-border); border-radius: 6px;
+    background: var(--ywm-control); padding: 3px 8px; cursor: pointer;
+}
+button.yw-quick-model-button {
+    display: inline-grid; place-items: center; vertical-align: middle;
+    flex: 0 0 auto; margin: 0 0 0 .45em; min-width: 26px; min-height: 26px;
+    padding: 0 6px; font-size: 15px; line-height: 1;
+}
+.yw-quick-models button.kimi-btn:disabled { opacity: .53; cursor: default; }
+.yw-quick-models button.kimi-btn:hover:not(:disabled), button.yw-quick-model-button:hover {
+    background: color-mix(in srgb, var(--ywm-ink) 15%, transparent);
+}
+.yw-quick-models {
+    box-sizing: border-box; width: min(440px, calc(100vw - 24px)); max-height: 80dvh;
+    overflow: auto; padding: 12px; border: 1px solid var(--ywm-border); border-radius: 9px;
+    background-color: var(--SmartThemeBlurTintColor, #25232a);
+    background-color: color-mix(in srgb,
+        rgb(from var(--ywm-ink) calc(255 - r) calc(255 - g) calc(255 - b)) 90%,
+        var(--SmartThemeBlurTintColor, #25232a));
+}
+.yw-quick-models::backdrop { background: #10101855; }
+.yw-quick-models input.text_pole {
+    color: inherit; border: 1px solid var(--ywm-border); background: var(--ywm-control);
+}
+@media (pointer: coarse) {
+    button.yw-quick-model-button { min-width: 32px; min-height: 32px; }
+}
+`;
+
+const GEMINI_MODEL_DEFAULTS = ['gemini-4-argon', 'gemini-4-carbon'];
 
 const SOURCES = Object.freeze(Object.fromEntries([
     ['openai', 'openai'], ['claude', 'claude'], ['openrouter', 'openrouter'],
@@ -27,8 +67,9 @@ export function createCustomModelManager({ getSettings, saveSettings, oaiSetting
     const unsubs = [];
     const states = new Map();
     const jqueryBindings = new Map();
+    const nativeModelOrigins = new WeakMap();
     let dead = false, applying = false, suspended = false, scheduled = false, lastError = '';
-    let intent = null;
+    let intent = null, quickButton, quickDialog, quickStyle;
     let paintBatch = 0, paintPending = false, deferWrites = 0, writePending = false, dirty = false, saveEpoch = 0;
     const pending = new Set();
     const sourceNow = () => String(oaiSettings.chat_completion_source || '');
@@ -45,6 +86,17 @@ export function createCustomModelManager({ getSettings, saveSettings, oaiSetting
         const bag = settings().customModels;
         const raw = own(bag, source) && Array.isArray(bag[source]) ? bag[source] : [];
         return [...new Set(raw.filter(x => typeof x === 'string').map(x => x.trim()).filter(Boolean))];
+    }
+    function seedGeminiModels() {
+        const s = settings();
+        if (s.geminiCustomModelsSeeded === true) return;
+        for (const source of ['vertexai', 'makersuite', 'custom']) {
+            const models = list(source);
+            const existing = new Set(models.map(model => model.replace(/^(?:google\/|models\/)+/i, '').toLowerCase()));
+            put(s.customModels, source, [...models, ...GEMINI_MODEL_DEFAULTS.filter(model => !existing.has(model))]);
+        }
+        s.geminiCustomModelsSeeded = true;
+        persist();
     }
     // Only these non-secret identity fields are persisted. URLs discard userinfo/query/hash.
     function safeUrl(value) {
@@ -108,6 +160,12 @@ export function createCustomModelManager({ getSettings, saveSettings, oaiSetting
         if (own(bag, source)) { delete bag[source]; persist(); }
     }
     function notify(key) { for (const panel of mounts) if (!panel.dead) panel.status.textContent = words()[key] || ''; }
+    function restoreNativeModel(option, select) {
+        const origin = nativeModelOrigins.get(option);
+        const parent = select.contains(origin.parent) ? origin.parent : select;
+        parent.insertBefore(option, origin.next?.parentNode === parent ? origin.next : null);
+        nativeModelOrigins.delete(option);
+    }
     function addOptions(source, select) {
         const before = select.value;
         const models = list(source), saved = new Set(models);
@@ -122,13 +180,31 @@ export function createCustomModelManager({ getSettings, saveSettings, oaiSetting
             }
             return group;
         };
-        for (const option of Array.from(select.options)) if (option.dataset.kimiCustomModel === source) {
-            if (!saved.has(option.value)) option.remove();
-            else if (option.parentNode !== groupOf()) group.appendChild(option);
+        const options = Array.from(select.options);
+        const native = new Map(options.filter(option => option.dataset.kimiCustomModel !== source
+            && !nativeModelOrigins.has(option)).map(option => [option.value, option]));
+        for (const option of options) {
+            if (nativeModelOrigins.has(option)) {
+                if (native.has(option.value)) option.remove();
+                else if (!saved.has(option.value)) restoreNativeModel(option, select);
+            } else if (option.dataset.kimiCustomModel === source) {
+                if (!saved.has(option.value) || native.has(option.value)) option.remove();
+                else if (option.parentNode !== groupOf()) group.appendChild(option);
+            }
         }
         const have = new Set(Array.from(select.options, op => op.value));
-        for (const model of models) if (!have.has(model)) {
-            const option = doc.createElement('option'); option.value = model; option.textContent = model; option.dataset.kimiCustomModel = source; groupOf().appendChild(option); have.add(model);
+        for (const model of models) {
+            const existing = native.get(model);
+            if (existing && GEMINI_MODEL_DEFAULTS.includes(model)) {
+                const parent = existing.parentElement;
+                // Auth and disabled state inherited from a native group must stay in that group.
+                if (parent.tagName !== 'OPTGROUP' || (!parent.disabled && !parent.hidden && !parent.hasAttribute('data-mode'))) {
+                    nativeModelOrigins.set(existing, { parent, next: existing.nextSibling });
+                    groupOf().appendChild(existing);
+                }
+            } else if (!have.has(model)) {
+                const option = doc.createElement('option'); option.value = model; option.textContent = model; option.dataset.kimiCustomModel = source; groupOf().appendChild(option); have.add(model);
+            }
         }
         for (const el of groups) if (!el.children.length) el.remove();
         if (group && !group.children.length) group.remove();
@@ -184,12 +260,14 @@ export function createCustomModelManager({ getSettings, saveSettings, oaiSetting
         if (source === 'custom') {
             const input = inputOfCustom();
             if (!input) return false;   // 当前宿主没有 custom 模型输入框 ⇒ 明确失败，不假成功
+            lastError = '';
             oaiSettings.custom_model = value;
             input.value = value;
             const jq = win?.jQuery || win?.$;
             if (typeof jq === 'function') jq(input).trigger('input');
             else input.dispatchEvent(new (win?.Event || globalThis.Event)('input', { bubbles: true }));
             const saved = persist();
+            render();
             return saved !== false && !lastError && String(oaiSettings.custom_model ?? '') === value;
         }
         const c = config(source), select = selectOf(source);
@@ -208,6 +286,7 @@ export function createCustomModelManager({ getSettings, saveSettings, oaiSetting
 
     function reconcile(source, removed = false) {
         if (dead) return;
+        if (source === sourceNow()) syncQuickButton();
         const select = selectOf(source);
         bindJquery(source, select);
         if (!select) return;
@@ -231,6 +310,7 @@ export function createCustomModelManager({ getSettings, saveSettings, oaiSetting
         // A fixed, bounded ID lookup, never a document-wide selector scan.
         batchPaint(() => {
             for (const source of Object.keys(SOURCES)) reconcile(source);
+            syncQuickButton();
             render();
         });
     }
@@ -317,6 +397,7 @@ export function createCustomModelManager({ getSettings, saveSettings, oaiSetting
     const Observer = win?.MutationObserver || globalThis.MutationObserver;
     const observer = Observer ? new Observer(records => {
         for (const mutation of records) {
+            if (quickButton && !quickButton.isConnected && Array.from(mutation.removedNodes || []).some(node => node.contains(quickButton))) queue(sourceNow());
             const direct = mutation.target?.tagName === 'SELECT' ? mutation.target : mutation.target?.closest?.('select');
             const source = sourceFor(direct);
             if (source) { queue(source, mutation.removedNodes?.length > 0); continue; }
@@ -327,13 +408,17 @@ export function createCustomModelManager({ getSettings, saveSettings, oaiSetting
                 if (++touched > 500) { overflow = true; return; }
                 const s = sourceFor(node);
                 if (s) { queue(s, !!states.get(s)); return; }
+                if (node.id === 'custom_model_id') { queue('custom'); return; }
                 // A bounded walk only through newly inserted subtrees, not existing DOM.
                 for (const child of node.children || []) { visit(child); if (overflow) break; }
             };
             for (const node of mutation.addedNodes || []) { visit(node); if (overflow) break; }
             // A whole settings panel may exceed the traversal budget. Use fixed ID
             // lookups once for that batch rather than miss its newly inserted selectors.
-            if (overflow) for (const s of Object.keys(SOURCES)) queue(s, !!states.get(s));
+            if (overflow) {
+                for (const s of Object.keys(SOURCES)) queue(s, !!states.get(s));
+                queue('custom');
+            }
         }
     }) : null;
     function element(tag, text, cls) {
@@ -341,12 +426,69 @@ export function createCustomModelManager({ getSettings, saveSettings, oaiSetting
     }
     function button(text, action) { const b = element('button', text, 'kimi-btn'); b.type = 'button'; b.style.minHeight = 'var(--ywcc-control-height, 32px)'; b.addEventListener('click', action); return b; }
     function row() { const r = element('div'); Object.assign(r.style, { display: 'flex', gap: '6px', alignItems: 'center', minWidth: '0', flexWrap: 'wrap' }); return r; }
+    function syncQuickButton() {
+        const source = sourceNow();
+        const anchor = source === 'custom' ? inputOfCustom() : selectOf(source);
+        if (!anchor) { quickButton?.remove(); return; }
+        if (!quickButton) {
+            quickStyle = element('style', QUICK_MODELS_CSS);
+            doc.head.append(quickStyle);
+            quickButton = button('+', openQuickDialog);
+            quickButton.classList.add('yw-quick-model-button');
+            quickButton.style.minHeight = '';
+        }
+        const label = { zh: '自定义模型', en: 'Custom models', ko: '사용자 정의 모델' }[getLanguage()] || 'Custom models';
+        quickButton.title = label;
+        quickButton.setAttribute('aria-label', label);
+        quickButton.setAttribute('aria-haspopup', 'dialog');
+        const heading = [anchor.previousElementSibling, anchor.parentElement?.previousElementSibling]
+            .find(node => node?.matches('h4'));
+        if (heading) {
+            if (quickButton.parentElement !== heading) heading.append(quickButton);
+        } else if (anchor.nextElementSibling !== quickButton) anchor.after(quickButton);
+    }
+    function openQuickDialog() {
+        if (quickDialog) return;
+        const dialog = quickDialog = element('dialog', undefined, 'yw-quick-models');
+        dialog.setAttribute('aria-label', quickButton.title);
+        const head = row();
+        head.style.justifyContent = 'space-between';
+        const close = button('×', () => dialog.close());
+        close.setAttribute('aria-label', { zh: '关闭', en: 'Close', ko: '닫기' }[getLanguage()] || 'Close');
+        head.append(element('strong', quickButton.title), close);
+        const body = element('div');
+        dialog.append(head, body);
+        const drawer = quickButton.closest('.drawer-content');
+        (drawer ?? doc.body).appendChild(dialog);
+        // Tavern's outside-drawer handler runs on press, before the dialog's click.
+        const stopPressPropagation = event => event.stopPropagation();
+        dialog.addEventListener('mousedown', stopPressPropagation);
+        dialog.addEventListener('touchstart', stopPressPropagation);
+        const cleanup = mount(body);
+        const isBackdrop = event => {
+            if (event.target !== dialog) return false;
+            const { left, right, top, bottom } = dialog.getBoundingClientRect();
+            return event.clientX < left || event.clientX >= right || event.clientY < top || event.clientY >= bottom;
+        };
+        let backdropPressed = false;
+        dialog.addEventListener('pointerdown', event => { backdropPressed = event.button === 0 && isBackdrop(event); });
+        dialog.addEventListener('click', event => {
+            if (!backdropPressed || !isBackdrop(event)) return;
+            event.stopPropagation();
+            dialog.close();
+        });
+        dialog.addEventListener('close', () => { cleanup(); dialog.remove(); quickDialog = null; }, { once: true });
+        dialog.showModal();
+        body.querySelector('input')?.focus();
+    }
+    const panelAvailable = source => source === 'custom' ? !!inputOfCustom() : !!selectOf(source);
+    const applyFromPanel = (source, model) => source === 'custom' ? selectModel(model, { source }) : apply(source, model);
     function renderPanel(panel) {
-        const source = sourceNow(), dict = words(), available = !!selectOf(source) && !!config(source);
+        const source = sourceNow(), dict = words(), available = panelAvailable(source);
         panel.label.textContent = `${dict.current}: ${source || '—'}`;
         panel.input.placeholder = dict.placeholder; panel.input.setAttribute('aria-label', dict.placeholder);
         panel.add.textContent = dict.add; panel.input.disabled = panel.add.disabled = !available;
-        panel.note.textContent = source === 'custom' ? dict.custom : !config(source) ? dict.unsupported : !available ? dict.missing : '';
+        panel.note.textContent = !available ? (config(source) || source === 'custom' ? dict.missing : dict.unsupported) : '';
         const models = list(source);
         const key = JSON.stringify([source, models]);
         // Rebuild rows only when the source or the saved model set actually changes.
@@ -360,14 +502,14 @@ export function createCustomModelManager({ getSettings, saveSettings, oaiSetting
             for (const model of models) {
                 const line = row(), name = element('span', model);
                 Object.assign(name.style, { flex: '1 1 140px', minWidth: '0', overflowWrap: 'anywhere' });
-                const use = button(dict.use, () => { if (apply(source, model)) { panel.status.textContent = words().selected; } else panel.status.textContent = words()[lastError || 'failed']; });
+                const use = button(dict.use, () => { if (applyFromPanel(source, model)) { panel.status.textContent = words().selected; } else panel.status.textContent = words()[lastError || 'failed']; });
                 const remove = button(dict.remove, () => {
                     if (dead || panel.dead) return;
-                    if (valueOf(source) === model) { panel.status.textContent = words().active; return; }
+                    if (getModel(source) === model) { panel.status.textContent = words().active; return; }
                     batchWrites(() => {
                         put(settings().customModels, source, list(source).filter(x => x !== model));
                         const select = selectOf(source);
-                        for (const op of Array.from(select?.options || [])) if (op.value === model && op.dataset.kimiCustomModel === source) op.remove();
+                        if (select) addOptions(source, select);
                         if (settings().customModelSelection[source]?.model === model) forget(source);
                         persist();
                     });
@@ -377,7 +519,7 @@ export function createCustomModelManager({ getSettings, saveSettings, oaiSetting
                 line.append(name, use, remove); panel.list.appendChild(line);
             }
         }
-        const current = valueOf(source);
+        const current = getModel(source);
         if (panel.hint) panel.hint.textContent = dict.empty;
         for (const model of models) {
             const entry = panel.rows.get(model);
@@ -416,11 +558,11 @@ export function createCustomModelManager({ getSettings, saveSettings, oaiSetting
             if (dead || panel.dead) return;
             const source = sourceNow(), model = input.value.trim();
             if (!model) { status.textContent = words().blank; return; }
-            if (!config(source) || !selectOf(source)) return;
+            if (!panelAvailable(source)) return;
             const ok = batchWrites(() => {
                 const models = list(source); if (!models.includes(model)) { models.push(model); put(settings().customModels, source, models); persist(); }
                 input.value = '';
-                return apply(source, model);
+                return applyFromPanel(source, model);
             });
             if (ok && !lastError) status.textContent = words().selected;
             else { render(); status.textContent = words()[lastError || 'failed']; }
@@ -442,6 +584,8 @@ export function createCustomModelManager({ getSettings, saveSettings, oaiSetting
     subscribe('OAI_PRESET_CHANGED_AFTER', () => { suspended = false; states.clear(); sync(); });
     subscribe('PRESET_CHANGED', () => { states.clear(); sync(); });
     subscribe('CONNECTION_PROFILE_LOADED', () => { states.clear(); sync(); });
+    subscribe('CHATCOMPLETION_SOURCE_CHANGED', sync);
+    seedGeminiModels();
     observer?.observe(doc.documentElement || doc, { childList: true, subtree: true });
     sync();
     return {
@@ -450,6 +594,28 @@ export function createCustomModelManager({ getSettings, saveSettings, oaiSetting
         clearSelection(source = sourceNow()) { if (dead) return; states.delete(source); forget(source); if (intent?.source === source) intent = null; render(); },
         isManaged(source = sourceNow()) { const st = states.get(source); return !!(st?.managed && st.target === target(source) && valueOf(source) === st.model && selectOf(source)?.value === st.model); },
         getSelected(source = sourceNow()) { const st = states.get(source); return st?.managed && st.target === target(source) && valueOf(source) === st.model && selectOf(source)?.value === st.model ? st.model : null; },
-        dispose() { if (dead) return; dead = true; observer?.disconnect(); for (const binding of jqueryBindings.values()) binding.wrapper.off('change.kimiCustomModels', binding.handler); jqueryBindings.clear(); for (const off of unsubs.splice(0)) off(); for (const panel of mounts) { panel.dead = true; panel.root.remove(); } mounts.clear(); states.clear(); pending.clear(); removedPending.clear(); },
+        dispose() {
+            if (dead) return;
+            dead = true;
+            observer?.disconnect();
+            quickButton?.remove(); quickDialog?.close(); quickStyle?.remove();
+            for (const source of Object.keys(SOURCES)) {
+                const select = selectOf(source);
+                if (!select) continue;
+                const selected = select.value;
+                for (const option of Array.from(select.options)) {
+                    if (nativeModelOrigins.has(option)) restoreNativeModel(option, select);
+                }
+                if (select.value !== selected) select.value = selected;
+                for (const group of select.children) {
+                    if (group.dataset.kimiCustomModelGroup === source && !group.children.length) group.remove();
+                }
+            }
+            for (const binding of jqueryBindings.values()) binding.wrapper.off('change.kimiCustomModels', binding.handler);
+            jqueryBindings.clear();
+            for (const off of unsubs.splice(0)) off();
+            for (const panel of mounts) { panel.dead = true; panel.root.remove(); }
+            mounts.clear(); states.clear(); pending.clear(); removedPending.clear();
+        },
     };
 }
