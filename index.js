@@ -17,7 +17,7 @@ import { mountApiPoolCard } from "./api-pool.js?b=v1.46.327";
 import { injectRouteProbe, inspectResponse as inspectRouteResponse } from "./route-monitor.js";
 import { createRerollGuard } from "./reroll-guard.js"; // v1.37.54 截断→重roll 状态判定
 import { createRerollStatusBar, shortRerollReason } from './reroll-status-bar.js?b=1.46.518';
-import { createVertexRegionRetry, isVertexRegionRetryError, ttVertexPvpStatus, vertexRetryRequest, vertexFixedRegion, VERTEX_RETRY_LOCATIONS, VERTEX_RETRY_AUTO, VERTEX_MULTI_REGION_HEADER } from "./vertex-region-retry.js?b=v1.46.518";
+import { createVertexRegionRetry, isVertexRegionRetryError, isVertexErrorNotice, ttVertexPvpStatus, vertexRetryRequest, vertexFixedRegion, VERTEX_RETRY_LOCATIONS, VERTEX_RETRY_AUTO, VERTEX_MULTI_REGION_HEADER } from "./vertex-region-retry.js?b=v1.46.519";
 import { nsfwInit, buildInjection as nsfwBuildInjection, nsfwParse, nsfwApply, nsfwMountToMessage, nsfwReattachAll, nsfwChatId, nsfwList, nsfwEnsure, nsfwRemove, nsfwStaticText, nsfwApplyStatic, nsfwMarkMentions, nsfwAllFields, nsfwAddCustomField, nsfwDeleteCustomField, nsfwUpdateCustomField, nsfwSetFieldOverride, nsfwGetChar, nsfwFillDemo, nsfwDumpText, nsfwSaveSnap, nsfwRebuildFromChat, nsfwWrapBlocks, nsfwStripBlocks, nsfwPickForRequest, nsfwBuildSend, nsfwMountSender, nsfwShowSnapshot, nsfwStartObserver, nsfwStopObserver, nsfwClearSendOnce, nsfwInstallFormatterHook, nsfwChipsRender, nsfwRefreshSendUi, nsfwEnsureStyle, nsfwSetAutoSend, nsfwSetGuide, nsfwRewriteRequest, nsfwStripHistory, nsfwSetStat, nsfwSetStats, nsfwProfilesFromText, nsfwEditFloor, nsfwCompleteLatest, nsfwGuideSyncFromPreset, nsfwGuideAllows, NSFW_DEFAULT_RULES } from "./nsfw-panel.js?b=v1.46.442"; // ★W290 NSFW 状态栏
 import { oai_settings } from "../../../openai.js"; // Cline cline-pass 前缀检测用
 import { createCustomModelManager } from './custom-models.js?b=v1.0.9';
@@ -388,7 +388,7 @@ function ywEnsureSwipesFallback(message) {
 /* ★W279b（2026-10-29 · 作者口令"推送记得升版本"）：1.46.147 → **1.46.148**（随 W279a 戳补救一起推；自更新触发靠本号 + manifest 成对升） */
 /* ★W288（2026-11-04 · 作者报「完整生成后又自己重来，横幅挂着 这次没生成出内容」）：1.46.148 → **1.46.149**
    （修 800ms 失败检查不取消 ⇒ 新一代开始后被旧定时器误判；见下方 __genSeq 注释） */
-const PLUGIN_VERSION = '1.46.518'; // 与 manifest.json version 同步。
+const PLUGIN_VERSION = '1.46.519'; // 与 manifest.json version 同步。
 const { RegexProvider, runRegexScript } = ST_Regex;
 console.log("[余温工具箱] v" + PLUGIN_VERSION + " 已加载（中/英/韩；兼容 ST 1.13 起（1.13.0 / 1.13.5 / 1.14.0 / …/ 1.19 逐档实证可加载，见 W142）× 旧WebView；标签修复拆分 tag-fixer.js）");
 const extensionName = "kimi_reasoning_injector";
@@ -616,7 +616,7 @@ const UI = {
         rerollBodyMarkersHint: "只检测正文（不检测思维链）：正文一出现下面这些内容 → 立即停止并重roll开新分支。留空=关闭该功能。",
         rerollLimitLabel: "连续自动重roll上限：", rerollTimes: " 次", rerollMinTokensLabel: "阈值", rerollMinTokensHint: "",
         vertexRegionLabel: "Vertex区域", vertexRegionAuto: "自动切换",
-        vertexRegionHint: "自动切换时，遇到 PVP (429) 或 Bad Request (400) 会换下一个区，手动选区则是固定区域。",
+        vertexRegionHint: "自动切换时，英文思维链和 PVP 错误（429、400）触发重 Roll 都会尝试下一个可用区域。手动选区会固定区域。",
         vertexRegionCurrent: "当前区域：",
         vertexRegionAttempt: "正在尝试 Vertex 区域 {region}",
         rerollWarning: "注意：多个用英文逗号 , 分隔，不区分大小写；玩极端的内容时，容易出现英文思维链，英文思维链大概率道歉，但中文思维链也有道歉几率，只是比较低！你要多关注下手动截断。",
@@ -709,7 +709,7 @@ const UI = {
         rerollBodyMarkersHint: "Checks the reply body only, never the thinking chain: as soon as the body contains any of these → stop and reroll to a new branch. Leave empty to disable.",
         rerollLimitLabel: "Max consecutive auto rerolls: ", rerollTimes: " times", rerollMinTokensLabel: "Threshold", rerollMinTokensHint: "",
         vertexRegionLabel: "Allow Vertex region override", vertexRegionAuto: "Automatic",
-        vertexRegionHint: "For supported Gemini on direct Vertex service accounts. Auto switches on HTTP 400 or 429. A selected region stays fixed from the first request. us / eu require multi-region support.",
+        vertexRegionHint: "For supported Gemini on direct Vertex service accounts. Automatic mode tries the next available region on English-reasoning or PVP (HTTP 400/429) rerolls. A manually selected region stays fixed.",
         vertexRegionCurrent: "Current region: ",
         vertexRegionAttempt: "Trying Vertex region {region}",
         rerollWarning: "Note: separate multiple entries with English commas , ; case-insensitive. With extreme content, an English thinking chain appears easily and almost always means an apology — a Chinese thinking chain can still trigger one, just with lower odds! Keep an eye on manual stop / truncation.",
@@ -799,7 +799,7 @@ const UI = {
         rerollBodyMarkersHint: "본문만 검사하고 사고(thinking)는 검사하지 않습니다: 본문에 아래 내용이 나오면 즉시 중단하고 새 분기로 reroll. 비우면 비활성화.",
         rerollLimitLabel: "연속 자동 reroll 상한: ", rerollTimes: " 회", rerollMinTokensLabel: "임계값", rerollMinTokensHint: "",
         vertexRegionLabel: "Vertex 리전 변경 허용", vertexRegionAuto: "자동 전환",
-        vertexRegionHint: "Vertex 서비스 계정으로 직접 연결하는 지원 Gemini에만 적용됩니다. 자동은 HTTP 400 또는 429에서 전환하고, 수동 선택은 첫 요청부터 리전을 고정합니다. us / eu는 멀티 리전 지원이 필요합니다.",
+        vertexRegionHint: "Vertex 서비스 계정으로 직접 연결하는 지원 Gemini에만 적용됩니다. 자동 모드는 영어 사고 또는 PVP(HTTP 400/429) 재시도 시 다음 지원 리전을 시도합니다. 수동으로 선택한 리전은 고정됩니다.",
         vertexRegionCurrent: "현재 리전: ",
         vertexRegionAttempt: "Vertex 리전 {region} 재시도 중",
         rerollWarning: "참고: 영문 쉼표 , 로 구분, 대소문자 무시. 극단적인 내용에서는 영어 사고 사슬이 쉽게 나오며 사과 확률이 높지만, 중국어 사고 사슬도 낮은 확률로 사과할 수 있습니다! 수동 중단에도 주의하세요.",
@@ -2681,12 +2681,12 @@ function applyRequestInjections(bodyObj) {
 }
 
 const vertexRegionRetry = createVertexRegionRetry();
-function vertexRegionPvpEnabled() {
-    return !!settings.rerollOnEmpty && !settings.rerollLockOn;
+function vertexRegionRerollEnabled() {
+    return !!(settings.rerollOnEmpty || settings.rerollOnEnglishThinking) && !settings.rerollLockOn;
 }
 
 function vertexRegionChangeEnabled() {
-    return settings.enabled && vertexRegionPvpEnabled() && settings.vertexRegionEnabled;
+    return settings.enabled && vertexRegionRerollEnabled() && settings.vertexRegionEnabled;
 }
 
 function vertexRegionRetryAllowed() {
@@ -2726,19 +2726,13 @@ window.fetch = async function(...args) {
                 && await ywCheckVertexSupport()) {
                 args[0] = vertexSupportGenerate;
             }
-            if (endpoint.origin === window.location.origin && endpoint.pathname === '/api/backends/chat-completions/generate'
-                && isGenerating && !__genStartedDryRun && !streamGotToken && !config.signal?.aborted && (changeRegion || isTt)) {
+            if (sameHostGenerate && isGenerating && !__genStartedDryRun && !streamGotToken && !config.signal?.aborted && changeRegion) {
                 const scope = rerollScope();
                 const request = vertexRetryRequest(parsed);
-                const output = isTt && parsed?.chat_completion_source === 'vertexai'
-                    && isGeminiModelName(parsed.model) && generationOutput;
-                const ttVertex = output && rerollGuard.owns(output.ownership, scope)
-                    ? (output.ttVertex = {attempt:null}) : null;
-                let region = changeRegion ? vertexFixedRegion(parsed, settings.vertexRegionMode) : '';
-                if (changeRegion && request && settings.vertexRegionMode === VERTEX_RETRY_AUTO) {
+                let region = vertexFixedRegion(parsed, settings.vertexRegionMode);
+                if (request && settings.vertexRegionMode === VERTEX_RETRY_AUTO) {
                     region = vertexRegionRetryAllowed() ? vertexRegionRetry.take(request, scope) : vertexRegionRetry.currentRegion(request);
-                    vertexAttempt = vertexRegionRetry.sent(request, scope, region);
-                    if (ttVertex) ttVertex.attempt = vertexAttempt;
+                    vertexAttempt = vertexRegionRetry.sent(request, scope, region, isTt);
                 }
                 if (region) {
                     if (region !== parsed.vertexai_region) {
@@ -2764,13 +2758,14 @@ window.fetch = async function(...args) {
     if (!res.ok && !config?.signal?.aborted && res.status >= 400 && res.status < 600) {
         recordRerollRequestFailure(failureScope, String(res.status));
     }
+    if (vertexAttempt && res.headers.get(VERTEX_MULTI_REGION_HEADER) === '1') vertexRegionRetry.allowMultiRegion(vertexAttempt);
     if (vertexAttempt && !config.signal?.aborted && vertexRegionRetryAllowed() && !streamGotToken) {
         const { scope } = vertexAttempt;
         if (await isVertexRegionRetryError(res)) {
             const now = rerollScope();
             if (now.seq === scope.seq && now.chat === scope.chat && now.chatKey === scope.chatKey
                 && vertexRegionRetryAllowed() && !config.signal?.aborted && !streamGotToken) {
-                vertexRegionRetry.record(vertexAttempt, !!window.__TAURITAVERN__ || res.headers.get(VERTEX_MULTI_REGION_HEADER) === '1');
+                vertexRegionRetry.record(vertexAttempt);
             }
         }
     }
@@ -3182,7 +3177,7 @@ function checkStreamingAbort(messageId) {
         const startRs0 = continuing ? output.rs : null;
         const newMes0 = continuing && mes.startsWith(startMes0) ? mes.slice(startMes0.length) : mes;
         const newRs0 = continuing && reasoning.startsWith(startRs0) ? reasoning.slice(startRs0.length) : reasoning;
-        if (output.ttVertex && ttVertexPvpStatus(newMes0)) return;
+        if (isVertexErrorNotice(newMes0)) return;
         let stopReason = '';
 
         // ① 英文思维链（原生 reasoning 通道；partial 模式思考在 content，用 <scene> 前文本兜底）
@@ -3293,6 +3288,7 @@ function checkStreamingAbort(messageId) {
             if (stopped && rerollTaskCurrent(stopTask)) {
                 earlyStopTriggered = true;
                 earlyRerollDetail = stopReason;   /* ★W455：横幅要说清是哪条判据 */
+                lastRerollReason = stopReason;
                 earlyRerollMessageId = messageId;
                 try { rerollGuard.arm(messageId, curChatKey(), Date.now(), 2500); } catch (e) { } // v1.37.54
                 earlyRerollHandled = false;
@@ -3558,7 +3554,7 @@ function anyRerollSwitchOn() {
  *   ★`settings.enabled` / `rerollPaused` 也在这里一起判（总开关关掉、点了停止，同样当场作废）。 */
 function rerollReasonSwitchOn(reason) {
     if (!settings.enabled || settings.rerollPaused || settings.rerollLockOn) return false;
-    if (reason === 'empty') return !!settings.rerollOnEmpty;
+    if (reason === 'empty' || reason === 'pvp') return !!settings.rerollOnEmpty;
     if (reason === 'english') return !!settings.rerollOnEnglishThinking;
     if (reason === 'nothink') return !!settings.rerollOnNoThinking;   // "无思考"与"思考太短"共用这一个勾
     if (reason === 'keyword') return settings.rerollOnKeyword !== false && !!String(settings.rerollKeywords || '').trim();
@@ -3589,6 +3585,7 @@ function applyRerollSwitchChange() {
 // 在生成完成时检测夺舍是否失败，按设置自动重roll（触发新的 swipe 分支）
 function checkNativeReroll(messageId) {
     if (!settings.enabled) return;
+    if (handleVertexErrorFloor(messageId)) return;
     if (!settings.rerollOnEnglishThinking && !settings.rerollOnNoThinking && !settings.rerollOnNoMutter && settings.rerollOnKeyword === false && !bodyMarkerArmed()) {
         // v1.37.56：全部检测项关闭时不会走到下面的"通过检测"分支，这里补一次收尾（否则计数/横幅会一直挂着）
         // ★W138：这道早退的总门同样接进「正文标记」（勾着 + 列表非空才放行；默认"勾着+空"照旧早退）
@@ -3634,6 +3631,7 @@ function checkNativeReroll(messageId) {
         const stopMarker = String(settings.autoStopMarker || '').trim();
         let shouldReroll = false;
         let reason = '';
+        let reasonKind;
 
         if (canNativeDetect && settings.rerollOnEnglishThinking && reasoning.length > 0) {
             // v1.37.51：同流式检测——只看「本次新增的思维链」，避免拿上一分支残留的英文反复判重roll（死循环）
@@ -3642,6 +3640,7 @@ function checkNativeReroll(messageId) {
             if (_newRs2.trim() && startsWithEnglish(_newRs2)) {
                 shouldReroll = true;
                 reason = '思维链开头是英文（夺舍失败）';
+                reasonKind = 'english';
             }
         } else if (settings.rerollOnNoThinking && reasoning.length === 0 && mes.length > 0 && foldMarkerIndex(mes, marker) === 0) {
             // 无原生思维链 + 正文直接从 <scene> 开始（真·直接出正文）；
@@ -3746,6 +3745,7 @@ function checkNativeReroll(messageId) {
                 console.log(`[余温工具箱] 检测到${reason}，自动重roll（连续${autoRerollCount}/${settings.autoRerollLimit}），消息#${messageId}`);
                 rerollFiredThisGen = true;
                 lastRerollReason = reason;
+                if (reasonKind) earlyRerollReason = reasonKind;
                 showRerollProgress(reason);
                 try { rerollGuard.arm(messageId, curChatKey(), Date.now(), 2500); } catch (e) { } // v1.37.54
                 updateRerollStatus();
@@ -3915,6 +3915,14 @@ async function triggerAutoSwipe(messageId, task = captureRerollTask()) {
         if (swState && swState !== 'none') return;
         const last = task.chat?.[task.id];
         if (!last || last.is_system) return;
+        // A transport notice may replace the partial text while the English reroll waits for abort to settle.
+        const lateVertexStatus = task.reason === 'english' && vertexErrorStatusForOutput(currentGenerationOutput(task.id));
+        if (lateVertexStatus) {
+            if (!rerollReasonSwitchOn('pvp')) { clearRerollBanner(); return; }
+            earlyRerollReason = 'pvp';
+            lastRerollReason = 'PVP：Vertex ' + lateVertexStatus + ' 接口错误';
+            task = captureRerollTask('pvp');
+        }
         // 同一事务：最终闸 → 占用预算 → 调宿主。取消排队不消耗次数。
         autoRerollCount++;
         rerollFiredThisGen = true;
@@ -3924,7 +3932,7 @@ async function triggerAutoSwipe(messageId, task = captureRerollTask()) {
         rerollFuseArm();
         updateRerollStatus();
         showRerollProgress(lastRerollReason);
-        if (vertexRegionRetryAllowed()) vertexRegionRetry.arm(task);
+        if (vertexRegionRetryAllowed()) vertexRegionRetry.arm(task, task.reason === 'english' || task.reason === 'pvp');
         let action;
         try { action = last.is_user ? Generate('regenerate') : doSwipe(task.id, task); }
         catch (e) { action = Promise.reject(e); }
@@ -4067,25 +4075,27 @@ function handleFailureReroll() {
 }
 
 
-function handleTtVertexErrorFloor(messageId) {
-    if (!generationOutput?.ttVertex) return false;
-    const output = currentGenerationOutput(messageId);
-    if (!output) return false;
+function vertexErrorStatusForOutput(output) {
+    if (!output) return 0;
     const text = String(output.bound.mes ?? '');
     const continuing = output.type === 'continue' || output.type === 'append';
-    const status = ttVertexPvpStatus(continuing && text.startsWith(output.mes) ? text.slice(output.mes.length) : text);
+    return ttVertexPvpStatus(continuing && text.startsWith(output.mes) ? text.slice(output.mes.length) : text);
+}
+
+function handleVertexErrorFloor(messageId) {
+    const status = vertexErrorStatusForOutput(currentGenerationOutput(messageId));
     if (!status) return false;
-    // TT can save a transport error as reply text. Give the PVP switch exclusive control of this floor.
-    if (emptyRerollHandled || rerollFiredThisGen || manualStopClicked || lastGenManuallyStopped || !rerollReasonSwitchOn('empty')) return true;
-    if (output.ttVertex.attempt && vertexRegionRetryAllowed()) vertexRegionRetry.record(output.ttVertex.attempt, true);
+    // Transport errors in reply text belong to PVP even when the generation request was not observed.
+    if (emptyRerollHandled || rerollFiredThisGen || manualStopClicked || lastGenManuallyStopped || !rerollReasonSwitchOn('pvp')) return true;
     emptyRerollHandled = true;
-    handleEmptyReroll(messageId, 'PVP：Vertex ' + status + ' 接口错误');
+    handleEmptyReroll(messageId, 'PVP：Vertex ' + status + ' 接口错误', true);
     return true;
 }
 
-function handleEmptyReroll(messageId, cause) {
-    earlyRerollReason = 'empty';
-    const why = cause?.startsWith('PVP：Vertex ') ? cause : (rerollRequestFailure || cause || '空回：生成结束仍没有正文');
+function handleEmptyReroll(messageId, cause, vertexPvp = false) {
+    const replacingEnglish = vertexPvp && earlyStopTriggered && earlyRerollReason === 'english';
+    earlyRerollReason = vertexPvp ? 'pvp' : 'empty';
+    const why = vertexPvp ? cause : (rerollRequestFailure || cause || '空回：生成结束仍没有正文');
     lastRerollReason = why;
     if (settings.rerollLockOn) { try { clearRerollBanner(); } catch (e0) { } return; }   /* ★W469：锁住 = 连空回/接口重试也一并停 */
     if (rerollFiredThisGen) return; // 总闸
@@ -4096,7 +4106,7 @@ function handleEmptyReroll(messageId, cause) {
     }
     // ★v1.37.66 通用门（§BA）：空回也是"判定"的一种 → **先确认这条是不是还没判定过的新分支**。
     //   是已判定过的同一条 ⇒ 不开空回判定（交给看门狗那条"继续把分支切过去"的路，而不是对着它再判一次）。
-    if (!gateAllowsJudgment(messageId, '空回')) return;
+    if (!replacingEnglish && !gateAllowsJudgment(messageId, '空回')) return;
     if (autoRerollCount >= settings.autoRerollLimit) {
         console.log(`[余温工具箱] 空回，但已达连续上限（${settings.autoRerollLimit}），暂停自动重roll`);
         if (!rerollBlockedNotified) { rerollBlockedNotified = true; notifyReroll('已达上限', 4000); }
@@ -4173,7 +4183,7 @@ if (Date.now() < deleteGuardUntil) return; // v1.37.55 删除后的抑制窗口�
         if (!msg || msg.is_user || msg.is_system) return;
         if (isGreetingFloor(messageId)) return;   // ★W71：切到开场白那一楼 → 不判、不提示（作者：0 层进入分支也不要管）
         const mes = String(msg.mes ?? '');
-        if (window.__TAURITAVERN__ && ttVertexPvpStatus(mes)) return;
+        if (ttVertexPvpStatus(mes)) return;
         const reasoning = String(msg.extra?.reasoning ?? '').trim();
         // ★W71（作者：换分支清账是不是修了更好 ⇒ 每个聊天重新判定、降低出 BUG 几率）：
         //   这个键原来只有 楼层|分支|长度、不含聊天身份 ⇒ 同一页面里换到楼层号/分支号/长度都撞上的另一段聊天时，
@@ -4414,7 +4424,7 @@ function applyRerollLockUI() {
 }
 
 function applyVertexRegionUI() {
-    const available = vertexRegionPvpEnabled();
+    const available = vertexRegionRerollEnabled();
     const checkbox = document.getElementById(extensionName + '_vertex_region_enabled');
     if (checkbox) {
         checkbox.disabled = !available;
@@ -10435,7 +10445,7 @@ eventSource.on(event_types.MESSAGE_RECEIVED, (id, type) => {
     const isAssistant = msg && !msg.is_user && !msg.is_system;
     const isEmpty = isAssistant && isEmptyMes(msg.mes);
     console.log('[余温工具箱] MESSAGE_RECEIVED id=' + id + ' type=' + (type === undefined ? 'undefined' : type) + ' earlyId=' + earlyRerollMessageId + ' earlyStop=' + earlyStopTriggered + ' isGen=' + isGenerating + ' token=' + streamGotToken);
-    if (isAssistant && type !== 'first_message' && handleTtVertexErrorFloor(id)) return;
+    if (isAssistant && type !== 'first_message' && handleVertexErrorFloor(id)) return;
 
     // ② 流式截断后的强制重roll（v1.11.25 放宽：不再依赖 earlyRerollMessageId === id 精确匹配，
     //    只要本次生成被 earlyStop 截断就对当前消息重roll——swipe 场景 id 可能错位导致漏 roll）
@@ -11165,7 +11175,7 @@ eventSource.on(event_types.GENERATION_ENDED, () => {
     console.log(`[余温工具箱] ENDED 触发: manualStop=${manualStopClicked} token=${streamGotToken} emptyHandled=${emptyRerollHandled} early=${earlyStopTriggered}`);
     isGenerating = false; // 生成结束无论何种路径都退出"生成中"，防残留导致历史加载误判空回
     startReasoningTimer(1500); // 空闲低频保活（定格秒数仍对抗 ST 重写，开销降 80%）
-    if (generationOutput?.ttVertex && handleTtVertexErrorFloor((generationOutput.chat?.length ?? 0) - 1)) return;
+    if (generationOutput && handleVertexErrorFloor((generationOutput.chat?.length ?? 0) - 1)) return;
     // v1.11.39：流式截断（英文/无思考/思考太短）若 MESSAGE_RECEIVED 没触发（如 swipe 场景 onErrorStreaming 吞掉），在此兜底重roll
     if (earlyStopTriggered) {
         if (settings.rerollPaused) { earlyRerollMessageId = -1; earlyStopTriggered = false; return; }
@@ -13367,6 +13377,7 @@ const storeBuild = 'v2.2.138';
 
     $("#" + extensionName + "_reroll_english").on("change", function () {
         settings.rerollOnEnglishThinking = $(this).is(":checked");
+        applyVertexRegionUI();
         saveSettingsDebounced();
     });
 

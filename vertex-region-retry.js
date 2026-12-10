@@ -22,9 +22,25 @@ function sameChat(a, b) {
     return a?.chat === b?.chat && a?.chatKey === b?.chatKey;
 }
 
+const VERTEX_ERROR_PREFIX = 'google vertex ai endpoint failed with status';
+const VERTEX_PVP_STATUS = /^Google Vertex AI endpoint failed with status (400|429)\s*[:：]/i;
+
+function vertexErrorText(text) {
+    return String(text ?? '').trimStart()
+        .replace(/^\\?\[API\s*(?:Error|错误)\\?\]\s*[:：]?\s*(?:\\[ \t]*\r?\n\s*)?/i, '')
+        .trimStart();
+}
+
 export function ttVertexPvpStatus(text) {
-    const notice = /^\s*\[API\s*(?:Error|错误)\]\s*[:：]?\s*(?:\\[ \t]*\r?\n\s*)?Google Vertex AI endpoint failed with status (400|429)\s*:/i.exec(text);
+    const notice = VERTEX_PVP_STATUS.exec(vertexErrorText(text));
     return notice ? Number(notice[1]) : 0;
+}
+
+export function isVertexErrorNotice(text) {
+    const prefix = vertexErrorText(text).toLowerCase();
+    return VERTEX_PVP_STATUS.test(prefix)
+        || (!!String(text ?? '').trim() && VERTEX_ERROR_PREFIX.startsWith(prefix))
+        || /^google vertex ai endpoint failed with status\s*(?:4|40|42|400|429)?\s*$/.test(prefix);
 }
 
 export async function isVertexRegionRetryError(response) {
@@ -70,6 +86,14 @@ export function createVertexRegionRetry() {
     let current;
     let retryScope;
     const currentRegion = request => sameRequest(current?.request, request) ? current.region : request.region;
+    const matchesScope = (attempt, scope) => attempt?.scope.seq === scope.seq && sameChat(attempt.scope, scope);
+    function record(attempt, multiReady = attempt?.multiReady) {
+        if (!attempt || attempt !== current) return;
+        const { request, scope, region } = attempt;
+        const next = multiReady && region === 'global' ? 'us'
+            : multiReady && region === 'us' ? 'eu' : 'global';
+        if (next !== region) failure = { request, scope, next };
+    }
     return {
         reset() {
             failure = pending = current = undefined;
@@ -86,20 +110,18 @@ export function createVertexRegionRetry() {
             return scope.seq === retryScope?.seq && sameChat(scope, retryScope);
         },
         currentRegion,
-        sent(request, scope, region) {
+        sent(request, scope, region, multiReady = false) {
             failure = undefined;
-            current = { request, scope, region };
+            current = { request, scope, region, multiReady };
             return current;
         },
-        record(attempt, multiReady) {
-            if (attempt !== current) return;
-            const { request, scope, region } = attempt;
-            const next = multiReady && region === 'global' ? 'us'
-                : multiReady && region === 'us' ? 'eu' : 'global';
-            if (next !== region) failure = { request, scope, next };
+        allowMultiRegion(attempt) {
+            if (attempt && attempt === current) attempt.multiReady = true;
         },
-        arm(scope) {
-            if (!failure || !sameChat(scope, failure.scope) || scope.seq !== failure.scope.seq) return;
+        record,
+        arm(scope, rotateCurrent = false) {
+            if (!matchesScope(failure, scope) && rotateCurrent && matchesScope(current, scope)) record(current);
+            if (!matchesScope(failure, scope)) return;
             pending = failure;
             failure = undefined;
         },
