@@ -102,7 +102,7 @@ const EXT = 'preset_updater';
    读数 / 假证 / 未验项见 waveW124-合二为一与两版命名-日间.md §修订；台账 §XXVIII） */
 /* ★★feedback11（2026-11-13 · 商店官方更新提醒）：5.3.57 → **5.3.58** ——
    只在商店会话里捕获 card rev/fp 快照并随 `sp.stitched()` 第三参回传；与 index.js 的 updaterBuild 成对升。 */
-const VERSION = '5.3.70';   // 更新器模块版本（随工具箱一起发布）
+const VERSION = '5.3.71';   // 更新器模块版本（随工具箱一起发布）
 /** 构建戳：每次改完把这个号加一 —— 界面上会显示出来，方便确认"刷新后看到的是不是新版"
  *  ★2026-09-21 这一轮（R9 · 五份评审交叉批次，台账 §S 的 6 条更新器项）：**死路/静默失败 + 紧凑度**
  *    · **S1-2 ★**：5 处 `window.confirm` **全部收敛到酒馆原生 `Popup.show.confirm`**（`askYesX` / `askYes`）——
@@ -187,7 +187,7 @@ const VERSION = '5.3.70';   // 更新器模块版本（随工具箱一起发布�
      正文顶上说明 · **删掉「按原顺序全收」**（用途已被②整份覆盖，避免语义重叠的按钮）。
      判据仍全走既有 `source:'custom'` + `customText` 通路 ⇒ **内核改动继续为 0**；与 index.js 的 updaterBuild 成对升） */
 /* ★W279a（2026-10-29 · 收口补救）：BUILD 从 v5.3.43 追平 VERSION=5.3.54（W256~W263 四波只升 VERSION 漏了 BUILD；纯显示对齐，逻辑零改动） */
-const BUILD = 'v5.3.70';
+const BUILD = 'v5.3.71';
 const API_ID = 'openai';                       // 对话补全预设（用户只使用对话补全）
 
 // ---------------------------------------------------------------- 设置
@@ -1866,23 +1866,7 @@ function runAnalyze(preserve = false, notify = true) {
         }
         S.orderMode = getSettings().orderMode || 'next';
         if (!preserve) {
-            /* ★W94（F3 修 B · 那张卡的 3 处改动按预设位置排在第 39/115/142 行 ⇒ 首屏完全看不到）：
-               商店"缝入"这条路**开完对比就把条目区停在「待我处理」那一档**（与下面正则块的
-               `S.regexFilter = 'pending'` 同一个默认口径）⇒ 一进来看到的就是要你挑的那几条，
-               而不是 144 行「两边一样」把 3 行真差异埋起来。切「全部」照旧能看到全量。
-               · **只管商店这条路**（`S.nextFrom === 'store'`）；更新器自己那条路（①②自己选）默认档
-                 **一个字不变**（还是「全部」）—— 这是派单点名的边界。
-               · 一个包**条目一条都不用你选**（只改全局参数那种）⇒ 不切 pending（否则列表空成
-                 "没有匹配的条目"、而 0 计数的 chip 本来就不画 —— 界面会自相矛盾）；那种包维持「全部」。 */
             S.expanded = {};
-            /* ★★W111-①（作者原话："我点击一个正则的卡片缝入 里面不是默认点击了待我处理……
-               ……你去和预设条目一起统一"）：这颗默认档的判据原来**只数条目** ⇒ 正则包（条目一条都不用选）
-               永远落「全部」，要处理的那几行埋在几十行里（实测：8 行埋在第 11/23/24/25/50~53 位）。
-               现在两摊一起算（与 scopeNeedCount / itemsCollapsed 那两处同一个"两摊"口径）：
-               正则侧"要你选"的判据 = 内核 `regexNeedsChoice`（与 `regexStats.needDecide` 同源，不新造一套）。
-               ★W94 的边界一个字不动：两边都没有"要你选"的（只改全局参数那种）⇒ 仍维持「全部」。 */
-            const needChoiceRx = (S.regexItems || []).some(it => PM.regexNeedsChoice(it));
-            S.filter = (S.nextFrom === 'store' && (an.items.some(it => PM.needsChoice(it)) || needChoiceRx)) ? 'pending' : 'all';
             S.view = 'items'; S.keepVisible = {};
             /* ★W17C-2：那两颗"一键"的高亮不用在这条路上复位 —— 它是 `bulkSideModeOf()` 现算的，
                而下面 `an.items` 那一轮会把需要拍板的条目重新写成 `{source:null}` ⇒ 自然不亮。 */
@@ -1892,19 +1876,13 @@ function runAnalyze(preserve = false, notify = true) {
                ★W17C：`regexTouched = {}` 就是"一键的高亮一起灭"（高亮现算，判据里含这份名单） */
             S.itemsShown = false; S.regexPlace = {}; S.regexPlaceOpts = []; S.regexTouched = {}; S.regexSameOpen = false;
             S.regexFilter = 'pending'; S.regexPos = null;
-            /* ★W103-丁/己：两颗范围开关回到**默认规则**算出来的那一档（整份 ⇒ 两个都勾；只改条目 ⇒ 只勾条目；
-               只改正则 ⇒ 只勾正则），窗口头那行的"展开"也归位（新一次对比 = 别把上一轮的展开带进来）。 */
-            { const dz = defaultScopeOf(an); S.scopeItems = dz.items; S.scopeRx = dz.rx; }
-            /* ★★W111-③（作者原话："取消点击后 我发现这些被筛选的内容放在所有条目的最下面……
-               你去和预设条目一起统一"）：这个包**主体是正则**（条目一条都不用你拍板、正则这边有要你处理的）
-               ⇒ 把正则摆到眼前：条目堆收成一根条（`scopeItems = false`）、正则摊开（`scopeRx = true`）
-               —— 与"条目包开完就停在待我处理、要处理的那几条就在眼前"（W94）同一手感，只是镜像。
-               ★**必须排在 `defaultScopeOf()` 之后**：Wave G 当年那条（`S.scopeRx = true`）就是死在
-                 这一行赋值把它盖掉上（"顺序写反"——作者那条正则卡开完看不到正则的根因之一）。
-               ★混包（`needDecide > 0` = 条目这边也有要拍板的）不归它管 ⇒ 仍按 `defaultScopeOf()`
-                 （两摊都摊开；用户点那两根条随时收/放）。 */
-            if (an.stats.needDecide === 0 && (S.regexItems || []).some(it => PM.regexNeedsChoice(it))) {
-                S.scopeItems = false; S.scopeRx = true;
+            const scope = defaultScopeOf(an);
+            S.scopeItems = scope.items;
+            S.scopeRx = scope.rx;
+            S.filter = S.nextFrom === 'store' && (scope.items || scope.rx) ? 'pending' : 'all';
+            if (S.nextFrom !== 'store' && an.stats.needDecide === 0 && (S.regexItems || []).some(it => PM.regexNeedsChoice(it))) {
+                S.scopeItems = false;
+                S.scopeRx = true;
             }
             S.headOpen = false;
             /* ★W95 ④：**新一次对比 = 每行的"点开没点开"也归零**（全部收起）—— 跟 `regexTouched` 同一个口径：
@@ -2803,7 +2781,7 @@ function scopeNeedCount(kind) {
         if (kind === 'items') {
             return (S.analysis && Array.isArray(S.analysis.items) ? S.analysis.items : []).filter(it => matchFilter(it, 'pending', PM)).length;
         }
-        return (Array.isArray(S.regexItems) ? S.regexItems : []).filter(it => matchFilter(it, 'pending', PM, regexFilterUI().rx)).length;
+        return (Array.isArray(S.regexItems) ? S.regexItems : []).filter(it => regexPending(it)).length;
     } catch (e) { return 0; }
 }
 
@@ -2822,18 +2800,12 @@ function rxRevealIntoView() {
     });
 }
 
-/** ★W103-丁：那两颗范围开关的**默认值** —— 作者给的三条规则，逐条照做：
- *   · "如果点击的是整份"（商店那张卡是整份预设卡，`pack.kind` 以 preset 开头）⇒ **两个都勾**；
- *   · "部分预设条目、正则没有变化" ⇒ 只勾「预设条目」；
- *   · "只有正则" ⇒ 只勾「正则条目」。
- *  其余两种（两边都有改动 / 两边都没有改动）⇒ 两个都勾（看到的跟改前一样是全的，最不意外）。
- *  ★口径说明（写给接手的人）：更新器自己那条路（①②自己选两份预设）**没有"整份卡"这个概念**，
- *    所以按"哪边真有改动"算 —— 跟作者那三条规则的意图一致（他列举的正是"只有一部分改了"的三种情形）。 */
+/** 商店缝入按各组实际待选数展开。本地手动对比仍按改动范围展开。 */
 function defaultScopeOf(an) {
+    if (S.nextFrom === 'store') return { items: scopeNeedCount('items') > 0, rx: scopeNeedCount('rx') > 0 };
     const M = PM.STATUS || {};
     const items = (an && Array.isArray(an.items)) ? an.items : [];
     const rxs = Array.isArray(S.regexItems) ? S.regexItems : [];
-    if (S.store && /preset/i.test(String(S.store.kind || ''))) return { items: true, rx: true };   // 整份 ⇒ 两个都勾
     const itemsChanged = items.some(it => it && it.status && it.status !== M.SAME);
     const rxChanged = rxs.some(it => it && it.status !== M.SAME);
     if (rxChanged && !itemsChanged) return { items: false, rx: true };     // 只有正则
@@ -5351,6 +5323,9 @@ function regexPosMapNow() {
  *  · `active` = 当前选中哪一档（正则侧那颗高亮靠它）。
  *  ★为什么把 `match` 也包一层：正则的"待我处理"要看 `S.regexTouched`（"你亲手点过没"），
  *    条目侧那一档看的是内核 `itemDecided` —— 差异写在 `matchFilter()` 的注释里，判定函数还是同一支。 */
+function regexPending(item) {
+    return PM.regexNeedsChoice(item) && !PM.regexItemDecided(item, (S.regexDecisions || {})[item.key]);
+}
 function regexFilterUI() {
     /* ★★W99-丙（作者原话："我不是说**不要默认有选择**吗？……**不要默认**"）：
        改前这里的"还没选"判据是**"不在亲手点过名单里"**（`S.regexTouched`）—— 之所以要那份名单，
@@ -5359,7 +5334,7 @@ function regexFilterUI() {
        现在预填**整个去掉**（决策表一开始是空的）+ 判据换成**内核那支 `regexItemDecided()`**
        —— 与条目侧 `isPending` 逐字同一个口径（"三个维度都亲手选过"才算完）。
        `regexTouched` 照旧维护（一键的"会丢多少活儿"那份读数还在用它），但**不再决定**"还没选"。 */
-    const rx = { pending: (it) => !!(PM.regexNeedsChoice(it) && !PM.regexItemDecided(it, (S.regexDecisions || {})[it.key])) };
+    const rx = { pending: regexPending };
     const counts = (items) => filterCountsOf(items, PM, rx);
     /* ★W14 ②③：正则侧那两颗新按钮（与条目侧同款；只在真有「只有我有」的正则时才画）。 */
     const moRx = {
@@ -5702,7 +5677,7 @@ function itemsAllSameNow() {
  *  · 只在"这个包改了正则"时收（= 作者实测报的那种包）；普通更新包、两边完全一样的包，一个字不变；
  *  · 用户点过「展开看全部 N 条」之后就不再收（`S.itemsShown`）。 */
 function itemsCollapsed() {
-    if (S.itemsShown) return false;
+    if (S.nextFrom === 'store' || S.itemsShown) return false;
     if (!(S.regexItems || []).length) return false;
     return itemsAllSameNow();
 }

@@ -1880,6 +1880,10 @@
         min-height: 46px;
     }
 
+    #ywcc-root.ywcc-root .ywcc-row > .ywcc-star {
+        height: auto;
+    }
+
     #ywcc-root.ywcc-root .ywcc-fav-main {
         min-height: 36px;
     }
