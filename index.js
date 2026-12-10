@@ -24,12 +24,12 @@ import { createSchemeSwitcher } from './scheme-api.js?b=v1.0.0';
 import { createSelfUpdater } from './self-update.js?b=v1.0.0';
 import { createControlCenter } from './control-center.js?b=v1.3.40';
 import { createHistoryAccess, createHistoryEditor, historyMarkdown } from './history-editor.js?b=v1.0.5';
-import { createPresetControls } from './preset-controls.js?b=v1.4.48';
+import { createPresetControls } from './preset-controls.js?b=v1.4.53';
 import { createTalkFloors } from './talk-floors.js?b=v1.1.1';
 import { createCompanion, COMPANION_DEFAULTS } from './companion.js?b=v1.3.4';
 import { applyConsoleHomeDefaults, HOME_ACTION_FAVORITES, HOME_SCHEME_IDS } from './console-home-defaults.js?b=v1.0.2';
 import { getChatCompletionPreset } from '../../../openai.js';
-import { ID as YW_PRESET_ID, TOOLBOX_FLAG_NO_USER_HISTORY } from './preset-control-defs.js?b=v1.4.48';
+import { ID as YW_PRESET_ID, TOOLBOX_FLAG_NO_USER_HISTORY } from './preset-control-defs.js?b=v1.4.53';
 import { placeAfter, syncLinkedSetting, resolveChainFamily, planChainInjectionLink, selectStrictPromptScenario, resolveNsfwPresetLink, nsfwLinkSignature, shouldApplyNsfwLink, clearNsfwLinkState, applyNsfwDefaults, applyNsfwLink, applyNsfwMaster, planNsfwMasterAction, NSFW_SEND_POLICIES, NSFW_PROMPT_ID, NSFW_PROMPT_ALIAS_ID } from './console-linked-controls.js?b=v1.0.5';
 
 
@@ -387,7 +387,7 @@ function ywEnsureSwipesFallback(message) {
 /* ★W279b（2026-10-29 · 作者口令"推送记得升版本"）：1.46.147 → **1.46.148**（随 W279a 戳补救一起推；自更新触发靠本号 + manifest 成对升） */
 /* ★W288（2026-11-04 · 作者报「完整生成后又自己重来，横幅挂着 这次没生成出内容」）：1.46.148 → **1.46.149**
    （修 800ms 失败检查不取消 ⇒ 新一代开始后被旧定时器误判；见下方 __genSeq 注释） */
-const PLUGIN_VERSION = '1.46.511'; // 与 manifest.json version 同步。
+const PLUGIN_VERSION = '1.46.516'; // 与 manifest.json version 同步。
 const { RegexProvider, runRegexScript } = ST_Regex;
 console.log("[余温工具箱] v" + PLUGIN_VERSION + " 已加载（中/英/韩；兼容 ST 1.13 起（1.13.0 / 1.13.5 / 1.14.0 / …/ 1.19 逐档实证可加载，见 W142）× 旧WebView；标签修复拆分 tag-fixer.js）");
 const extensionName = "kimi_reasoning_injector";
@@ -12155,7 +12155,7 @@ function getYwUnifiedConsole() {
         returnToHome: () => center.open('home'),
         openPromptTargets: (title, ids) => {
             center.open('preset');
-            return presets.editPromptTargets(title, ids);
+            return presets.editPromptTargets(title, ids, { fromHome: true });
         },
         openInjectionSection: ywOpenInjectionSection,
         readToolboxFlag: ywReadToolboxFlag,

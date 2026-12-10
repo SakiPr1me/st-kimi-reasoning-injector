@@ -6,12 +6,13 @@
      本文件里的 enabled 一律不写死。
    ========================================================================== */
 
-export const PRESET_CONTROLS_VERSION = '1.4.48';
+export const PRESET_CONTROLS_VERSION = '1.4.53';
 export const CHARACTER_ID = 100001;
 export const LENGTH_PROMPT_ID = 'e54f6cda-5eee-421c-921f-1bb405f9e968';
 export const LENGTH_PROMPT_NAME = '🔢字数要求';
 /* 官方条目包缺少原生ID时，内核按名称生成的已核实别名；不按任意同名条目猜绑定。 */
 export const STORE_PROMPT_ALIASES = Object.freeze([
+  Object.freeze({ canonical: '9a7dc984-ca9a-424a-b709-225ad2453e53', actual: 'd70d71cf-3824-4321-b247-e08f3f0f2b6c', name: '🌿无规矩不烧心' }),
   Object.freeze({ canonical: 'dca16a62-e3fa-43ef-9372-64126602938f', actual: 'ywp-fcfc2c8c', name: '🍃鲜活叙述' }),
   Object.freeze({ canonical: '16f4ad31-a1db-4094-9ec7-0bf96e4f161b', actual: 'ywp-09d73a69', name: '🥀酸涩叙述' }),
   Object.freeze({ canonical: '9c36b49e-b1e1-4a52-a6e4-54517fccbf68', actual: 'ywp-4c10fb25', name: '🍑NSFW状态快照' }),
@@ -51,6 +52,7 @@ export const ID = Object.freeze({
   wShowTell: 'c4b988d8-91c7-43ae-843f-7603f8496f6c',
   wEmotion: '58eda936-e110-4797-b3fa-f138a67ebd91',
   wMouth: '39979b1c-36b2-4091-8c3f-18760aed9d99',
+  wOrganicRelationships: '9a7dc984-ca9a-424a-b709-225ad2453e53',
   wDaily: 'c76e04ab-4bb0-4c93-b5bc-5f3c99a6cd87',
   wFavor: 'c751cbfb-c88c-460b-93f9-6e74c2b4c4a8',
   wIntimate: 'ae2e16f2-2705-4dc5-829d-e40c2eb18775',
@@ -155,6 +157,9 @@ export const ID = Object.freeze({
   mainline: 'b06d58db-58ae-4890-9650-580b6c50dd16',
   romance: 'e32526f1-bba4-4659-be3b-5f779ecd48cd',
   antiRush: '78266415-dcf1-46f2-83ad-87a47ae2fc42',
+  plotIntimacyInterleave: '3794a08d-e1b6-4f37-84c2-a0ec8e58d20c',
+  plotIntimacySeparate: '7062f16f-1826-42ec-b8c1-b67e373875b9',
+  noEndingQuestion: '5d8454a1-7de2-43a4-8e6d-4c5d1f0bfe8d',
   hook: 'fba2809b-bb52-4e54-a19e-d0823a5b461d',
   paceSlow: 'ms93qz6j6z6omssjz78',
   paceMedium: 'ms7sri5ioeomgl2p54p',
@@ -196,6 +201,8 @@ const THEATER_CHILD_IDS = [
 ];
 
 const D = (id, label, extra) => Object.freeze({ kind: 'toggle', id, label, ...(extra || {}) });
+
+export const PLOT_INTIMACY_RADIO_KEY = 'plot.intimacy';
 
 const RADIO = (key, label, options, extra) => Object.freeze({
   kind: 'radio',
@@ -245,6 +252,7 @@ export const WRITING_PROMPTS = Object.freeze([
   [ID.wShowTell, '🔑展示告知'],
   [ID.wEmotion, '💥情绪直球'],
   [ID.wMouth, '🎭嘴上有戏'],
+  [ID.wOrganicRelationships, '🌿无规矩不烧心'],
   [ID.wDaily, '🫧日常色气'],
   [ID.wFavor, '💫在意偏爱'],
   [ID.wIntimate, '🧸亲昵暧昧'],
@@ -445,6 +453,11 @@ const SECTION_DEFS = [
       D(ID.mainline, '主线开关'),
       D(ID.romance, '专注感情线'),
       D(ID.antiRush, '防秒车'),
+      RADIO(PLOT_INTIMACY_RADIO_KEY, '主线与色色', [
+        ['interleave', '交织', [ID.plotIntimacyInterleave]],
+        ['separate', '隔离', [ID.plotIntimacySeparate]],
+      ], { atMostOne: true, allowNone: true }),
+      D(ID.noEndingQuestion, '结尾不询问'),
       D(ID.hook, '结尾剧情钩子'),
       RADIO('plot.pace_base', '剧情基本档', [
         ['slow', '慢速 · 极致', [ID.paceSlow]],
@@ -595,6 +608,13 @@ export function sectionsForOrder(orderMap, orderRows) {
     return Number.POSITIVE_INFINITY;
   };
   return SECTIONS.map(section => {
+    if (section.id === 'plot') {
+      const controls = section.controls.filter(control => {
+        if (control.key === PLOT_INTIMACY_RADIO_KEY) return control.allIds.some(has);
+        return control.id !== ID.noEndingQuestion || has(control.id);
+      });
+      return Object.freeze({ ...section, controls: Object.freeze(controls) });
+    }
     if (section.id !== 'writing' && section.id !== 'nsfw') return section;
     const paragraph = section.controls.filter(control => control && control.kind === 'radio' && control.key === PARAGRAPH_RADIO_KEY);
     const toggles = section.controls.filter(control => !(control && control.kind === 'radio' && control.key === PARAGRAPH_RADIO_KEY))
@@ -687,6 +707,9 @@ export const PROMPT_NAMES = Object.freeze({
   [ID.mainline]: '🗺️主线开关',
   [ID.romance]: '💓专注感情线',
   [ID.antiRush]: '🐢防秒车开关',
+  [ID.plotIntimacyInterleave]: '🔀主线/色色交织(择1)',
+  [ID.plotIntimacySeparate]: '🔀主线/色色隔离(择1)',
+  [ID.noEndingQuestion]: '❓结尾不询问',
   [ID.hook]: '🪝结尾剧情钩子',
   [ID.paceSlow]: '⏩慢速·极致> (K3可开)',
   [ID.paceMedium]: '⏩缓速·推进>>',

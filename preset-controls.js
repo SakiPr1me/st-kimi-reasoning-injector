@@ -30,6 +30,7 @@ import {
   shortLabelFor,
   emojiPrefix,
   withEmoji,
+  PLOT_INTIMACY_RADIO_KEY,
   sectionsForOrder,
   PARAGRAPH_RADIO_KEY,
   PARAGRAPH_PROMPT_IDS,
@@ -40,7 +41,7 @@ import {
   TOOLBOX_FLAG_RESET_STYLE,
   TOOLBOX_FLAG_NO_USER_HISTORY,
   TOOLBOX_FLAG_KEYS,
-} from './preset-control-defs.js?b=v1.4.48';
+} from './preset-control-defs.js?b=v1.4.53';
 import { readEditableLengthRule, replaceLengthRule } from './preset-length.js?b=v1.0.1';
 import { readStyleTags, openStyleTagsDialog } from './preset-style-tags.js?b=v1.0.1';
 import {
@@ -62,7 +63,7 @@ import {
   normalizeLayoutWidth,
   normalizeOptionLayout,
   resolveOptionLayout,
-} from './preset-layout.js?b=v1.4.2';
+} from './preset-layout.js?b=v1.4.3';
 
 export const PRESET_CONTROLS_VERSION_VALUE = PRESET_CONTROLS_VERSION;
 export const SAVE_DEBOUNCE_MS = 180;
@@ -75,9 +76,9 @@ export const HOME_FOLD_SETTINGS_KEY = 'presetControlHomeFold';
    也用于“常用里默认两项被用户移除后不再复活”。 */
 export const HOME_DEFAULTS_VERSION_KEY = 'presetControlHomeDefaultsVersion';
 export const COMMON_HIDDEN_SETTINGS_KEY = 'presetControlCommonHidden';
-const HOME_DEFAULTS_VERSION = 12;
+const HOME_DEFAULTS_VERSION = 13;
 const HOME_NO_USER_HISTORY = Object.freeze({ flag: TOOLBOX_FLAG_NO_USER_HISTORY, label: '不发送过往user输入' });
-const NEW_PRESET_CONTROL_IDS = new Set([ID.wAttraction, ID.wOneSided, ID.wLoveHate, ID.wForcePain, ID.nsfwMischief]);
+const NEW_PRESET_CONTROL_IDS = new Set([ID.wAttraction, ID.wOneSided, ID.wLoveHate, ID.wForcePain, ID.nsfwMischief, ID.wOrganicRelationships, ID.noEndingQuestion]);
 const HOME_THINKING_PIN = Object.freeze({ type: 'combo', key: 'think.model' });
 /* 默认首页的一枚半行空白块：放在 NSFW 状态快照之后、主线之前，让四项剧情开关
    从下一行开始。新装派生与 v7 一次性升级共用这一份定义；用户移走/删除后不复活。 */
@@ -136,7 +137,7 @@ const HOME_DEFAULT_EXTRA_PINS = Object.freeze([
   Object.freeze({ type: 'radio', key: 'plot.pace_boost' }),
 ]);
 /* 完整预设页 plot 段：这四项用既有 shortcut 两列格，不新造视觉。 */
-const PLOT_LINE_TOGGLE_IDS = new Set([ID.mainline, ID.romance, ID.antiRush, ID.hook]);
+const PLOT_LINE_TOGGLE_IDS = new Set([ID.mainline, ID.romance, ID.antiRush, ID.noEndingQuestion, ID.hook]);
 const PIN_TYPES = new Set(['prompt', 'radio', 'combo', 'comboToggle', 'word', 'toolboxFlag', 'spacer']);
 /* 选条目查找面板：默认收起，分组保持在前面、点卡直接编辑。
    展开后先只列 8 条，超过给「显示全部」；全量结果放进限高小面板，不把分组推到很后。 */
@@ -1205,6 +1206,7 @@ function displayLabel(m, control) {
 
 function optionIcon(m, control, option) {
   if (option && option.icon) return option.icon;
+  if (control?.inheritOptionIcons === false) return '';
   const ids = (option && option.ids) || [];
   for (const id of ids) {
     const known = PROMPT_NAMES[id] || (m && m.promptById && m.promptById.get(id)
@@ -1333,6 +1335,7 @@ export function createPresetControls(deps = {}) {
      - contentPick：选条目模式，只打开编辑器/列关联条目，绝不切开关、不钉首页、不写布局；
      - contentPickGroup：点组选项/组标题后，用紧凑列表选其中的具体一条；
      - contentEdit：编辑页草稿（draft 只在内存，保存成功才由主 index 写真实 prompt）。 */
+  let contentReturnToHome = false;
   let contentPick = false;
   let contentPickQuery = '';
   let contentPickGroup = null;
@@ -1733,9 +1736,11 @@ export function createPresetControls(deps = {}) {
       let marks = settings[HOME_DEFAULTS_VERSION_KEY];
       if (!isPlainObject(marks)) { marks = {}; settings[HOME_DEFAULTS_VERSION_KEY] = marks; }
       const previous = Number(marks[key]) || 0;
-      if (previous >= HOME_DEFAULTS_VERSION) return false;
+      const isOrganicPin = pin => pin.type === 'prompt' && pin.id === ID.wOrganicRelationships;
+      const targetVersion = writingPins.some(isOrganicPin) ? HOME_DEFAULTS_VERSION : 12;
+      if (previous >= targetVersion) return false;
       const oldDefaults = derivedPins();
-      marks[key] = HOME_DEFAULTS_VERSION;
+      marks[key] = targetVersion;
       let changed = false;
       const usable = id => !available || Object.prototype.hasOwnProperty.call(available, id);
       const paragraphIdSet = new Set(PARAGRAPH_PROMPT_IDS);
@@ -1899,11 +1904,12 @@ export function createPresetControls(deps = {}) {
         raw.splice(after < 0 ? raw.length : after + 1, 0, { ...HOME_STYLE_TAG_PIN });
         changed = true;
       }
-      if (previous < 12 && raw.length) {
+      if (raw.length) {
         let previousAt = -1;
         for (const [index, pin] of writingPins.entries()) {
           const current = raw.findIndex(item => homePinMatchesDefault(item, pin));
           if (current >= 0) { previousAt = current; continue; }
+          if (previous >= 12 && !isOrganicPin(pin)) continue;
           if (pin.type === 'prompt' && DEFAULT_COMMON_IDS.includes(pin.id)) continue;
           const next = raw.findIndex((item, at) => at > previousAt
             && writingPins.slice(index + 1).some(candidate => homePinMatchesDefault(item, candidate)));
@@ -2096,14 +2102,15 @@ export function createPresetControls(deps = {}) {
     const snapshot = layoutControlsOf(m).find(item => item.control.id === ID.nsfwSnapshot)?.control;
     if (snapshot && isAvailable(m, ID.nsfwSnapshot) && !nsfwControls.some(control => control.id === ID.nsfwSnapshot)) nsfwControls.push(snapshot);
     const plotSource = m.layoutSections.find(section => section.id === 'plot');
-    const plotControls = plotSource ? visibleControls(m, plotSource).filter(control => PLOT_LINE_TOGGLE_IDS.has(control.id)) : [];
+    const plotControls = plotSource ? visibleControls(m, plotSource).filter(control =>
+      PLOT_LINE_TOGGLE_IDS.has(control.id) || control.key === PLOT_INTIMACY_RADIO_KEY) : [];
     const groupedIds = new Set(nsfwControls.flatMap(controlIds));
     for (const [group, controls] of [[nsfw, nsfwControls], [plot, plotControls]]) {
       group.controls = controls.map(control => {
         const pin = homePinForLayoutControl(control);
         if (!pin) return null;
         const copy = commonControlFromPin(m, pin, group.id + ':');
-        if (copy) copy.width = explicitLayoutWidth(control.width) || 6;
+        if (copy) copy.width = explicitLayoutWidth(control.width) || (group === plot ? defaultHomePinWidth(pin) : 6);
         return copy;
       }).filter(Boolean);
     }
@@ -2234,7 +2241,7 @@ export function createPresetControls(deps = {}) {
     const next = controls.slice();
     const ordered = baseSection.controls || [];
     for (const [index, control] of ordered.entries()) {
-      if (!NEW_PRESET_CONTROL_IDS.has(control.id)) continue;
+      if (!NEW_PRESET_CONTROL_IDS.has(control.id) && control.key !== PLOT_INTIMACY_RADIO_KEY) continue;
       const ref = controlRef(control);
       const key = refKey(ref);
       if (usedRefs.has(key) || removedRefs.has(key)) continue;
@@ -2254,7 +2261,9 @@ export function createPresetControls(deps = {}) {
     let suppressDuplicate = false;
     for (const id of [ID.loveUser, ID.antiSunshine, ...NEW_PRESET_CONTROL_IDS]) {
       const builtin = 'builtin:toggle:' + id;
-      if (!usedRefs.has('prompt:' + id) || usedRefs.has(builtin) || removedRefs.has(builtin)) continue;
+      const hasPrompt = usedRefs.has('prompt:' + id) || STORE_PROMPT_ALIASES.some(alias =>
+        alias.canonical === id && usedRefs.has('prompt:' + alias.actual));
+      if (!hasPrompt || usedRefs.has(builtin) || removedRefs.has(builtin)) continue;
       removedRefs.add(builtin);
       suppressDuplicate = true;
     }
@@ -5466,12 +5475,7 @@ export function createPresetControls(deps = {}) {
   function exitContentPick() {
     if (contentEdit) return requestContentCancel();
     if (!contentPick) return false;
-    contentPick = false;
-    contentPickQuery = '';
-    contentPickGroup = null;
-    contentPickOpen = false;
-    contentPickShowAll = false;
-    refresh({ force: true, reason: 'content-pick-close' });
+    finishContentFlow('content-pick-close', true);
     return true;
   }
 
@@ -5501,7 +5505,7 @@ export function createPresetControls(deps = {}) {
     return out;
   }
 
-  function enterContentTargets(title, canonicalIds) {
+  function enterContentTargets(title, canonicalIds, { fromHome = false } = {}) {
     const m = model || buildModel();
     const targets = [];
     const seen = new Set();
@@ -5511,8 +5515,13 @@ export function createPresetControls(deps = {}) {
       seen.add(target.actual);
       targets.push(target);
     }
-    if (targets.length === 1) return openContentEditorByCanonical(targets[0].canonical);
+    if (targets.length === 1) {
+      const opened = openContentEditorByCanonical(targets[0].canonical);
+      if (opened && fromHome) contentReturnToHome = true;
+      return opened;
+    }
     if (targets.length > 1) {
+      if (fromHome) contentReturnToHome = true;
       contentPick = true;
       contentPickQuery = '';
       contentPickOpen = true;
@@ -5629,13 +5638,21 @@ export function createPresetControls(deps = {}) {
     const opts = options || {};
     if (opts.discardDraft) forgetContentDraft(contentDraftKeyOf(ed));
     contentEdit = null;
+    const returnedHome = finishContentFlow(opts.reason || 'content-edit-close', opts.returnToOrigin);
+    if (!returnedHome && ed.restoreScroll) restoreScroll(ed.restoreScroll);
+  }
+
+  function finishContentFlow(reason, returnToOrigin) {
+    const returnHome = returnToOrigin && contentReturnToHome && typeof deps.returnToHome === 'function';
+    contentReturnToHome = false;
     contentPick = false;
     contentPickQuery = '';
     contentPickGroup = null;
     contentPickOpen = false;
     contentPickShowAll = false;
-    refresh({ force: true, reason: opts.reason || 'content-edit-close' });
-    if (ed.restoreScroll) restoreScroll(ed.restoreScroll);
+    if (returnHome) deps.returnToHome();
+    else refresh({ force: true, reason });
+    return returnHome;
   }
 
   function requestContentCancel() {
@@ -5649,7 +5666,7 @@ export function createPresetControls(deps = {}) {
       if (ed.confirmAbandon) {
         const key = contentDraftKeyOf(ed);
         forgetContentDraft(key);
-        closeContentEditor({ reason: 'content-discard' });
+        closeContentEditor({ reason: 'content-discard', returnToOrigin: true });
         showToast('已放弃这次修改；预设正文没有变。', 'info');
         return true;
       }
@@ -5659,7 +5676,7 @@ export function createPresetControls(deps = {}) {
     }
     const key = contentDraftKeyOf(ed);
     forgetContentDraft(key);
-    closeContentEditor({ reason: 'content-cancel' });
+    closeContentEditor({ reason: 'content-cancel', returnToOrigin: true });
     return true;
   }
 
@@ -5667,7 +5684,7 @@ export function createPresetControls(deps = {}) {
     const ed = contentEdit;
     if (!ed || ed.saving) return false;
     forgetContentDraft(contentDraftKeyOf(ed));
-    closeContentEditor({ reason: 'content-discard' });
+    closeContentEditor({ reason: 'content-discard', returnToOrigin: true });
     showToast('已放弃这次修改；预设正文没有变。', 'info');
     return true;
   }
@@ -5783,6 +5800,7 @@ export function createPresetControls(deps = {}) {
       const name = ed.entryName;
       rememberContentDraft(contentDraftKeyOf(ed), ed.draft);
       contentEdit = null;
+      contentReturnToHome = false;
       contentPick = false;
       contentPickQuery = '';
       contentPickGroup = null;
@@ -8181,7 +8199,20 @@ export function createPresetControls(deps = {}) {
       return card;
     }
 
-    if (control.kind === 'radio' || control.kind === 'combo') append(card, renderRelationField(control));
+    if (control.kind === 'radio' || control.kind === 'combo') {
+      append(card, renderRelationField(control));
+      const icons = createEl(doc, 'select', 'ywpc-edit-select');
+      icons.setAttribute('data-ywpc-layout-option-icons', uid);
+      icons.setAttribute('aria-label', '选项图标');
+      for (const [value, label] of [['inherit', '沿用条目图标'], ['plain', '统一小铅笔']]) {
+        const option = createEl(doc, 'option');
+        option.value = value;
+        option.textContent = label;
+        append(icons, option);
+      }
+      icons.value = control.inheritOptionIcons === false ? 'plain' : 'inherit';
+      append(card, settingField('选项图标', icons));
+    }
 
     if (control.kind === 'radio' || control.kind === 'combo' || control.kind === 'comboToggle' || control.kind === 'multi') {
       const details = createEl(doc, 'details', 'ywpc-member-details');
@@ -11679,6 +11710,15 @@ export function createPresetControls(deps = {}) {
       if (editing && target.value) rebindEditControl(target.getAttribute('data-ywpc-layout-rebind'), target.value);
       return;
     }
+    if (editing && target.hasAttribute?.('data-ywpc-layout-option-icons')) {
+      const hit = findEditControl(target.getAttribute('data-ywpc-layout-option-icons'));
+      if (hit && ['radio', 'combo'].includes(hit.control.kind)) {
+        hit.control.inheritOptionIcons = target.value !== 'plain';
+        markOverride(hit.control);
+        refresh({ force: true, reason: 'layout-option-icons' });
+      }
+      return;
+    }
     if (target.hasAttribute && target.hasAttribute('data-ywpc-layout-relation')) {
       if (editing) setEditRelation(target.getAttribute('data-ywpc-layout-relation'), target.value);
       return;
@@ -11937,6 +11977,7 @@ export function createPresetControls(deps = {}) {
       const closedEditor = contentEdit;
       if (closedEditor && closedEditor.dirty) rememberContentDraft(contentDraftKeyOf(closedEditor), closedEditor.draft);
       contentEdit = null;
+      contentReturnToHome = false;
       contentPick = false;
       contentPickQuery = '';
       contentPickGroup = null;
@@ -12079,6 +12120,7 @@ export function createPresetControls(deps = {}) {
     pickerOpen = false;
     pickerQuery = '';
     if (contentEdit && contentEdit.dirty) rememberContentDraft(contentDraftKeyOf(contentEdit), contentEdit.draft);
+    contentReturnToHome = false;
     contentPick = false;
     contentPickQuery = '';
     contentPickGroup = null;

@@ -309,6 +309,7 @@ function applyOverride(control, override) {
     if (typeof override.exactlyOne === 'boolean') control.exactlyOne = override.exactlyOne;
     if (typeof override.atMostOne === 'boolean') control.atMostOne = override.atMostOne;
     if (typeof override.allowNone === 'boolean') control.allowNone = override.allowNone;
+    if (typeof override.inheritOptionIcons === 'boolean') control.inheritOptionIcons = override.inheritOptionIcons;
     if (override.masterId !== undefined) control.masterId = text(override.masterId) || undefined;
   } else if (control.kind === 'comboToggle') {
     if (Array.isArray(override.members)) control.members = unique(override.members.map(text));
@@ -678,6 +679,7 @@ function overrideFor(control) {
       exactlyOne: !!control.exactlyOne,
       atMostOne: !!control.atMostOne,
       allowNone: !!control.allowNone,
+      ...(typeof control.inheritOptionIcons === 'boolean' ? { inheritOptionIcons: control.inheritOptionIcons } : {}),
       ...(control.masterId ? { masterId: control.masterId } : {}),
     };
   }
