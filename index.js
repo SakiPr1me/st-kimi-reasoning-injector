@@ -16,7 +16,8 @@ import * as ST_Regex from '../../regex/engine.js';
 import { mountApiPoolCard } from "./api-pool.js?b=v1.46.327";
 import { injectRouteProbe, inspectResponse as inspectRouteResponse } from "./route-monitor.js";
 import { createRerollGuard } from "./reroll-guard.js"; // v1.37.54 截断→重roll 状态判定
-import { createVertexRegionRetry, isVertexRegionRetryError, ttVertexPvpStatus, vertexRetryRequest, vertexFixedRegion, VERTEX_RETRY_LOCATIONS, VERTEX_RETRY_AUTO, VERTEX_MULTI_REGION_HEADER } from "./vertex-region-retry.js?b=v1.46.465";
+import { createRerollStatusBar, shortRerollReason } from './reroll-status-bar.js?b=1.46.518';
+import { createVertexRegionRetry, isVertexRegionRetryError, ttVertexPvpStatus, vertexRetryRequest, vertexFixedRegion, VERTEX_RETRY_LOCATIONS, VERTEX_RETRY_AUTO, VERTEX_MULTI_REGION_HEADER } from "./vertex-region-retry.js?b=v1.46.518";
 import { nsfwInit, buildInjection as nsfwBuildInjection, nsfwParse, nsfwApply, nsfwMountToMessage, nsfwReattachAll, nsfwChatId, nsfwList, nsfwEnsure, nsfwRemove, nsfwStaticText, nsfwApplyStatic, nsfwMarkMentions, nsfwAllFields, nsfwAddCustomField, nsfwDeleteCustomField, nsfwUpdateCustomField, nsfwSetFieldOverride, nsfwGetChar, nsfwFillDemo, nsfwDumpText, nsfwSaveSnap, nsfwRebuildFromChat, nsfwWrapBlocks, nsfwStripBlocks, nsfwPickForRequest, nsfwBuildSend, nsfwMountSender, nsfwShowSnapshot, nsfwStartObserver, nsfwStopObserver, nsfwClearSendOnce, nsfwInstallFormatterHook, nsfwChipsRender, nsfwRefreshSendUi, nsfwEnsureStyle, nsfwSetAutoSend, nsfwSetGuide, nsfwRewriteRequest, nsfwStripHistory, nsfwSetStat, nsfwSetStats, nsfwProfilesFromText, nsfwEditFloor, nsfwCompleteLatest, nsfwGuideSyncFromPreset, nsfwGuideAllows, NSFW_DEFAULT_RULES } from "./nsfw-panel.js?b=v1.46.442"; // ★W290 NSFW 状态栏
 import { oai_settings } from "../../../openai.js"; // Cline cline-pass 前缀检测用
 import { createCustomModelManager } from './custom-models.js?b=v1.0.9';
@@ -387,7 +388,7 @@ function ywEnsureSwipesFallback(message) {
 /* ★W279b（2026-10-29 · 作者口令"推送记得升版本"）：1.46.147 → **1.46.148**（随 W279a 戳补救一起推；自更新触发靠本号 + manifest 成对升） */
 /* ★W288（2026-11-04 · 作者报「完整生成后又自己重来，横幅挂着 这次没生成出内容」）：1.46.148 → **1.46.149**
    （修 800ms 失败检查不取消 ⇒ 新一代开始后被旧定时器误判；见下方 __genSeq 注释） */
-const PLUGIN_VERSION = '1.46.517'; // 与 manifest.json version 同步。
+const PLUGIN_VERSION = '1.46.518'; // 与 manifest.json version 同步。
 const { RegexProvider, runRegexScript } = ST_Regex;
 console.log("[余温工具箱] v" + PLUGIN_VERSION + " 已加载（中/英/韩；兼容 ST 1.13 起（1.13.0 / 1.13.5 / 1.14.0 / …/ 1.19 逐档实证可加载，见 W142）× 旧WebView；标签修复拆分 tag-fixer.js）");
 const extensionName = "kimi_reasoning_injector";
@@ -2701,6 +2702,7 @@ window.fetch = async function(...args) {
     const [resource, config] = args;
     let routeProbeModel = ''; // 本次生成的模型名（响应侧路由解析用）
     let vertexAttempt;
+    let failureScope;
 
     // 诊断：确认拦截器在链上（若有其它插件覆盖 window.fetch 且不链式透传，本行不会出现）
     if (typeof resource === 'string' && resource.includes('/chat-completions/generate')) {
@@ -2712,6 +2714,10 @@ window.fetch = async function(...args) {
             const parsed = JSON.parse(config.body);
             if (parsed && typeof parsed === 'object') routeProbeModel = String(parsed.model || '');
             const endpoint = new URL(resource, window.location.href);
+            const sameHostGenerate = endpoint.origin === window.location.origin
+                && endpoint.pathname === '/api/backends/chat-completions/generate';
+            if (sameHostGenerate && settings.enabled && isGenerating && !__genStartedDryRun
+                && !streamGotToken && !config.signal?.aborted) failureScope = rerollScope();
             const isTt = !!window.__TAURITAVERN__;
             const changeRegion = vertexRegionChangeEnabled();
             if (!isTt && settings.enabled && endpoint.origin === window.location.origin
@@ -2740,14 +2746,24 @@ window.fetch = async function(...args) {
                     }
                     updateVertexRegionReadout(region);
                     if (vertexRegionRetry.isReroll(scope) && /^[a-z0-9-]+$/i.test(region)) {
-                        const label = t('vertexRegionAttempt').replace('{region}', region);
-                        notifyReroll('🔄 ' + label + ' · ' + autoRerollCount + '/' + settings.autoRerollLimit);
+                        showRerollProgress('', region);
                     }
                 }
             }
         } catch (e) { /* 非生成 JSON 照常发送 */ }
     }
-    const res = await originalFetch.apply(this, args);
+    let res;
+    try {
+        res = await originalFetch.apply(this, args);
+    } catch (error) {
+        if (!config?.signal?.aborted && /^(?:TypeError|NetworkError)$/.test(error?.name || '')) {
+            recordRerollRequestFailure(failureScope, '网络错误');
+        }
+        throw error;
+    }
+    if (!res.ok && !config?.signal?.aborted && res.status >= 400 && res.status < 600) {
+        recordRerollRequestFailure(failureScope, String(res.status));
+    }
     if (vertexAttempt && !config.signal?.aborted && vertexRegionRetryAllowed() && !streamGotToken) {
         const { scope } = vertexAttempt;
         if (await isVertexRegionRetryError(res)) {
@@ -2787,6 +2803,14 @@ function rerollScope() {
     const ctx = window.SillyTavern?.getContext?.();
     return { chat: ctx?.chat, chatKey: String(ctx?.chatId ?? ''), seq: genStartSeq };
 }
+let rerollRequestFailure;
+function recordRerollRequestFailure(scope, reason) {
+    if (!scope || streamGotToken) return;
+    const current = rerollScope();
+    if (scope.seq === current.seq && scope.chat === current.chat && scope.chatKey === current.chatKey) {
+        rerollRequestFailure = reason;
+    }
+}
 function captureRerollTask(reason = earlyRerollReason) {
     const scope = rerollScope(), chat = scope.chat;
     const id = (chat?.length || 0) - 1, msg = chat?.[id];
@@ -2816,7 +2840,7 @@ function rerollLimitReached() {
     if (autoRerollCount < settings.autoRerollLimit) return false;
     if (!rerollBlockedNotified) {
         rerollBlockedNotified = true;
-        notifyReroll(`⏸ 已达连续上限 ${autoRerollCount}/${settings.autoRerollLimit}，暂停自动重roll${rerollLastReasonSuffix()}`, 'error');
+        notifyReroll('已达上限', 4000);
     }
     updateRerollStatus();
     return true;
@@ -2944,7 +2968,7 @@ function emptyRerollGiveUp(cause) {
     console.log(`[余温工具箱] ${cause}：连续 ${emptyRerollStreak} 次都没能把分支切过去 → 停手并暂停自动重roll`);
     try { settings.rerollPaused = true; saveSettingsDebounced(); } catch (e) { }
     rerollBlockedNotified = true; // 复用"已提示过、别反复弹"标记
-    notifyReroll(`⚠ 自动重roll 连续 ${emptyRerollStreak} 次都没进入新分支 → 已暂停自动重roll；请手动点「开新分支」或检查 API${rerollLastReasonSuffix()}`, 'error');
+    notifyReroll('分支未切换 · 已暂停', 4000);
     try { rerollGuard.clear(); } catch (e) { }
     updateRerollStatus();
 }
@@ -3722,14 +3746,14 @@ function checkNativeReroll(messageId) {
                 console.log(`[余温工具箱] 检测到${reason}，自动重roll（连续${autoRerollCount}/${settings.autoRerollLimit}），消息#${messageId}`);
                 rerollFiredThisGen = true;
                 lastRerollReason = reason;
-                notifyReroll(`🔄 自动重roll 连续 ${autoRerollCount}/${settings.autoRerollLimit}${rerollReasonSuffix(reason)}`);
+                showRerollProgress(reason);
                 try { rerollGuard.arm(messageId, curChatKey(), Date.now(), 2500); } catch (e) { } // v1.37.54
                 updateRerollStatus();
                 triggerAutoSwipe(messageId);
             } else {
                 // 达到连续上限：暂停（不重置计数，避免反复刷）；等一条通过检测的消息把计数归零
                 console.log(`[余温工具箱] 检测到${reason}，已达连续上限（${settings.autoRerollLimit}），暂停自动重roll`);
-                if (!rerollBlockedNotified) { rerollBlockedNotified = true; notifyReroll(`⏸ 已达连续上限 ${autoRerollCount}/${settings.autoRerollLimit}，暂停自动重roll${rerollLastReasonSuffix()}`, 'error'); }
+                if (!rerollBlockedNotified) { rerollBlockedNotified = true; notifyReroll('已达上限', 4000); }
                 updateRerollStatus();
             }
         } else {
@@ -3899,7 +3923,7 @@ async function triggerAutoSwipe(messageId, task = captureRerollTask()) {
         lastRerollAttempt = task;
         rerollFuseArm();
         updateRerollStatus();
-        notifyReroll('🔄 自动重roll 连续 ' + autoRerollCount + '/' + settings.autoRerollLimit + rerollReasonSuffix(lastRerollReason));
+        showRerollProgress(lastRerollReason);
         if (vertexRegionRetryAllowed()) vertexRegionRetry.arm(task);
         let action;
         try { action = last.is_user ? Generate('regenerate') : doSwipe(task.id, task); }
@@ -4021,11 +4045,11 @@ function handleFailureReroll() {
             try { clearRerollBanner(); } catch (e0) { }   /* 锁着时连已经挂着的失败横幅也收掉 */
             return;
         }
-        lastRerollReason = '接口失败/被拦截，没有生成出新消息';
+        lastRerollReason = rerollRequestFailure || '接口错误';
         if (rerollFiredThisGen) return;
         if (!settings.enabled || settings.rerollPaused) return;
         if (autoRerollCount >= settings.autoRerollLimit) {
-            if (!rerollBlockedNotified) { rerollBlockedNotified = true; notifyReroll(`⏸ 已达连续上限 ${autoRerollCount}/${settings.autoRerollLimit}，暂停自动重roll${rerollLastReasonSuffix()}`, 'error'); }
+            if (!rerollBlockedNotified) { rerollBlockedNotified = true; notifyReroll('已达上限', 4000); }
             return;
         }
         const ctxF = (typeof window !== 'undefined' && window.SillyTavern?.getContext) ? SillyTavern.getContext() : null;
@@ -4035,8 +4059,7 @@ function handleFailureReroll() {
         rerollFiredThisGen = true;
         lastAutoRerollTime = Date.now();
         console.log(`[余温工具箱] 接口失败 → 自动重试（连续${autoRerollCount}/${settings.autoRerollLimit}），消息#${target}`);
-        lastRerollReason = '接口失败/被拦截，没有生成出新消息';
-        notifyReroll(`🔄 接口失败，自动重试 连续 ${autoRerollCount}/${settings.autoRerollLimit}${rerollReasonSuffix(lastRerollReason)}`);
+        showRerollProgress(lastRerollReason);
         try { rerollGuard.arm(target, curChatKey(), Date.now(), 2500); } catch (e) { }
         updateRerollStatus();
         triggerAutoSwipe(target);
@@ -4062,7 +4085,7 @@ function handleTtVertexErrorFloor(messageId) {
 
 function handleEmptyReroll(messageId, cause) {
     earlyRerollReason = 'empty';
-    const why = cause || '空回：生成结束仍没有正文';
+    const why = cause?.startsWith('PVP：Vertex ') ? cause : (rerollRequestFailure || cause || '空回：生成结束仍没有正文');
     lastRerollReason = why;
     if (settings.rerollLockOn) { try { clearRerollBanner(); } catch (e0) { } return; }   /* ★W469：锁住 = 连空回/接口重试也一并停 */
     if (rerollFiredThisGen) return; // 总闸
@@ -4076,7 +4099,7 @@ function handleEmptyReroll(messageId, cause) {
     if (!gateAllowsJudgment(messageId, '空回')) return;
     if (autoRerollCount >= settings.autoRerollLimit) {
         console.log(`[余温工具箱] 空回，但已达连续上限（${settings.autoRerollLimit}），暂停自动重roll`);
-        if (!rerollBlockedNotified) { rerollBlockedNotified = true; notifyReroll(`⏸ 已达连续上限 ${autoRerollCount}/${settings.autoRerollLimit}，暂停自动重roll${rerollLastReasonSuffix()}`, 'error'); }
+        if (!rerollBlockedNotified) { rerollBlockedNotified = true; notifyReroll('已达上限', 4000); }
         return;
     }
     // ★v1.37.66（§AZ 作者纠正）：这里**不再**做"连败就停手"的闸 —— 那等于把目标从"切进新分支"改成"放弃"。
@@ -4086,7 +4109,7 @@ function handleEmptyReroll(messageId, cause) {
     lastAutoRerollTime = Date.now();
     console.log(`[余温工具箱] ${why}→ 自动重roll（连续${autoRerollCount}/${settings.autoRerollLimit}），消息#${messageId}`);
     lastRerollReason = why;
-    notifyReroll(`🔄 空回自动重roll 连续 ${autoRerollCount}/${settings.autoRerollLimit}${rerollReasonSuffix(why)}`);
+    showRerollProgress(why);
     try { rerollGuard.arm(messageId, curChatKey(), Date.now(), 2500); } catch (e) { } // v1.37.54
     updateRerollStatus();
     triggerAutoSwipe(messageId);
@@ -4199,11 +4222,7 @@ if (Date.now() < deleteGuardUntil) return; // v1.37.55 删除后的抑制窗口�
 // 想恢复「切分支自动重roll」：把上面 showBranchHint(hitReason) 换成 maybeRerollBranch(messageId)，
 // 旧实现见 git 历史 fcb245c 的 index.js。
 function showBranchHint(reason) {
-    try { notifyReroll('⚠️ 这条分支' + reason + '，要换掉它请点「开新分支」或「重新生成」', 'info'); } catch (e) { }
-    try {
-        if (rerollBannerHideTimer) clearTimeout(rerollBannerHideTimer);
-        rerollBannerHideTimer = setTimeout(() => { rerollBannerHideTimer = null; clearRerollBanner(); }, 9000);
-    } catch (e) { }
+    notifyReroll(shortRerollReason(reason) || '分支异常', 4000);
 }
 function updateRerollStatus() {
     const el = document.getElementById(`${extensionName}_reroll_status`);
@@ -4298,71 +4317,33 @@ function lastAssistantMessageId() {
 }
 
 // ===== 重roll常驻单横幅（v1.37.17）=====
-// 之前每次重roll都新建一条 toastr（4秒自动消失），连续重roll时旧条未消新条又来 → "一条接一条"、
-// 停止按钮也随条消失/重叠 → 用户"点不动"。现在维护**一条** sticky 横幅：X/Y 与文案原地更新，
-// 停止按钮常驻同一条内；正常消息通过 / 手动 swipe / 切聊天 / 上限 / 停止时才收起。
-let rerollBannerRef = null;        // 当前横幅（toastr 返回对象，含 .el）
-let rerollBannerHideTimer = null;  // 收起定时器（仅 error/停止态等短暂展示用）
+// 聊天顶部状态条：连续更新文字，保留同一个停止按钮。
+const rerollStatusBar = createRerollStatusBar({ document, onStop: () => window.__kimiStopReroll() });
+let rerollBannerHideTimer = null;
+let rerollBannerReason = '';
 
 function clearRerollBanner() {
-    if (rerollBannerHideTimer) { clearTimeout(rerollBannerHideTimer); rerollBannerHideTimer = null; }
-    if (rerollBannerRef) {
-        try { toastr.clear(rerollBannerRef, true); } catch (e) { }
-        rerollBannerRef = null;
-    }
+    clearTimeout(rerollBannerHideTimer);
+    rerollBannerHideTimer = null;
+    rerollBannerReason = '';
+    rerollStatusBar.clear();
 }
 
-// 主界面横幅提醒：同一条横幅内原地更新（不新建、不堆叠）。
-/** ★W455：所有自动重roll横幅统一带原因（截断、空回、接口失败、兜底…都要说清楚为什么） */
-function rerollReasonText(r, max) {
-    const t = String(r == null ? '' : r).trim();
-    if (!t) return '';
-    const m = Number(max) > 0 ? Number(max) : 70;
-    return t.length > m ? t.slice(0, m) + '…' : t;
-}
-function rerollReasonSuffix(r) {
-    const t = rerollReasonText(r == null || r === '' ? lastRerollReason : r);
-    return t ? '（原因：' + t + '）' : '（原因：未记录）';
-}
-function rerollLastReasonSuffix() {
-    const t = rerollReasonText(lastRerollReason);
-    return '（最后原因：' + (t || '未记录') + '）';
+function showRerollProgress(detail, region = '') {
+    clearTimeout(rerollBannerHideTimer);
+    rerollBannerHideTimer = null;
+    if (!region || detail) rerollBannerReason = shortRerollReason(detail);
+    const text = ['重 Roll ' + autoRerollCount + '/' + settings.autoRerollLimit, rerollBannerReason, region.toUpperCase()]
+        .filter(Boolean).join(' · ');
+    rerollStatusBar.show(text, !settings.rerollPaused && !settings.rerollLockOn);
 }
 
-function notifyReroll(msg, level = 'warning') {
-    try {
-        if (typeof toastr === 'undefined') return;
-        if (rerollBannerHideTimer) { clearTimeout(rerollBannerHideTimer); rerollBannerHideTimer = null; }
-        /* ★W106 ①（作者原话："锁住的提示横幅里面怎么有个暂停 去掉呀"）：锁住 = 什么都停了（5 个勾选
-           已暂存并全关），横幅里再给一颗「停止」既矛盾又没意义 ⇒ 与"已暂停"同一条口径：**不画那颗按钮**。
-           （没暂停、没锁住的正常态照旧画；`__kimiStopReroll` 与它的事件委托一个字没动。） */
-        const btn = (settings.rerollPaused || settings.rerollLockOn) ? '' : `<button type="button" class="kimi-reroll-btn" style="display:inline-flex;align-items:center;gap:4px"><span style="display:inline-flex">${__kimiSvgIcon('fa-pause', 'currentColor')}</span>停止</button>`;
-        const html = msg + btn;
-        const $cur = rerollBannerRef ? $(rerollBannerRef.el || rerollBannerRef) : null;
-        if ($cur && $cur.length && $cur.is(':visible')) {
-            // 已存在 → 原地更新文案与样式（error/warning/info/success 仅换配色 class）
-            $cur.find('.toast-message').html(html);
-            $cur.removeClass('toast-error toast-warning toast-info toast-success')
-                .addClass('toast-' + (level === 'success' ? 'success' : level === 'info' ? 'info' : level === 'error' ? 'error' : 'warning'));
-        } else {
-            const opts = { timeOut: 0, extendedTimeOut: 0, closeButton: true, escapeHtml: false, newestOnTop: true,
-                onHidden: () => { if (rerollBannerRef) rerollBannerRef = null; } };
-            if (level === 'error') rerollBannerRef = toastr.error(html, '重roll', opts);
-            else if (level === 'success') rerollBannerRef = toastr.success(html, '重roll', opts);
-            else if (level === 'info') rerollBannerRef = toastr.info(html, '重roll', opts);
-            else rerollBannerRef = toastr.warning(html, '重roll', opts);
-        }
-        // error 态（已达上限等）→ 短暂展示后自动收起，不占屏
-        if (level === 'error') {
-            rerollBannerHideTimer = setTimeout(() => { rerollBannerHideTimer = null; clearRerollBanner(); }, 4000);
-        }
-    } catch (e) { /* toastr 不可用时静默 */ }
+function notifyReroll(text, duration) {
+    clearTimeout(rerollBannerHideTimer);
+    rerollBannerReason = '';
+    rerollStatusBar.show(text, false);
+    rerollBannerHideTimer = setTimeout(clearRerollBanner, duration);
 }
-
-// 横幅「⏹ 停止」按钮：委托绑定（横幅内容原地更新后依然有效），不依赖内联 onclick。
-$(document).off('click.kimiRerollStop').on('click.kimiRerollStop', '.kimi-reroll-btn', function () {
-    window.__kimiStopReroll();
-});
 
 // 停止自动重roll（横幅按钮 / 悬浮球 / 拓展菜单 / 输入框旁共用）。手动 swipe/regenerate 会恢复。
 window.__kimiStopReroll = () => {
@@ -4375,9 +4356,7 @@ window.__kimiStopReroll = () => {
     saveSettingsDebounced();
     // v1.11.49：立即停止当前生成（复用 ST 停止逻辑，和手动点 ST 自带停止按钮一致）
     try { stopGeneration(); } catch (e) { console.warn('[余温工具箱] 停止当前生成失败:', e); }
-    // 横幅原地切到已停止文案，短暂展示后收起（不是新弹一条）
-    notifyReroll('⏹ 已停止自动重roll（点「开新分支」或「重新生成」会恢复；只切旧分支查看不会）', 'info');
-    rerollBannerHideTimer = setTimeout(() => { rerollBannerHideTimer = null; clearRerollBanner(); }, 2600);
+    notifyReroll('已停止', 2600);
 };
 
 /** ★★W105b（作者 2026-10-06 深夜）：「一键锁住重roll / 一键还原」。
@@ -4479,8 +4458,7 @@ function toggleRerollLock() {
             settings.rerollLockOn = true;
             vertexRegionRetry.reset();
             try { applyRerollSwitchChange(); } catch (e) { }   // ★W66 同款：勾选被关掉 ⇒ 在飞的待办当场作废 + 横幅收掉
-            notifyReroll('🔒 重roll 已暂时关掉（点「还原重roll」一键恢复你上次的勾选）', 'info');
-            rerollBannerHideTimer = setTimeout(() => { rerollBannerHideTimer = null; clearRerollBanner(); }, 2600);
+            notifyReroll('已暂停', 2600);
         } else {
             const s = rerollLockSnapShapeOk(settings.rerollLockSnap) ? settings.rerollLockSnap : null;
             settings.rerollOnEnglishThinking = s ? !!s.english : false;
@@ -4493,8 +4471,7 @@ function toggleRerollLock() {
             //   这条解锁路径必须跟着走；锁存/还原两条路都核过：锁存 `=== true` 捕获、还原走这里）。
             settings.rerollOnBodyMarker = s ? (typeof s.bodymarker === 'boolean' ? s.bodymarker : defaultSettings.rerollOnBodyMarker) : false;
             settings.rerollLockOn = false;
-            notifyReroll('🔓 重roll 已还原到你上次的勾选', 'info');
-            rerollBannerHideTimer = setTimeout(() => { rerollBannerHideTimer = null; clearRerollBanner(); }, 2600);
+            notifyReroll('已恢复', 2600);
         }
         saveSettingsDebounced();
         applyRerollLockUI();
@@ -9030,7 +9007,7 @@ window.__ywDebug = {
     updateAutoStopExplain,                                         // ★W113：说明句（探针可直接重算/读数）
     applyRerollLockUI, toggleRerollLock,                           // ★W105b：重roll一键锁（探针可直接驱动/校准 UI）
     getRerollCount: () => autoRerollCount,
-    notifyReroll, clearRerollBanner, getBannerRef: () => rerollBannerRef,
+    notifyReroll, clearRerollBanner, getBannerRef: () => document.querySelector('#kimi-reroll-status-bar:not([hidden])'),
     // 注入链纯函数
     injectSeed, applyCotByMode, buildSeed, resolveTemplate, upsertYamlTopKey,
     // 词汇替换纯函数
@@ -10027,6 +10004,8 @@ function hideYuwenFoldEnvelope(fold) {
 }
 
 const YUWEN_FOLD_STYLE = `
+/* Keep the rendered frame full width while the helper updates the source button. */
+#chat.kimi-tt-frontend-render .TH-render:has(> iframe[id^="TH-message--"]){display:block;max-width:100%}
 #chat.kimi-tt-frontend-render .TH-render:has(> iframe[id^="TH-message--"]) > .TH-collapse-code-block-button{display:none!important}
 /* TT morphs the latest reply while reading; its transient geometry must not anchor the chat. */
 body[data-generating="true"] #chat.kimi-tt-ywcot-stable > .mes.last_mes .mes_text:has(details:is(.custom-ywcot,.ywcot)[open]) {
@@ -10399,7 +10378,6 @@ function stopReasoningTimer() {
     document.querySelectorAll('.kimi-thinking-timer').forEach(n => n.remove());
 }
 
-const rerollBtnCSS = '.kimi-reroll-btn{margin-left:8px;padding:2px 8px;border-radius:4px;border:1px solid rgba(255,255,255,.3);background:transparent;color:inherit;cursor:pointer;font-size:.85em;}.kimi-reroll-btn:hover{background:rgba(255,255,255,.1);}';
 // ★W105b：重roll「一键锁住」的锁定态 + 勾选区的锁定观感（颜色全走主题变量/color-mix，浅深两档自适应）
 const rerollLockCSS = '#kimi_reasoning_injector_settings .kimi-btn.kimi-reroll-lock[data-locked="1"]{border-style:dashed;background:color-mix(in srgb, var(--SmartThemeBodyColor,#888) 15%, transparent);}'
     + '#kimi_reasoning_injector_settings .kimi-reroll-lock-box{transition:opacity .15s ease;}'
@@ -10471,7 +10449,7 @@ eventSource.on(event_types.MESSAGE_RECEIVED, (id, type) => {
         if (rerollReasonSwitchOn(earlyRerollReason) && autoRerollCount < settings.autoRerollLimit && !rerollFiredThisGen) {
             rerollFiredThisGen = true;
             console.log(`[余温工具箱] 流式截断后自动重roll（连续${autoRerollCount}/${settings.autoRerollLimit}），消息#${rerollId}`);
-            notifyReroll(`🔄 流式截断重roll 连续 ${autoRerollCount}/${settings.autoRerollLimit}${rerollReasonSuffix(earlyRerollDetail || '流式命中')}`);
+            showRerollProgress(earlyRerollDetail || '截断');
             updateRerollStatus();
             triggerAutoSwipe(rerollId);
         } else {
@@ -11017,6 +10995,7 @@ eventSource.on(event_types.GENERATION_STARTED, (type, opts, dryRun) => {
     const fromAutoRoll = pendingSwipeConfirm >= 0;
     cancelRerollTasks();
     genStartSeq++;                  // v1.37.56：真实生成序号 +1（自动 swipe 用它判断"是否已有新生成在跑"）
+    rerollRequestFailure = undefined;
     vertexRegionRetry.onStart(rerollScope(), fromAutoRoll);
     captureGenerationOutput(type);
     abortCheckAt.clear();
@@ -11137,7 +11116,7 @@ setInterval(() => {
         rerollFiredThisGen = true;
         console.log(`[余温工具箱] 卡死看门狗：空楼层 + 没有生成在跑 → 再切一次（连续 ${autoRerollCount}/${settings.autoRerollLimit}）`);
         lastRerollReason = '之前自动重roll没成功：12 秒内没有生成在跑、最后一条仍是空占位 → 再切一次';
-        notifyReroll(`🔄 卡住兜底：再切一次分支（连续 ${autoRerollCount}/${settings.autoRerollLimit}）${rerollReasonSuffix(lastRerollReason)}`);
+        showRerollProgress('分支未切换');
         updateRerollStatus();
         triggerAutoSwipe(rid);
     } catch (e) { }
@@ -11197,7 +11176,7 @@ eventSource.on(event_types.GENERATION_ENDED, () => {
             if (rerollReasonSwitchOn(earlyRerollReason) && autoRerollCount < settings.autoRerollLimit && !rerollFiredThisGen) {
                 rerollFiredThisGen = true;
                 console.log(`[余温工具箱] 流式截断后自动重roll（GENERATION_ENDED 兜底，连续${autoRerollCount}/${settings.autoRerollLimit}），消息#${targetId}`);
-                notifyReroll(`🔄 流式截断重roll 连续 ${autoRerollCount}/${settings.autoRerollLimit}${rerollReasonSuffix(earlyRerollDetail || '流式命中')}`);
+                showRerollProgress(earlyRerollDetail || '截断');
                 updateRerollStatus();
                 if (targetId >= 0) triggerAutoSwipe(targetId);
             } else {
@@ -11408,6 +11387,7 @@ document.addEventListener('click', (e) => {
 eventSource.on(event_types.CHAT_CHANGED, () => {
     cancelRerollTasks();
     vertexRegionRetry.clearPending();
+    rerollRequestFailure = undefined;
     generationOutput = null;
     genStartSeq++;
     lastGenManuallyStopped = false;
@@ -13363,7 +13343,6 @@ const storeBuild = 'v2.2.138';
     window.__kimiBindCardMemory = bindCardMemory;
     connectChatObserver();
     if (!$('#kimi-settings-style').length) $('<style id="kimi-settings-style">' + KIMI_SETTINGS_CSS + KIMI_MAIN_MENU_CSS + '</style>').appendTo('head');
-    if (!$('#kimi-reroll-btn-style').length) $('<style id="kimi-reroll-btn-style">' + rerollBtnCSS + '</style>').appendTo('head');
     if (!$('#kimi-reroll-lock-style').length) $('<style id="kimi-reroll-lock-style">' + rerollLockCSS + '</style>').appendTo('head');
 
     $("#" + extensionName + "_chk_upd").on("click", function () { manualCheckUpdate(this); });

@@ -23,7 +23,7 @@ function sameChat(a, b) {
 }
 
 export function ttVertexPvpStatus(text) {
-    const notice = /^\s*\[API\s*(?:Error|错误)\]\s*[:：]?\s*Google Vertex AI endpoint failed with status (400|429)\s*:/i.exec(text);
+    const notice = /^\s*\[API\s*(?:Error|错误)\]\s*[:：]?\s*(?:\\[ \t]*\r?\n\s*)?Google Vertex AI endpoint failed with status (400|429)\s*:/i.exec(text);
     return notice ? Number(notice[1]) : 0;
 }
 
