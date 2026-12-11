@@ -41,7 +41,7 @@ import {
   TOOLBOX_FLAG_RESET_STYLE,
   TOOLBOX_FLAG_NO_USER_HISTORY,
   TOOLBOX_FLAG_KEYS,
-} from './preset-control-defs.js?b=v1.4.53';
+} from './preset-control-defs.js?b=v1.4.54';
 import { readEditableLengthRule, replaceLengthRule } from './preset-length.js?b=v1.0.1';
 import { readStyleTags, openStyleTagsDialog } from './preset-style-tags.js?b=v1.0.1';
 import {
@@ -765,7 +765,6 @@ export const PRESET_CONTROLS_CSS = `
 .ywpc-entry-tool[data-ywpc-action="layout-open"]::before{content:'▦'}
 .ywpc-prompt-edit{font:inherit;cursor:pointer}
 .ywpc-split{display:flex}
-.ywpc-root .ywpc-split .ywpc-style-tag-config{flex:0 0 22px;padding:0;justify-content:center;border:0;background:transparent}
 .ywpc-option-edit{display:flex;align-items:stretch;min-width:0}
 .ywpc-option-edit>.ywpc-seg-btn{flex:1;min-width:0}
 .ywpc-option-edit>.ywpc-option-pencil,.ywpc-word-edit-label>.ywpc-option-pencil{
@@ -3575,7 +3574,6 @@ export function createPresetControls(deps = {}) {
      - 后面拨钮保持原有写入路径（applyToggle / writeToolboxFlag）；
      - 布局编辑/钉选/正文选条目时点击仍走各自原操作，绝不导航（见 onRootClick /
        pinCandidateFromTarget）。普通控件不经过这里，仍是整卡单按钮。 */
-  const INJECTION_SECTION_NIAH = 'wrap4a';
   const INJECTION_SECTION_RAND_HEAD = 'rand_head';
 
   function canOpenInjectionSection() {
@@ -4349,20 +4347,16 @@ export function createPresetControls(deps = {}) {
     const realName = realNameFor(m, id);
     const reason = !present ? '当前预设没有这项' : (!ordinary ? '系统条目，不可切换' : '');
     const label = customLabel || (fixed ? shortLabelFor(id) : realName);
-    const styleTags = compact && id === ID.wStyleAuto;
-    if (styleTags) {
-      /* 文风标签的独立配置箭头仍可进入 TAG 面板。 */
+    if (compact && id === ID.wStyleAuto) {
       card.classList.add('ywpc-split');
-      const section = styleTags ? STYLE_TAG_SECTION : INJECTION_SECTION_NIAH;
-      const nav = makeInjectionNavButton(section, {
+      const nav = makeInjectionNavButton(STYLE_TAG_SECTION, {
         kind: 'prompt',
         id,
-        label: styleTags ? STYLE_TAG_LABEL : label,
+        label: STYLE_TAG_LABEL,
         realName,
         sub: usable ? '' : reason,
         missing: !usable,
-        navTitle: styleTags ? '打开文风TAG设置' : '打开工具箱「塞小说防道歉」设置',
-        focusKey: 'nav:' + section,
+        navTitle: '打开文风TAG设置',
       });
       const swBtn = makeSplitSwitchButton({
         'data-ywpc-toggle': id,
@@ -4379,11 +4373,6 @@ export function createPresetControls(deps = {}) {
        钉首页时另生成 pin.uid，两者不混用。并列卡挂在外层 wrapper 上，
        导航/拨钮两颗按钮都能被钉选识别。 */
       if (sourceUid) card.setAttribute('data-ywpc-source-uid', String(sourceUid));
-      const edit = promptEditButton(m, [id], STYLE_TAG_LABEL, 'ywpc-nav-btn');
-      const main = nav.querySelector('.ywpc-toggle-main');
-      if (main) append(edit, main);
-      nav.classList.add('ywpc-style-tag-config');
-      append(card, edit);
       append(card, nav);
       append(card, swBtn);
     } else {
