@@ -1,4 +1,4 @@
-export const HISTORY_EDITOR_VERSION = '1.0.5';
+export const HISTORY_EDITOR_VERSION = '1.0.6';
 
 const asText = value => typeof value === 'string' ? value : '';
 const lf = text => text.replace(/\r\n?/g, '\n');
@@ -282,7 +282,7 @@ export async function projectHistoryEdit(raw, filtered, replacement, apply, crea
     return mapped ?? projectSourceParagraph(raw,filtered,replacement,apply,target);
 }
 
-export function createHistoryAccess({ host, regex, tauri, doc = document, toolSupport, groupId, nsfwPolicy, stripHistory, createDiff }) {
+export function createHistoryAccess({ host, regex, tauri, doc = document, toolSupport, groupId, nsfwPolicy, stripHistory, filterMutterPrompt, createDiff }) {
     const key = () => host.getCurrentChatId?.();
     const busy = () => Boolean(host.isGenerating?.() || host.is_send_press || host.streamingProcessor
         || doc.querySelector('#chat .edit_textarea'));
@@ -318,7 +318,9 @@ export function createHistoryAccess({ host, regex, tauri, doc = document, toolSu
         return inputs.map(input => regex.getRegexedString(input.rawString, input.placement, input.params));
     };
     function outgoingText(row, text, policy) {
-        const message = { role: row.isUser ? "user" : "assistant", content: asText(text) };
+        const floor = { ...row.message, mes: asText(text) };
+        filterMutterPrompt?.([floor]);
+        const message = { role: row.isUser ? "user" : "assistant", content: floor.mes };
         if (policy !== "history") stripHistory?.([message]);
         return message.content;
     }

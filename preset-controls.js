@@ -18,6 +18,8 @@ import {
   CHARACTER_ID,
   LENGTH_PROMPT_ID,
   STORE_PROMPT_ALIASES,
+  OFFICIAL_NAME_VARIANTS,
+  OFFICIAL_BODY_IDS,
   ID,
   SECTIONS,
   SECTION_ORDER,
@@ -41,7 +43,7 @@ import {
   TOOLBOX_FLAG_RESET_STYLE,
   TOOLBOX_FLAG_NO_USER_HISTORY,
   TOOLBOX_FLAG_KEYS,
-} from './preset-control-defs.js?b=v1.4.54';
+} from './preset-control-defs.js?b=v1.4.57';
 import { readEditableLengthRule, replaceLengthRule } from './preset-length.js?b=v1.0.1';
 import { readStyleTags, openStyleTagsDialog } from './preset-style-tags.js?b=v1.0.1';
 import {
@@ -150,6 +152,24 @@ const PROMPT_CONTENT_DRAFT_LIMIT = 24;
 const THEATER_CHILD_SET = new Set(THEATER_CHILDREN);
 const FIXED_SET = new Set(FIXED_SHORTCUT_IDS);
 const KNOWN_ID_SET = new Set(ALL_KNOWN_IDS);
+const reservedAliasIds = new Map(STORE_PROMPT_ALIASES.map(alias => [alias.actual, alias.canonical]));
+function comparablePromptName(name) {
+  const trimmed = name.trim();
+  return trimmed.slice(emojiPrefix(trimmed).length).replace(/\s+/gu, '');
+}
+const canonicalByExactName = new Map();
+const canonicalByPlainName = new Map();
+function indexPromptName(index, key, id) {
+  if (key && (!index.has(key) || index.get(key) !== id)) index.set(key, index.has(key) ? null : id);
+}
+for (const id of ALL_KNOWN_IDS) {
+  const names = [PROMPT_NAMES[id], OFFICIAL_NAME_VARIANTS[id]].map(name => name?.trim());
+  for (const name of new Set(names)) {
+    if (!name) continue;
+    indexPromptName(canonicalByExactName, name, id);
+    indexPromptName(canonicalByPlainName, comparablePromptName(name), id);
+  }
+}
 const NON_TOGGLE_ID_SET = new Set(['main','nsfw','jailbreak','chatHistory','worldInfoBefore','worldInfoAfter','personaDescription','charDescription','charPersonality','scenario','dialogueExamples','enhanceDefinitions']);
 /* 工具箱 flag 控件：只认显式白名单；它们不是预设条目，不进入 prompt_order。 */
 const TOOLBOX_FLAG_SET = new Set(TOOLBOX_FLAG_KEYS);
@@ -2432,6 +2452,18 @@ export function createPresetControls(deps = {}) {
     return { ...saved, sections: outSections, removedControls: [...removedRefs] };
   }
 
+  const bodyIdCache = new WeakMap();
+  function officialBodyId(prompt) {
+    const content = prompt.content;
+    if (typeof content !== 'string' || !content || typeof deps.sha256 !== 'function') return null;
+    const cached = bodyIdCache.get(prompt);
+    if (cached && cached.content === content) return cached.id;
+    const digest = deps.sha256(content.replace(/\r\n?/g, '\n').trim());
+    const id = OFFICIAL_BODY_IDS[digest] || null;
+    bodyIdCache.set(prompt, { content, id });
+    return id;
+  }
+
   function buildModel() {
     const oai = safeCall(deps.getOaiSettings, null);
     const scenario = findScenario(oai);
@@ -2463,31 +2495,35 @@ export function createPresetControls(deps = {}) {
     }
 
     const actualIds = Object.create(null);
-    const promptIdCounts = new Map(), orderIdCounts = new Map(), promptsByName = new Map();
+    const promptIdCounts = new Map(), orderIdCounts = new Map(), namedMatches = new Map();
     for (const prompt of prompts || []) {
       if (!prompt || typeof prompt.identifier !== 'string') continue;
       promptIdCounts.set(prompt.identifier, (promptIdCounts.get(prompt.identifier) || 0) + 1);
       const exactName = typeof prompt.name === 'string' ? prompt.name.trim() : '';
-      if (exactName) {
-        if (!promptsByName.has(exactName)) promptsByName.set(exactName, []);
-        promptsByName.get(exactName).push(prompt);
+      const plainName = comparablePromptName(exactName);
+      const nameIndex = canonicalByExactName.has(exactName) ? canonicalByExactName : canonicalByPlainName;
+      const key = nameIndex === canonicalByExactName ? exactName : plainName;
+      const nameId = nameIndex.get(key);
+      const bodyId = KNOWN_ID_SET.has(prompt.identifier) ? null : officialBodyId(prompt);
+      // 名称与正文指向不同条目，或名称自身有歧义：两边都不按弱线索绑定。
+      if (bodyId && nameIndex.has(key) && bodyId !== nameId) {
+        if (nameId) namedMatches.set(nameId, null);
+        namedMatches.set(bodyId, null);
+        continue;
       }
+      const canonical = nameId || bodyId;
+      if (canonical) namedMatches.set(canonical, namedMatches.has(canonical) ? null : prompt);
     }
     for (const row of Array.isArray(scenario?.order) ? scenario.order : []) {
       if (row && typeof row.identifier === 'string') orderIdCounts.set(row.identifier, (orderIdCounts.get(row.identifier) || 0) + 1);
-    }
-    const definitionsByName = new Map();
-    for (const canonical of ALL_KNOWN_IDS) {
-      const exactName = String(PROMPT_NAMES[canonical] || '').trim();
-      if (!exactName) continue;
-      if (!definitionsByName.has(exactName)) definitionsByName.set(exactName, []);
-      definitionsByName.get(exactName).push(canonical);
     }
     const claimed = new Set();
     function bindFallback(canonical, prompt) {
       if (promptById.has(canonical) || orderIdCounts.has(canonical)) return false;
       if (!prompt || !isOrdinaryPrompt(prompt)) return false;
       const actual = prompt.identifier;
+      const aliasOwner = reservedAliasIds.get(actual);
+      if (aliasOwner && aliasOwner !== canonical) return false;
       if (KNOWN_ID_SET.has(actual) || claimed.has(actual) || promptIdCounts.get(actual) !== 1
         || orderIdCounts.get(actual) !== 1 || !hasOwn(orderMap, actual)) return false;
       actualIds[canonical] = actual;
@@ -2502,11 +2538,9 @@ export function createPresetControls(deps = {}) {
       const prompt = promptById.get(alias.actual);
       if (prompt && String(prompt.name || '').trim() === alias.name.trim()) bindFallback(alias.canonical, prompt);
     }
-    // 仅内置定义可按完整准确名字兜底；不去emoji、不去副本/旧版/数字后缀，不改真实预设。
-    for (const [exactName, definitions] of definitionsByName) {
-      if (definitions.length !== 1) continue;
-      const matches = promptsByName.get(exactName) || [];
-      if (matches.length === 1) bindFallback(definitions[0], matches[0]);
+    // 对唯一且有效的候选绑定当前编号；重复、冲突或缺少顺序时不猜。
+    for (const [canonical, prompt] of namedMatches) {
+      if (prompt) bindFallback(canonical, prompt);
     }
     const wordPrompt = promptById.get(LENGTH_PROMPT_ID) || null;
     let wordState = 'missing';
