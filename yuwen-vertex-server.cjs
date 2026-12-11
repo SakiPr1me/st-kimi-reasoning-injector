@@ -9,7 +9,8 @@ const { pipeline } = require('node:stream/promises');
 
 const info = { id: 'yuwen-vertex', name: '余温 Vertex 支持', description: 'Vertex service account routing and Gemini 4 thinking levels' };
 const protocol = 1;
-const componentVersion = 2;
+const componentVersion = 3;
+const textToolName = 'yuwen_reply_text';
 const modelPattern = /^gemini-4-(carbon|argon|hydrogen|neon)(?:-cyber-permissive)?$/;
 const regionPattern = /^(?:global|us|eu|[a-z]+(?:-[a-z]+)+[0-9]+)$/;
 
@@ -23,6 +24,7 @@ function readTarget(body) {
         model: body.model, region, stream: body.stream === true,
         level: ['LOW', 'MEDIUM', 'HIGH'].includes(level) || (level === 'XHIGH' && ['hydrogen', 'neon'].includes(family)) ? level : '',
         includeThoughts: body.include_reasoning === true,
+        streamTextTool: body.yw_tool_text_stream === true,
     };
 }
 
@@ -36,7 +38,19 @@ function googleUrl(target, project) {
         + '/locations/' + region + '/publishers/google/models/' + target.model + ':' + endpoint;
 }
 
+function isOnlyTextTool(tools) {
+    if (!Array.isArray(tools) || tools.length !== 1 || !tools[0] || Object.keys(tools[0]).length !== 1) return false;
+    const declarations = tools[0].function_declarations ?? tools[0].functionDeclarations;
+    return Array.isArray(declarations) && declarations.length === 1 && declarations[0]?.name === textToolName;
+}
+
 function configureThinking(body, target) {
+    const calling = body.toolConfig?.functionCallingConfig;
+    if (target.stream && target.streamTextTool && calling?.mode === 'ANY'
+        && Array.isArray(calling.allowedFunctionNames) && calling.allowedFunctionNames.length === 1
+        && calling.allowedFunctionNames[0] === textToolName && isOnlyTextTool(body.tools)) {
+        calling.streamFunctionCallArguments = true;
+    }
     if (!body.generationConfig || typeof body.generationConfig !== 'object') body.generationConfig = {};
     const previous = body.generationConfig.thinkingConfig;
     const config = { ...previous, includeThoughts: target.includeThoughts };

@@ -42,8 +42,9 @@ import {
   TOOLBOX_FLAG_RAND_NAME,
   TOOLBOX_FLAG_RESET_STYLE,
   TOOLBOX_FLAG_NO_USER_HISTORY,
+  TOOLBOX_FLAG_TOOL_TEXT,
   TOOLBOX_FLAG_KEYS,
-} from './preset-control-defs.js?b=v1.4.57';
+} from './preset-control-defs.js?b=v1.4.58';
 import { readEditableLengthRule, replaceLengthRule } from './preset-length.js?b=v1.0.1';
 import { readStyleTags, openStyleTagsDialog } from './preset-style-tags.js?b=v1.0.1';
 import {
@@ -79,6 +80,7 @@ export const HOME_FOLD_SETTINGS_KEY = 'presetControlHomeFold';
 export const HOME_DEFAULTS_VERSION_KEY = 'presetControlHomeDefaultsVersion';
 export const COMMON_HIDDEN_SETTINGS_KEY = 'presetControlCommonHidden';
 const HOME_DEFAULTS_VERSION = 13;
+const HOME_TOOL_TEXT = Object.freeze({ flag: TOOLBOX_FLAG_TOOL_TEXT, label: '🛡️实验性防截断' });
 const HOME_NO_USER_HISTORY = Object.freeze({ flag: TOOLBOX_FLAG_NO_USER_HISTORY, label: '不发送过往user输入' });
 const NEW_PRESET_CONTROL_IDS = new Set([ID.wAttraction, ID.wOneSided, ID.wLoveHate, ID.wForcePain, ID.nsfwMischief, ID.wOrganicRelationships, ID.noEndingQuestion]);
 const HOME_THINKING_PIN = Object.freeze({ type: 'combo', key: 'think.model' });
@@ -180,6 +182,7 @@ const TOOLBOX_FLAG_BY_KEY = (() => {
       if (control && control.kind === 'toolboxFlag' && control.flag) map.set(control.flag, control);
     }
   }
+  map.set(HOME_TOOL_TEXT.flag, HOME_TOOL_TEXT);
   map.set(HOME_NO_USER_HISTORY.flag, HOME_NO_USER_HISTORY);
   return map;
 })();
@@ -2090,7 +2093,7 @@ export function createPresetControls(deps = {}) {
   function specialHomePin(pin) {
     return SPECIAL_HOME_PINS.some(item => homePinMatchesDefault(pin, item))
       || (pin.type === 'prompt' && pin.id === ID.summon)
-      || (pin.type === 'toolboxFlag' && pin.key === HOME_NO_USER_HISTORY.flag);
+      || (pin.type === 'toolboxFlag' && [HOME_NO_USER_HISTORY.flag, HOME_TOOL_TEXT.flag].includes(pin.key));
   }
 
   function buildHomeLayout(m, saved) {
@@ -4445,8 +4448,9 @@ export function createPresetControls(deps = {}) {
     const card = createEl(doc, 'div', 'ywpc-shortcut');
     card.setAttribute('data-ywpc-shortcut', 'toolbox:' + flag);
     const stateText = usable ? (on ? '已开启' : '已关闭') : '工具箱开关接口未就绪';
-    if (flag === TOOLBOX_FLAG_RAND_HEAD || flag === TOOLBOX_FLAG_RAND_NAME) {
-      const section = flag === TOOLBOX_FLAG_RAND_NAME ? 'rand_name' : INJECTION_SECTION_RAND_HEAD;
+    const section = { [TOOLBOX_FLAG_RAND_HEAD]: INJECTION_SECTION_RAND_HEAD, [TOOLBOX_FLAG_RAND_NAME]: 'rand_name', [TOOLBOX_FLAG_TOOL_TEXT]: 'tool_text_stream' }[flag];
+    if (section) {
+      const firstVisit = flag === TOOLBOX_FLAG_TOOL_TEXT && m.settings?.toolTextHomeVisited !== true;
       /* 2026-11-15：随机头部 = 前面导航 + 后面拨钮两颗并列按钮；
          前面只导航（deps.openInjectionSection('rand_head')），
          后面拨钮保持 writeToolboxFlag 原写入路径。 */
@@ -4456,17 +4460,18 @@ export function createPresetControls(deps = {}) {
         id: flag,
         label: definition.label || '🎲随机头部',
         realName: definition.label || '随机头部',
-        sub: stateText,
+        sub: firstVisit ? '查看注入设置' : stateText,
         navTitle: '打开工具箱「' + (definition.label || '随机头部') + '」设置',
         focusKey: 'nav:' + section,
       });
+      append(card, nav);
+      if (firstVisit) return card;
       const btn = makeSplitSwitchButton({ 'data-ywpc-toolbox-flag': flag }, {
         focusKey: 'toolbox:' + flag,
         available: usable,
         on,
         switchTitle: (definition.label || '随机头部') + ' · 只这个拨钮改工具箱开关',
       });
-      append(card, nav);
       append(card, btn);
       return card;
     }
@@ -4722,6 +4727,7 @@ export function createPresetControls(deps = {}) {
     const history = renderToolboxFlagCard(m, HOME_NO_USER_HISTORY);
     history.setAttribute('data-ywpc-home-history', '1');
     items.push({ key: 'history', label: HOME_NO_USER_HISTORY.label, node: history, width: 6 });
+    items.push({ key: HOME_TOOL_TEXT.flag, label: HOME_TOOL_TEXT.label, node: renderToolboxFlagCard(m, HOME_TOOL_TEXT), width: 6 });
     const byKey = new Map(items.map(item => [item.key, item]));
     const saved = m.settings?.presetControlSpecialOrder?.[m.layoutKey];
     const order = Array.isArray(saved) ? saved : [];

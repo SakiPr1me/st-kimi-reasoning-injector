@@ -6,7 +6,7 @@
      本文件里的 enabled 一律不写死。
    ========================================================================== */
 
-export const PRESET_CONTROLS_VERSION = '1.4.57';
+export const PRESET_CONTROLS_VERSION = '1.4.58';
 export const CHARACTER_ID = 100001;
 export const LENGTH_PROMPT_ID = 'e54f6cda-5eee-421c-921f-1bb405f9e968';
 export const LENGTH_PROMPT_NAME = '🔢字数要求';
@@ -25,7 +25,8 @@ export const TOOLBOX_FLAG_RAND_HEAD = 'randHeadEnabled';
 export const TOOLBOX_FLAG_RAND_NAME = 'randNameEnabled';
 export const TOOLBOX_FLAG_RESET_STYLE = 'resetStyleRegex';
 export const TOOLBOX_FLAG_NO_USER_HISTORY = 'noUserHistoryRegex';
-export const TOOLBOX_FLAG_KEYS = Object.freeze([TOOLBOX_FLAG_RAND_HEAD, TOOLBOX_FLAG_RESET_STYLE, TOOLBOX_FLAG_RAND_NAME, TOOLBOX_FLAG_NO_USER_HISTORY]);
+export const TOOLBOX_FLAG_TOOL_TEXT = 'toolTextStream';
+export const TOOLBOX_FLAG_KEYS = Object.freeze([TOOLBOX_FLAG_RAND_HEAD, TOOLBOX_FLAG_RESET_STYLE, TOOLBOX_FLAG_RAND_NAME, TOOLBOX_FLAG_NO_USER_HISTORY, TOOLBOX_FLAG_TOOL_TEXT]);
 
 export const ID = Object.freeze({
   // 常用

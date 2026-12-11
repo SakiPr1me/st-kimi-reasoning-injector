@@ -1,5 +1,5 @@
 import { extension_settings } from "../../../extensions.js";
-import { canUseVertexSupportRequest, vertexSupportHealth, vertexSupportGenerate, loadVertexInstallers } from "./yuwen-vertex-ui.js?b=v1.46.498";
+import { canUseVertexSupportRequest, vertexSupportHealth, vertexSupportGenerate, loadVertexInstallers } from "./yuwen-vertex-ui.js?b=v1.46.526";
 import { saveSettings, saveSettingsDebounced, substituteParams, eventSource, event_types, messageFormatting, stopGeneration, Generate, getRequestHeaders, is_send_press, saveChatConditional, appendMediaToMessage, addCopyToCodeBlocks, extractMessageBias, removeMacros, showSwipeButtons } from "../../../../script.js";
 // ★W142 旧版酒馆兼容：同上那句**不再**命名导入 `ensureSwipes` —— 它是 ST 1.15.0 才有的导出，
 //   命名导入会在**链接期**（模块体执行之前）把整个插件炸掉（作者 2026-10-14 报的"拓展里看不到、管理拓展里还在"）。
@@ -25,12 +25,12 @@ import { createSchemeSwitcher } from './scheme-api.js?b=v1.0.0';
 import { createSelfUpdater } from './self-update.js?b=v1.0.0';
 import { createControlCenter } from './control-center.js?b=v1.3.40';
 import { createHistoryAccess, createHistoryEditor, historyMarkdown } from './history-editor.js?b=v1.0.6';
-import { createPresetControls } from './preset-controls.js?b=v1.4.57';
+import { createPresetControls } from './preset-controls.js?b=v1.4.58';
 import { createTalkFloors } from './talk-floors.js?b=v1.1.1';
 import { createCompanion, COMPANION_DEFAULTS } from './companion.js?b=v1.3.4';
 import { applyConsoleHomeDefaults, HOME_ACTION_FAVORITES, HOME_SCHEME_IDS } from './console-home-defaults.js?b=v1.0.2';
 import { getChatCompletionPreset } from '../../../openai.js';
-import { ID as YW_PRESET_ID, TOOLBOX_FLAG_NO_USER_HISTORY } from './preset-control-defs.js?b=v1.4.57';
+import { ID as YW_PRESET_ID, TOOLBOX_FLAG_NO_USER_HISTORY, TOOLBOX_FLAG_TOOL_TEXT } from './preset-control-defs.js?b=v1.4.58';
 import { placeAfter, syncLinkedSetting, resolveChainFamily, planChainInjectionLink, selectStrictPromptScenario, resolveNsfwPresetLink, nsfwLinkSignature, shouldApplyNsfwLink, clearNsfwLinkState, applyNsfwDefaults, applyNsfwLink, applyNsfwMaster, planNsfwMasterAction, NSFW_SEND_POLICIES, NSFW_PROMPT_ID, NSFW_PROMPT_ALIAS_ID } from './console-linked-controls.js?b=v1.0.5';
 
 
@@ -388,7 +388,7 @@ function ywEnsureSwipesFallback(message) {
 /* ★W279b（2026-10-29 · 作者口令"推送记得升版本"）：1.46.147 → **1.46.148**（随 W279a 戳补救一起推；自更新触发靠本号 + manifest 成对升） */
 /* ★W288（2026-11-04 · 作者报「完整生成后又自己重来，横幅挂着 这次没生成出内容」）：1.46.148 → **1.46.149**
    （修 800ms 失败检查不取消 ⇒ 新一代开始后被旧定时器误判；见下方 __genSeq 注释） */
-const PLUGIN_VERSION = '1.46.525'; // 与 manifest.json version 同步。
+const PLUGIN_VERSION = '1.46.530'; // 与 manifest.json version 同步。
 const { RegexProvider, runRegexScript } = ST_Regex;
 console.log("[余温工具箱] v" + PLUGIN_VERSION + " 已加载（中/英/韩；兼容 ST 1.13 起（1.13.0 / 1.13.5 / 1.14.0 / …/ 1.19 逐档实证可加载，见 W142）× 旧WebView；标签修复拆分 tag-fixer.js）");
 const extensionName = "kimi_reasoning_injector";
@@ -422,6 +422,8 @@ const defaultSettings = {
     nameValue: "余小温",      // Name 注入的角色名（可自行填写）
     nameModes: ["reasoning_content", "partial"], // name 应用到哪些注入分支（可多选）
     autoStopEnabled: true,           // 自动截断：检测到标记即停止生成（省token）
+    toolTextStream: false,
+    toolTextHomeVisited: false,
     mutterHideDisplay: true,
     mutterOmitPrompt: true,
     autoStopMarker: '<mutter>',    // 自动截断标记（可自定义，如 <mutter>）
@@ -448,6 +450,7 @@ const defaultSettings = {
     reasoningHeightCss: true,        // 思维链固定高度滚动（默认开：长思维链不撑爆楼层）
     reasoningHeightCssValue: 250,    // 固定高度数值（px，可自定义）
     showTps: true,                   // 楼层 token 数旁显示生成速度（t/s）
+    hideFrontendSourceButton: true,
     yuwenStreamFold: true,           // 正文流式更新时保留余温思维框的开合状态
     keepScrollOnGenerate: false,
     keepScrollDefaultVersion: 1,
@@ -601,7 +604,7 @@ const UI = {
         k3EffortLabel: "Kimi3 思考强度：", k3EffortOff: "off（不注入，用 K3 默认 max）", k3EffortLow: "low（思考快）", k3EffortHigh: "high", k3EffortMax: "max（思考最久）",
         geminiThinkingLabel: "Gemini思考强度",
         geminiThinkingHint: "默认低，手动选择优先。",
-        geminiStSupport: {"title":"启用 ST Vertex 支持","checking":"正在检查这台酒馆…","ready":"现在可以直接选思考档位和在自动重roll里面切区域了~","missing":"复用有效令牌（PVP更快）、允许切换区域（PVP更容易出）、允许传递思考强度（开启预设大思考）\n电脑端下载安装，手机端复制命令进termux安装（左边边缘右滑-new session-粘贴回车）。后重启ST即可。","incompatible":"组件版本不匹配，请重新安装。","unavailable":"暂时查不到状态，重启 ST 后再试一次。","windows":"Windows安装","terminal":"复制 Termux / Linux 命令","copied":"已复制","check":"重新检查","loadError":"无法准备安装文件，请刷新酒馆再试。","cardTitle":"ST Vertex 支持","pendingLabel":"待安装","readyLabel":"已就绪","checkingLabel":"检查中","otherLabel":"待检查","termuxButton":"复制安装命令","termuxCopied":"已复制。到 Termux 新会话粘贴，按回车。","phoneHelp":"手机自己跑 Termux 就复制命令，在 Termux 新会话粘贴并回车。连电脑酒馆就在那台电脑上运行 Windows 安装包。","updateLabel":"已安装 · 有更新","update":"更新复用有效令牌（让你PVP更快），更新完重启ST酒馆就行。","updateWindows":"下载更新","updateTermux":"复制更新命令","updateTerminal":"复制 Termux / Linux 更新命令","manualCopy":"长按下方命令，全选并复制。"},
+        geminiStSupport: {"title":"启用 ST Vertex 支持","checking":"正在检查这台酒馆…","ready":"现在可以直接选思考档位和在自动重roll里面切区域了~","missing":"复用有效令牌（PVP更快）、允许切换区域（PVP更容易出）、允许传递思考强度（开启预设大思考）\n电脑端下载安装，手机端复制命令进termux安装（左边边缘右滑-new session-粘贴回车）。后重启ST即可。","incompatible":"组件版本不匹配，请重新安装。","unavailable":"暂时查不到状态，重启 ST 后再试一次。","windows":"Windows安装","terminal":"复制 Termux / Linux 命令","copied":"已复制","check":"重新检查","loadError":"无法准备安装文件，请刷新酒馆再试。","cardTitle":"ST Vertex 支持","pendingLabel":"待安装","readyLabel":"已就绪","checkingLabel":"检查中","otherLabel":"待检查","termuxButton":"复制安装命令","termuxCopied":"已复制。到 Termux 新会话粘贴，按回车。","phoneHelp":"手机自己跑 Termux 就复制命令，在 Termux 新会话粘贴并回车。连电脑酒馆就在那台电脑上运行 Windows 安装包。","updateLabel":"已安装 · 有更新","update":"更新后可复用有效令牌，并在兼容模型上逐段接收工具正文。安装后重启 ST 生效。","updateWindows":"下载更新","updateTermux":"复制更新命令","updateTerminal":"复制 Termux / Linux 更新命令","manualCopy":"长按下方命令，全选并复制。"},
         geminiThinkingChoices: {"DEFAULT":"不注入","MINIMAL":"极低","LOW":"低","MEDIUM":"中","HIGH":"高","XHIGH":"超高"},
         injectLabel: "注入破限：", injectSettingsTitle: "注入设置", customModelsTitle: "自定义模型", injectStep1: "step 1：中破限·原生思维链夺舍（gemini需要关闭我）", injectStep2: "step 2：强破限·正文输出思维链夺舍（大多数渠道已失效，别选我）",
         injectTitle: "注入（模型/渠道/附加参数）", modelTitle: "模型参数", rerollTitle: "自动重Roll/截断（妙妙方法）", autoStopTitle: "自动截断", beautifyTitle: "思维链", presetUpdTitle: "预设更新器（更新时对比/保存自缝内容）", presetStoreTitle: "条目商店（上传/缝入条目/小剧场收藏）", playFavTitle: "小剧场收藏", playFavNow: "立即打开一次", playFavNotReady: "条目商店还没准备好（正在加载，或者这个包里没有它）—— 过一两秒再点一次。", playFavJumpFail: "商店打开了，但没能打开「收藏记录」—— 在商店里点一下「⭐ 收藏记录」。",
@@ -624,12 +627,14 @@ const UI = {
         rerollWarning: "注意：多个用英文逗号 , 分隔，不区分大小写；玩极端的内容时，容易出现英文思维链，英文思维链大概率道歉，但中文思维链也有道歉几率，只是比较低！你要多关注下手动截断。",
         foldHeightLabel: "思维链区域固定高度滚动", foldHeightHint: "给思维链区域加最大高度 + 滚动条（长思维链不再撑爆楼层；注入等效自定义 CSS）",
         showTpsLabel: "楼层显示生成速度（t/s）", showTpsHint: "在 token 数旁显示每秒 token 数（token 数 ÷ 生成耗时），和 AI 回复计时器同一数据源",
+        hideFrontendSourceLabel: "隐藏「显示前端代码块」按钮",
         yuwenStreamFoldLabel: "流式生成时可展开余温思维链",
         thinkingLive: "思考中 {s}", thinkingDone: "思考 {s}", yuwenFoldClose: "收起",
         miscLabel: "其他功能", keepScrollLabel: "生成完成保持滚动位置", keepScrollHint: "流式收尾时如果聊天往上跳，尝试回到刚才阅读的位置。",
         reasoningTimerLabel: "原生思维链实时计时", reasoningTimerHint: "显示酒馆原生思维链的秒数。",
         yuwenMetricsLabel: "余温思维框显示", yuwenMetricsHint: "Last 是首字到正文开始的用时。Tokens 只估算折起来的笔记。",
         autoStopLabel: "检测到结束标记自动截断",
+        toolTextLabel: "实验性防截断", toolTextHint: "工具传正文，在 Vertex、OpenAI 或兼容的自定义接口上尝试。未测试是否兼容妙妙（应该没问题？等反馈），未测试与其它插件兼容性。", toolTextReady: "已开启，下一条聊天回复会尝试。", toolTextRequested: "这次已请求模型通过工具发送正文。", toolTextConfirmed: "这次已从工具参数收到正文。", toolTextPlain: "这次接口返回了普通正文。", toolTextSkipped: "这次沿用原方式：", toolTextUnavailable: "实验组件未就绪，这次沿用原方式。", toolTextFailed: "这次请求失败或连接中断。", toolTextBlocked: "上游已拦截这次回复。", toolTextRate: "这次接口限流（429）。", toolTextLimit: "这次已达到输出长度上限。", toolTextNonstream: "这次接口没有返回流式正文。", toolTextCancelled: "这次生成已停止。",
         mutterHideDisplay: "聊天里隐藏碎碎念", mutterOmitPrompt: "碎碎念不发送给 AI", mutterFilterHint: "从 &lt;mutter&gt; 隐藏到下一标签或楼层末尾，保留 MVU 等后续模块。工具箱开启时临时接管余温预设的旧「不发送mutter」规则。",
         autoStopMarkerLabel: "截断标记", autoStopFromLabel: "起始标记",
         /* ★W275：标签对勾选（作者 2026-10-29） */
@@ -695,7 +700,7 @@ const UI = {
         k3EffortLabel: "Kimi3 Effort: ", k3EffortOff: "off (no inject, K3 default max)", k3EffortLow: "low (fast thinking)", k3EffortHigh: "high", k3EffortMax: "max (longest thinking)",
         geminiThinkingLabel: "Gemini thinking level",
         geminiThinkingHint: "Defaults to Low. Your selection takes priority.",
-        geminiStSupport: {"title":"Enable ST Vertex support","checking":"Checking this ST server…","ready":"Choose the thinking level here and switch regions in Auto Reroll.","missing":"Reuse valid tokens for faster PVP retries, switch regions for a better chance of getting a reply, and send thinking levels to use extended thinking in presets.\nOn Windows, download and run the installer. On mobile, copy the command and open Termux. Swipe right from the left edge, tap NEW SESSION, paste, and press Enter. Then restart ST.","incompatible":"Component version mismatch. Run the installer again.","unavailable":"Could not check this server. Restart ST and try again.","windows":"Windows installer","terminal":"Copy Termux / Linux command","copied":"Copied","check":"Check again","loadError":"Could not load the installer. Refresh ST and try again.","cardTitle":"ST Vertex support","pendingLabel":"Not installed","readyLabel":"Ready","checkingLabel":"Checking","otherLabel":"Check needed","termuxButton":"Copy install command","termuxCopied":"Copied. Paste in a new Termux session and press Enter.","phoneHelp":"If ST runs in Termux on this phone, copy and paste the command into a new Termux session. If ST runs on a Windows PC, run the installer on that PC.","updateLabel":"Installed · Update available","update":"The current component still works. Update to reduce Google authentication time, then restart ST.","updateWindows":"Download update","updateTermux":"Copy update command","updateTerminal":"Copy Termux / Linux update command","manualCopy":"Long-press the command below, select all, and copy."},
+        geminiStSupport: {"title":"Enable ST Vertex support","checking":"Checking this ST server…","ready":"Choose the thinking level here and switch regions in Auto Reroll.","missing":"Reuse valid tokens for faster PVP retries, switch regions for a better chance of getting a reply, and send thinking levels to use extended thinking in presets.\nOn Windows, download and run the installer. On mobile, copy the command and open Termux. Swipe right from the left edge, tap NEW SESSION, paste, and press Enter. Then restart ST.","incompatible":"Component version mismatch. Run the installer again.","unavailable":"Could not check this server. Restart ST and try again.","windows":"Windows installer","terminal":"Copy Termux / Linux command","copied":"Copied","check":"Check again","loadError":"Could not load the installer. Refresh ST and try again.","cardTitle":"ST Vertex support","pendingLabel":"Not installed","readyLabel":"Ready","checkingLabel":"Checking","otherLabel":"Check needed","termuxButton":"Copy install command","termuxCopied":"Copied. Paste in a new Termux session and press Enter.","phoneHelp":"If ST runs in Termux on this phone, copy and paste the command into a new Termux session. If ST runs on a Windows PC, run the installer on that PC.","updateLabel":"Installed · Update available","update":"Update for token reuse and incremental tool replies on compatible models. Restart ST after installation.","updateWindows":"Download update","updateTermux":"Copy update command","updateTerminal":"Copy Termux / Linux update command","manualCopy":"Long-press the command below, select all, and copy."},
         geminiThinkingChoices: {"DEFAULT":"No override","MINIMAL":"Minimal","LOW":"Low","MEDIUM":"Medium","HIGH":"High","XHIGH":"Extra high"},
         injectLabel: "Injection Modes: ", injectSettingsTitle: "Injection settings", customModelsTitle: "Custom models", injectStep1: "step 1: medium jailbreak - native CoT takeover (turn me off for gemini)", injectStep2: "step 2: strong jailbreak - body CoT takeover (defunct on most channels - don't pick me)",
         injectTitle: "Injection (Model / Channel / Extra Params)", modelTitle: "Model Settings", rerollTitle: "Auto Reroll / Truncate (the neat trick)", autoStopTitle: "Auto-Stop", beautifyTitle: "Chain of Thought", presetUpdTitle: "Preset Updater (Compare on Update / Save Stitched Content)", presetStoreTitle: "Entry Store (Upload / Stitch Entries / Theater Favorites)", playFavTitle: "Play favorites", playFavNow: "Open once", playFavNotReady: "The entry store isn't ready yet (still loading, or not included in this build) — try again in a second.", playFavJumpFail: "The store opened but the favorites view did not — click the ⭐ favorites button in the store.",
@@ -718,11 +723,13 @@ const UI = {
         rerollWarning: "Note: separate multiple entries with English commas , ; case-insensitive. With extreme content, an English thinking chain appears easily and almost always means an apology — a Chinese thinking chain can still trigger one, just with lower odds! Keep an eye on manual stop / truncation.",
         foldHeightLabel: "Fixed-height scroll for reasoning", foldHeightHint: "Give the reasoning area a max-height + scrollbar (long CoT won't blow up the message; same as injecting custom CSS)",
         showTpsLabel: "Show generation speed (t/s) on messages", showTpsHint: "Shows tokens per second next to the token counter (tokens ÷ generation time), same data source as the AI reply timer",
+        hideFrontendSourceLabel: "Hide the “Show frontend code block” button",
         yuwenStreamFoldLabel: "Expand Yuwen reasoning while streaming",
         thinkingLive: "Thinking {s}", thinkingDone: "Thought for {s}", yuwenFoldClose: "Collapse", reasoningTimerLabel: "Live native reasoning timer", reasoningTimerHint: "Shows the elapsed time for native reasoning.",
         yuwenMetricsLabel: "Yuwen thinking panel", yuwenMetricsHint: "Last measures from first text to the story. Tokens estimates the folded notes.",
         miscLabel: "Other", keepScrollLabel: "Keep scroll position after generation", keepScrollHint: "ST rebuilds message DOM on finish which snaps the scrollbar to the top; enable to keep your current reading position (restored when streaming ends)",
         autoStopLabel: "Auto-Stop on End Marker",
+        toolTextLabel: "Experimental anti-truncation", toolTextHint: "Tries to send the reply through a tool on Vertex, OpenAI or compatible custom endpoints. Miaomiao (妙妙) compatibility is untested (it should work, but feedback is welcome). Compatibility with other extensions is also untested.", toolTextReady: "Enabled for the next chat reply.", toolTextRequested: "Requested reply text via tool.", toolTextConfirmed: "Received reply text through the tool.", toolTextPlain: "This request returned ordinary text.", toolTextSkipped: "Using the original request: ", toolTextUnavailable: "Transport unavailable. Using the original request.", toolTextFailed: "Request failed or disconnected.", toolTextBlocked: "The provider blocked this reply.", toolTextRate: "Rate limited (429).", toolTextLimit: "Output length limit reached.", toolTextNonstream: "The provider did not return a stream.", toolTextCancelled: "Generation stopped.",
         mutterHideDisplay: "Hide mutter in chat", mutterOmitPrompt: "Omit mutter from AI requests", mutterFilterHint: "Hides &lt;mutter&gt; up to the next tag or the end of the message, preserving MVU and other sections. The toolbox temporarily takes over the old YuWen mutter regex while enabled.",
         autoStopMarkerLabel: "Stop Marker", autoStopFromLabel: "Start Marker",
         autoStopNeedPairLabel: "Prevent false truncation: only cut on a complete tag pair",
@@ -786,7 +793,7 @@ const UI = {
         k3EffortLabel: "Kimi3 강도: ", k3EffortOff: "off (주입 안 함, K3 기본 max)", k3EffortLow: "low (빠른 사고)", k3EffortHigh: "high", k3EffortMax: "max (가장 긴 사고)",
         geminiThinkingLabel: "Gemini 추론 강도",
         geminiThinkingHint: "기본값은 낮음이며 직접 선택한 값이 우선합니다.",
-        geminiStSupport: {"title":"ST Vertex 지원 사용","checking":"ST 상태를 확인하는 중…","ready":"추론 강도를 선택하고 자동 재생성에서 리전을 전환할 수 있습니다.","missing":"유효한 토큰을 재사용해 PVP 재시도 속도를 높이고, 리전을 바꿔 응답을 받을 가능성을 높이며, 추론 강도를 전달해 프리셋의 긴 추론을 사용할 수 있습니다.\nWindows에서는 설치 파일을 실행하고, 휴대폰에서는 명령을 복사하고 Termux를 여세요. 왼쪽 가장자리에서 오른쪽으로 밀어 NEW SESSION을 누른 뒤 붙여넣고 Enter를 누르세요. 설치 후 ST를 다시 시작하세요.","incompatible":"버전이 일치하지 않습니다. 다시 설치하세요.","unavailable":"상태를 확인할 수 없습니다. ST를 재시작한 후 다시 시도하세요.","windows":"Windows 설치","terminal":"Termux / Linux 명령 복사","copied":"복사됨","check":"다시 확인","loadError":"설치 파일을 불러올 수 없습니다. 새로고침하세요.","cardTitle":"ST Vertex 지원","pendingLabel":"설치 필요","readyLabel":"준비됨","checkingLabel":"확인 중","otherLabel":"확인 필요","termuxButton":"설치 명령 복사","termuxCopied":"복사했습니다. Termux 새 세션에 붙여넣고 Enter를 누르세요.","phoneHelp":"이 휴대폰의 Termux에서 ST를 실행 중이면 명령을 복사해 Termux 새 세션에 붙여넣으세요. Windows PC에서 ST를 실행 중이면 해당 PC에서 설치 파일을 실행하세요.","updateLabel":"설치됨 · 업데이트 가능","update":"현재도 사용할 수 있습니다. 업데이트하면 Google 인증 대기 시간이 줄어듭니다. 설치 후 ST를 다시 시작하세요.","updateWindows":"업데이트 다운로드","updateTermux":"업데이트 명령 복사","updateTerminal":"Termux / Linux 업데이트 명령 복사","manualCopy":"아래 명령을 길게 눌러 전체 선택한 뒤 복사하세요."},
+        geminiStSupport: {"title":"ST Vertex 지원 사용","checking":"ST 상태를 확인하는 중…","ready":"추론 강도를 선택하고 자동 재생성에서 리전을 전환할 수 있습니다.","missing":"유효한 토큰을 재사용해 PVP 재시도 속도를 높이고, 리전을 바꿔 응답을 받을 가능성을 높이며, 추론 강도를 전달해 프리셋의 긴 추론을 사용할 수 있습니다.\nWindows에서는 설치 파일을 실행하고, 휴대폰에서는 명령을 복사하고 Termux를 여세요. 왼쪽 가장자리에서 오른쪽으로 밀어 NEW SESSION을 누른 뒤 붙여넣고 Enter를 누르세요. 설치 후 ST를 다시 시작하세요.","incompatible":"버전이 일치하지 않습니다. 다시 설치하세요.","unavailable":"상태를 확인할 수 없습니다. ST를 재시작한 후 다시 시도하세요.","windows":"Windows 설치","terminal":"Termux / Linux 명령 복사","copied":"복사됨","check":"다시 확인","loadError":"설치 파일을 불러올 수 없습니다. 새로고침하세요.","cardTitle":"ST Vertex 지원","pendingLabel":"설치 필요","readyLabel":"준비됨","checkingLabel":"확인 중","otherLabel":"확인 필요","termuxButton":"설치 명령 복사","termuxCopied":"복사했습니다. Termux 새 세션에 붙여넣고 Enter를 누르세요.","phoneHelp":"이 휴대폰의 Termux에서 ST를 실행 중이면 명령을 복사해 Termux 새 세션에 붙여넣으세요. Windows PC에서 ST를 실행 중이면 해당 PC에서 설치 파일을 실행하세요.","updateLabel":"설치됨 · 업데이트 가능","update":"업데이트하면 토큰 재사용과 호환 모델의 도구 응답 스트리밍을 지원합니다. 설치 후 ST를 다시 시작하세요.","updateWindows":"업데이트 다운로드","updateTermux":"업데이트 명령 복사","updateTerminal":"Termux / Linux 업데이트 명령 복사","manualCopy":"아래 명령을 길게 눌러 전체 선택한 뒤 복사하세요."},
         geminiThinkingChoices: {"DEFAULT":"덮어쓰지 않음","MINIMAL":"최소","LOW":"낮음","MEDIUM":"중간","HIGH":"높음","XHIGH":"매우 높음"},
         injectLabel: "주입 모드: ", injectSettingsTitle: "주입 설정", customModelsTitle: "사용자 정의 모델", injectStep1: "step 1: 중간 탈옥·네이티브 CoT 탈취 (gemini는 끄세요)", injectStep2: "step 2: 강한 탈옥·본문 CoT 탈취 (대부분 채널에서 무효 — 고르지 마세요)",
         injectTitle: "주입 (모델/채널/추가 파라미터)", modelTitle: "모델 설정", rerollTitle: "자동 reroll/중단 (꿀팁 방법)", autoStopTitle: "자동 중단", beautifyTitle: "사고 과정", presetUpdTitle: "프리셋 업데이터 (업데이트 시 비교/이어붙인 내용 저장)", presetStoreTitle: "항목 상점 (업로드/항목 이어붙이기/소극장 즐겨찾기)", playFavTitle: "소극장 즐겨찾기", playFavNow: "한 번 열기", playFavNotReady: "항목 상점이 아직 준비되지 않았습니다(불러오는 중이거나 이 빌드에 없음) — 잠시 후 다시 눌러 주세요.", playFavJumpFail: "상점은 열렸지만 즐겨찾기를 열지 못했습니다 — 상점에서 ⭐ 즐겨찾기 버튼을 눌러 주세요.",
@@ -809,11 +816,13 @@ const UI = {
         rerollWarning: "참고: 영문 쉼표 , 로 구분, 대소문자 무시. 극단적인 내용에서는 영어 사고 사슬이 쉽게 나오며 사과 확률이 높지만, 중국어 사고 사슬도 낮은 확률로 사과할 수 있습니다! 수동 중단에도 주의하세요.",
         foldHeightLabel: "사고 영역 고정 높이 스크롤", foldHeightHint: "사고 영역에 최대 높이 + 스크롤바 추가 (긴 CoT가 메시지를 부풀리지 않음; 커스텀 CSS 주입과 동일)",
         showTpsLabel: "메시지에 생성 속도 표시 (t/s)", showTpsHint: "token 수 옆에 초당 token 수 표시 (token 수 ÷ 생성 시간), AI 응답 타이머와 같은 데이터 소스",
+        hideFrontendSourceLabel: "프런트엔드 코드 블록 표시 버튼 숨기기",
         yuwenStreamFoldLabel: "스트리밍 중 여온 사고 과정 펼치기",
         thinkingLive: "사고 중 {s}", thinkingDone: "사고 {s}", yuwenFoldClose: "접기", reasoningTimerLabel: "기본 추론 실시간 타이머", reasoningTimerHint: "기본 추론 시간을 실시간으로 표시합니다.",
         yuwenMetricsLabel: "여온 사고 패널", yuwenMetricsHint: "Last는 첫 글자부터 본문 시작까지의 시간입니다. Tokens는 접힌 노트의 추정 토큰 수입니다.",
         miscLabel: "기타 기능", keepScrollLabel: "생성 완료 후 스크롤 위치 유지", keepScrollHint: "ST는 완료 시 메시지 DOM을 재구성해 스크롤바가 맨 위로 튑니다. 켜면 보고 있던 위치를 유지합니다 (스트리밍 종료 시 복원)",
         autoStopLabel: "종료 마커 감지 시 자동 중단",
+        toolTextLabel: "실험적 잘림 방지", toolTextHint: "Vertex, OpenAI 또는 호환 사용자 지정 API에서 도구로 본문을 보내 봅니다. 妙妙와의 호환성은 아직 확인하지 않았습니다(아마 괜찮을 것 같아요. 피드백을 기다립니다). 다른 플러그인과의 호환성도 확인하지 않았습니다.", toolTextReady: "다음 채팅 응답부터 시도합니다.", toolTextRequested: "도구를 통해 본문을 요청했습니다.", toolTextConfirmed: "도구 인수에서 본문을 받았습니다.", toolTextPlain: "일반 본문을 받았습니다.", toolTextSkipped: "기존 방식 사용: ", toolTextUnavailable: "실험 모듈을 사용할 수 없어 기존 방식으로 전송합니다.", toolTextFailed: "요청 실패 또는 연결 끊김.", toolTextBlocked: "제공자가 응답을 차단했습니다.", toolTextRate: "요청 한도에 도달했습니다 (429).", toolTextLimit: "출력 길이 한도에 도달했습니다.", toolTextNonstream: "스트리밍 응답을 받지 못했습니다.", toolTextCancelled: "생성이 중지되었습니다.",
         mutterHideDisplay: "채팅에서 중얼거림 숨기기", mutterOmitPrompt: "중얼거림을 AI에 보내지 않기", mutterFilterHint: "&lt;mutter&gt;부터 다음 태그 또는 메시지 끝까지 숨깁니다. MVU 등 뒤의 모듈은 유지됩니다. 툴박스가 켜져 있으면 기존 YuWen 중얼거림 정규식을 임시로 대신합니다.",
         autoStopMarkerLabel: "중단 마커", autoStopFromLabel: "시작 마커",
         autoStopNeedPairLabel: "오탐 방지: 완전한 태그 쌍일 때만 자르기",
@@ -1103,6 +1112,7 @@ if (!Array.isArray(settings.customPresets)) settings.customPresets = [];
 if (settings.reasoningHeightCss === undefined) settings.reasoningHeightCss = defaultSettings.reasoningHeightCss;   // ★W114（铁律 32）：原来写死 false，而新装默认是 true ⇒ 老用户拿到 ≠ 新装值；改成取同一个来源
 if (!Number.isFinite(settings.reasoningHeightCssValue) || settings.reasoningHeightCssValue <= 0) settings.reasoningHeightCssValue = 250;
 if (settings.showTps === undefined) settings.showTps = true;
+if (typeof settings.hideFrontendSourceButton !== 'boolean') settings.hideFrontendSourceButton = defaultSettings.hideFrontendSourceButton;
 if (settings.yuwenStreamFold === undefined) settings.yuwenStreamFold = defaultSettings.yuwenStreamFold;
 if (settings.keepScrollDefaultVersion !== defaultSettings.keepScrollDefaultVersion) {
     settings.keepScrollOnGenerate = defaultSettings.keepScrollOnGenerate;
@@ -2702,6 +2712,15 @@ function vertexRegionRetryAllowed() {
         && !settings.rerollPaused && !manualStopClicked && !lastGenManuallyStopped;
 }
 
+let toolTextAttempt = 0;
+let toolTextStatus = '';
+function updateToolTextStatus(key, attempt) {
+    if (attempt !== toolTextAttempt) return;
+    toolTextStatus = key;
+    const status = document.getElementById(extensionName + '_tool_text_status');
+    if (status) status.textContent = t(key) || key;
+}
+
 const originalFetch = window.__kimiOrigFetch || window.fetch;
 window.__kimiOrigFetch = originalFetch;
 if (!window.__kimiFetchPatched) {
@@ -2711,6 +2730,7 @@ window.fetch = async function(...args) {
     let routeProbeModel = ''; // 本次生成的模型名（响应侧路由解析用）
     let vertexAttempt;
     let failureScope;
+    let chatToolRequest, restoreToolReply, toolAttempt;
 
     // 诊断：确认拦截器在链上（若有其它插件覆盖 window.fetch 且不链式透传，本行不会出现）
     if (typeof resource === 'string' && resource.includes('/chat-completions/generate')) {
@@ -2724,6 +2744,7 @@ window.fetch = async function(...args) {
             const endpoint = new URL(resource, window.location.href);
             const sameHostGenerate = endpoint.origin === window.location.origin
                 && endpoint.pathname === '/api/backends/chat-completions/generate';
+            if (sameHostGenerate && config.method?.toUpperCase() === 'POST' && ['normal', 'regenerate', 'swipe', 'continue'].includes(parsed?.type)) chatToolRequest = parsed;
             if (sameHostGenerate && settings.enabled && isGenerating && !__genStartedDryRun
                 && !streamGotToken && !config.signal?.aborted) failureScope = rerollScope();
             const isTt = !!window.__TAURITAVERN__;
@@ -2754,10 +2775,34 @@ window.fetch = async function(...args) {
             }
         } catch (e) { /* 非生成 JSON 照常发送 */ }
     }
+    if (chatToolRequest && settings.toolTextStream === true && settings.enabled && !config.signal?.aborted) {
+        toolAttempt = ++toolTextAttempt;
+        try {
+            const transport = await import('./tool-text-stream.js?b=v1.46.526');
+            const body = args[1] === config ? chatToolRequest : JSON.parse(args[1].body);
+            const plan = transport.prepareToolTextRequest(body, { isTt: !!window.__TAURITAVERN__ });
+            if (plan.body) {
+                args[1] = { ...args[1], body: JSON.stringify(plan.body) };
+                restoreToolReply = response => transport.restoreToolTextResponse(response, plan, channel => {
+                    const status = { tool: 'toolTextConfirmed', plain: 'toolTextPlain', blocked: 'toolTextBlocked',
+                        rate: 'toolTextRate', limit: 'toolTextLimit', nonstream: 'toolTextNonstream',
+                        cancelled: 'toolTextCancelled', failed: 'toolTextFailed' }[channel];
+                    updateToolTextStatus(config.signal?.aborted ? 'toolTextCancelled' : status, toolAttempt);
+                });
+                updateToolTextStatus('toolTextRequested', toolAttempt);
+            } else {
+                updateToolTextStatus(t('toolTextSkipped') + plan.reason, toolAttempt);
+            }
+        } catch (error) {
+            console.warn('[余温工具箱] 实验正文传输未准备好', error);
+            updateToolTextStatus('toolTextUnavailable', toolAttempt);
+        }
+    }
     let res;
     try {
         res = await originalFetch.apply(this, args);
     } catch (error) {
+        if (restoreToolReply) updateToolTextStatus(config?.signal?.aborted ? 'toolTextCancelled' : 'toolTextFailed', toolAttempt);
         if (!config?.signal?.aborted && /^(?:TypeError|NetworkError)$/.test(error?.name || '')) {
             recordRerollRequestFailure(failureScope, '网络错误');
         }
@@ -2787,7 +2832,7 @@ window.fetch = async function(...args) {
             res.clone().text().then(t => inspectRouteResponse(t, routeProbeModel)).catch(() => { });
         } catch (e) { /* 静默 */ }
     }
-    return res;
+    return restoreToolReply ? restoreToolReply(res) : res;
 };
 }
 
@@ -5091,7 +5136,7 @@ function ywSetNsfwMaster(want) {
 let ywChainInjectionState = null;
 let ywInjectionPanelSync = null;
 let ywVertexSupportState = 'idle';
-const YW_VERTEX_COMPONENT_VERSION = 2;
+const YW_VERTEX_COMPONENT_VERSION = 3;
 let ywVertexSupportCheck = null;
 let ywVertexInstallerPromise = null;
 
@@ -5325,6 +5370,7 @@ function ywPresetToggleRegex(key) {
 }
 const ywIsPresetRegexFlag = key => key === 'resetStyleRegex' || key === TOOLBOX_FLAG_NO_USER_HISTORY;
 function ywReadToolboxFlag(key) {
+    if (key === TOOLBOX_FLAG_TOOL_TEXT) return settings.toolTextStream === true;
     if (ywIsPresetRegexFlag(key)) { const script = ywPresetToggleRegex(key); return !!script && !script.disabled; }
     // 历史快捷项 key 保留；首页这一项只管最外层随机身份总开关。
     if (key === 'randNameEnabled') return settings.randMasterEnabled === true;
@@ -5364,6 +5410,15 @@ async function ywSetPresetToggleRegex(key, want) {
     }
 }
 function ywWriteToolboxFlag(key, want) {
+    if (key === TOOLBOX_FLAG_TOOL_TEXT) {
+        settings.toolTextStream = !!want;
+        const input = document.getElementById(extensionName + '_tool_text_stream');
+        if (input) input.checked = !!want;
+        updateToolTextStatus(want ? 'toolTextReady' : '', ++toolTextAttempt);
+        saveSettingsDebounced();
+        ywConsoleChanged();
+        return true;
+    }
     if (ywIsPresetRegexFlag(key)) return ywSetPresetToggleRegex(key, !!want);
     if (key === 'randNameEnabled') {
         settings.randMasterEnabled = !!want;
@@ -9463,6 +9518,10 @@ const KIMI_SETTINGS_CSS = `
 .kimi-gemini-row { display:flex; justify-content:space-between; align-items:center; gap:.6em; font-weight:700; font-size:.95em; }
 .kimi-gemini-row > select { width:auto; min-width:8ch; max-width:48%; margin:0; font-size:.92em; }
 .kimi-gemini-hint { margin:.2rem 0 0; color:var(--kimi-ink-3, var(--SmartThemeBodyColor, inherit)); font-size:.72rem; }
+.kimi-tool-text-setting { border-top:1px solid var(--SmartThemeBorderColor, rgba(127,127,127,.3)); margin-top:.55rem; padding-top:.45rem; }
+.kimi-tool-text-setting .kimi-tool-text-label { display:flex; align-items:center; gap:.5rem; min-height:1.75rem; margin:0; font-size:.95em; font-weight:700; cursor:pointer; }
+.kimi-tool-text-setting .kimi-gemini-hint { line-height:1.5; overflow-wrap:anywhere; }
+.kimi-tool-text-setting [role="status"]:empty { display:none; }
 .kimi-vertex-setup { border-top:1px solid var(--SmartThemeBorderColor, rgba(127,127,127,.3)); margin-top:.55rem; padding-top:.45rem; font-size:.83em; }
 .kimi-vertex-setup[hidden], .kimi-vertex-setup [hidden], .kimi-vertex-jump[hidden] { display:none !important; }
 .kimi-vertex-heading { display:flex; align-items:center; flex-wrap:wrap; gap:.35rem; }
@@ -10127,7 +10186,8 @@ function hideYuwenFoldEnvelope(fold) {
 const YUWEN_FOLD_STYLE = `
 /* Keep the rendered frame full width while the helper updates the source button. */
 #chat.kimi-tt-frontend-render .TH-render:has(> iframe[id^="TH-message--"]){display:block;max-width:100%}
-#chat.kimi-tt-frontend-render .TH-render:has(> iframe[id^="TH-message--"]) > .TH-collapse-code-block-button{display:none!important}
+#chat.kimi-tt-hide-source .TH-render:has(> iframe[id^="TH-message--"]) > .TH-collapse-code-block-button{display:none!important}
+body[data-generating="true"] #chat.kimi-tt-hide-source > .mes.last_mes[is_user="false"]:not([is_system="true"]) .TH-render > .TH-collapse-code-block-button[data-kimi-frontend-source]{display:none!important}
 /* TT morphs the latest reply while reading; its transient geometry must not anchor the chat. */
 body[data-generating="true"] #chat.kimi-tt-ywcot-stable > .mes.last_mes .mes_text:has(details:is(.custom-ywcot,.ywcot)[open]) {
     overflow-anchor: none;
@@ -10184,7 +10244,10 @@ function syncYuwenStreamFold() {
     const chat = document.getElementById('chat');
     if (!chat) return;
     chat.classList.toggle('kimi-ywcot-hide-envelope', !!settings.enabled);
-    chat.classList.toggle('kimi-tt-frontend-render', !!settings.enabled && !!window.__TAURITAVERN__);
+    const ttRender = !!settings.enabled && !!window.__TAURITAVERN__;
+    const ttFrontend = ttRender && settings.hideFrontendSourceButton !== false;
+    chat.classList.toggle('kimi-tt-frontend-render', ttRender);
+    chat.classList.toggle('kimi-tt-hide-source', ttFrontend);
     const canFold = settings.enabled && settings.yuwenStreamFold;
     chat.classList.toggle('kimi-tt-ywcot-stable', !!canFold && !!window.__TAURITAVERN__);
     const canShowMetrics = settings.enabled && YUWEN_METRIC_OPTIONS.some(([key]) => settings[key]);
@@ -10262,7 +10325,16 @@ function syncYuwenStreamFold() {
         chat.querySelectorAll(YUWEN_FOLD_SELECTOR + '[open]').forEach(fold => setExpanded(fold, true));
     }
 
+    // 酒馆助手的前端和普通源码按钮用同一个 class，只有文字能区分。
+    const sourceButton = '.TH-render > .TH-collapse-code-block-button';
+    function markSourceButton(button) {
+        const frontend = button.textContent.trim() === '显示前端代码块';
+        if (frontend !== button.hasAttribute('data-kimi-frontend-source')) {
+            button.toggleAttribute('data-kimi-frontend-source', frontend);
+        }
+    }
     function refreshRow(row) {
+        if (ttFrontend) row.querySelectorAll(sourceButton).forEach(markSourceButton);
         const fold = row.querySelector(YUWEN_FOLD_SELECTOR);
         if (!fold) return;
         const title = fold.querySelector(':scope > summary');
@@ -10289,6 +10361,11 @@ function syncYuwenStreamFold() {
     const observer = new MutationObserver(changes => {
         const rows = new Set();
         for (const change of changes) {
+            if (change.type === 'characterData' || change.attributeName === 'data-kimi-frontend-source') {
+                const button = change.type === 'characterData' ? change.target.parentElement : change.target;
+                if (button?.matches(sourceButton)) markSourceButton(button);
+                continue;
+            }
             if (change.attributeName === "open" && !change.target.matches(YUWEN_FOLD_SELECTOR)) continue;
             const row = change.target.closest?.('.mes');
             if (row) rows.add(row);
@@ -10301,7 +10378,8 @@ function syncYuwenStreamFold() {
         for (const row of rows) refreshRow(row);
     });
     for (const row of chat.querySelectorAll('.mes')) refreshRow(row);
-    observer.observe(chat, { childList: true, subtree: true, attributes: true, attributeFilter: ['swipeid', 'open'] });
+    observer.observe(chat, { childList: true, subtree: true, attributes: true, characterData: ttFrontend,
+        attributeFilter: ttFrontend ? ['swipeid', 'open', 'data-kimi-frontend-source'] : ['swipeid', 'open'] });
     stopYuwenStreamFold = () => {
         listeners.abort();
         observer.disconnect();
@@ -12213,20 +12291,29 @@ function ywOpenOfficialStore() {
     return storeApi.openStorePage('official') !== false;
 }
 function ywOpenInjectionSection(section) {
-    if (!['wrap4a', 'rand_head', 'rand_name'].includes(section)) return false;
+    if (!['wrap4a', 'rand_head', 'rand_name', 'tool_text_stream'].includes(section)) return false;
     const center = getYwUnifiedConsole().center;
     center.open('modules', 'card:inject');
-    const box = document.getElementById(extensionName + '_' + section + '_box');
-    const head = box?.previousElementSibling;
-    if (!box || !head) return false;
-    box.style.display = '';
-    head.classList.add('open');
-    const target = head;
+    let target;
+    if (section === 'tool_text_stream') {
+        target = document.getElementById(extensionName + '_tool_text_stream');
+        if (!target || !target.closest('.ywcc-page-root')) return false;
+        if (settings.toolTextHomeVisited !== true) {
+            settings.toolTextHomeVisited = true;
+            saveSettingsDebounced();
+        }
+    } else {
+        const box = document.getElementById(extensionName + '_' + section + '_box');
+        target = box?.previousElementSibling;
+        if (!target) return false;
+        box.style.display = '';
+        target.classList.add('open');
+        target.setAttribute('tabindex', '-1');
+    }
     requestAnimationFrame(() => {
         const scroll = target.closest('.ywcc-scroll') || target.closest('.ywcc-body');
         if (scroll) scroll.scrollTop += target.getBoundingClientRect().top - scroll.getBoundingClientRect().top - 10;
         else target.scrollIntoView({ block: 'nearest' });
-        target.setAttribute('tabindex', '-1');
         try { target.focus({ preventScroll: true }); } catch (e) { }
     });
     return true;
@@ -12263,7 +12350,7 @@ function getYwUnifiedConsole() {
         },
         openInjectionSection: ywOpenInjectionSection,
         readToolboxFlag: ywReadToolboxFlag,
-        toolboxFlagAvailable: key => ywIsPresetRegexFlag(key) ? !!ywPresetToggleRegex(key) : ['randHeadEnabled', 'randNameEnabled'].includes(key),
+        toolboxFlagAvailable: key => ywIsPresetRegexFlag(key) ? !!ywPresetToggleRegex(key) : ['randHeadEnabled', 'randNameEnabled', TOOLBOX_FLAG_TOOL_TEXT].includes(key),
         writeToolboxFlag: ywWriteToolboxFlag,
         saveCurrentPreset: ywConsoleSaveCurrentPreset, savePromptContent: ywConsoleSavePromptContent, getCurrentPresetName, subscribeChanges,
     });
@@ -12435,6 +12522,12 @@ ${t('showTpsLabel')}
 ${t('yuwenStreamFoldLabel')}
 </label>
 </div>
+${window.__TAURITAVERN__ ? `<div style="margin-top:6px">
+<label class="checkbox_label">
+<input id="${extensionName}_hide_frontend_source" type="checkbox" ${settings.hideFrontendSourceButton !== false ? 'checked' : ''}/>
+${t('hideFrontendSourceLabel')}
+</label>
+</div>` : ''}
 <div style="margin-top:6px">
     <div class="kimi-label">${t('yuwenMetricsLabel')}</div>
     <div class="kimi-row" style="flex-wrap:wrap;gap:4px 12px">
@@ -12711,6 +12804,14 @@ ${poolEditorHtml('user', 'rand_user')}
     <select id="${extensionName}_gemini_thinking_level" aria-label="${t('geminiThinkingLabel')}" aria-describedby="${extensionName}_gemini_thinking_hint">${geminiThinkingMenu.options}</select>
 </label>
 <p id="${extensionName}_gemini_thinking_hint" class="kimi-gemini-hint">${t('geminiThinkingHint')}</p>
+<div class="kimi-tool-text-setting">
+    <label class="checkbox_label kimi-tool-text-label">
+        <input id="${extensionName}_tool_text_stream" type="checkbox" aria-describedby="${extensionName}_tool_text_hint" ${settings.toolTextStream === true ? 'checked' : ''}/>
+        <span>${t('toolTextLabel')}</span>
+    </label>
+    <p class="kimi-gemini-hint" id="${extensionName}_tool_text_hint">${t('toolTextHint')}</p>
+    <p class="kimi-gemini-hint" role="status" id="${extensionName}_tool_text_status">${settings.toolTextStream === true ? (t(toolTextStatus) || toolTextStatus) : ''}</p>
+</div>
 <section id="${extensionName}_gemini_st_support" class="kimi-vertex-setup" aria-labelledby="${extensionName}_vertex_setup_title" hidden>
     <div class="kimi-vertex-heading">
         <span id="${extensionName}_vertex_setup_title" class="kimi-vertex-title" tabindex="-1">${ywVertexSupportText().cardTitle}</span>
@@ -13624,6 +13725,11 @@ const storeBuild = 'v2.2.138';
         if (settings.reasoningHeightCss) applyReasoningHeightCss(true);
         saveSettingsDebounced();
     });
+    $("#" + extensionName + "_hide_frontend_source").on("change", function () {
+        settings.hideFrontendSourceButton = this.checked;
+        syncYuwenStreamFold();
+        saveSettingsDebounced();
+    });
     $("#" + extensionName + "_yuwen_stream_fold").on("change", function () {
         settings.yuwenStreamFold = $(this).is(":checked");
         syncYuwenStreamFold();
@@ -14090,6 +14196,9 @@ const storeBuild = 'v2.2.138';
     $("#" + extensionName + "_mutter_omit_prompt").on("change", function () {
         settings.mutterOmitPrompt = this.checked;
         saveSettingsDebounced();
+    });
+    $("#" + extensionName + "_tool_text_stream").on("change", function () {
+        ywWriteToolboxFlag(TOOLBOX_FLAG_TOOL_TEXT, this.checked);
     });
     $("#" + extensionName + "_autostop_enabled").on("change", function () {
         settings.autoStopEnabled = $(this).is(":checked");
