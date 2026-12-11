@@ -388,7 +388,7 @@ function ywEnsureSwipesFallback(message) {
 /* ★W279b（2026-10-29 · 作者口令"推送记得升版本"）：1.46.147 → **1.46.148**（随 W279a 戳补救一起推；自更新触发靠本号 + manifest 成对升） */
 /* ★W288（2026-11-04 · 作者报「完整生成后又自己重来，横幅挂着 这次没生成出内容」）：1.46.148 → **1.46.149**
    （修 800ms 失败检查不取消 ⇒ 新一代开始后被旧定时器误判；见下方 __genSeq 注释） */
-const PLUGIN_VERSION = '1.46.520'; // 与 manifest.json version 同步。
+const PLUGIN_VERSION = '1.46.521'; // 与 manifest.json version 同步。
 const { RegexProvider, runRegexScript } = ST_Regex;
 console.log("[余温工具箱] v" + PLUGIN_VERSION + " 已加载（中/英/韩；兼容 ST 1.13 起（1.13.0 / 1.13.5 / 1.14.0 / …/ 1.19 逐档实证可加载，见 W142）× 旧WebView；标签修复拆分 tag-fixer.js）");
 const extensionName = "kimi_reasoning_injector";
@@ -422,6 +422,8 @@ const defaultSettings = {
     nameValue: "余小温",      // Name 注入的角色名（可自行填写）
     nameModes: ["reasoning_content", "partial"], // name 应用到哪些注入分支（可多选）
     autoStopEnabled: true,           // 自动截断：检测到标记即停止生成（省token）
+    mutterHideDisplay: true,
+    mutterOmitPrompt: true,
     autoStopMarker: '<mutter>',    // 自动截断标记（可自定义，如 <mutter>）
     /* ★★W275（作者 2026-10-29）：起始标记**必须是一对完整的标签**才算数 ——
        现在默认的起始标记是 `</content>,<talk>`（只查**闭**标签）；而模型把思维写进正文时，
@@ -628,6 +630,7 @@ const UI = {
         reasoningTimerLabel: "原生思维链实时计时", reasoningTimerHint: "显示酒馆原生思维链的秒数。",
         yuwenMetricsLabel: "余温思维框显示", yuwenMetricsHint: "Last 是首字到正文开始的用时。Tokens 只估算折起来的笔记。",
         autoStopLabel: "检测到结束标记自动截断",
+        mutterHideDisplay: "聊天里隐藏碎碎念", mutterOmitPrompt: "碎碎念不发送给 AI", mutterFilterHint: "从 &lt;mutter&gt; 隐藏到下一标签或楼层末尾，保留 MVU 等后续模块。工具箱开启时临时接管余温预设的旧「不发送mutter」规则。",
         autoStopMarkerLabel: "截断标记", autoStopFromLabel: "起始标记",
         /* ★W275：标签对勾选（作者 2026-10-29） */
         autoStopNeedPairLabel: "防止误截断，收紧判定，得是标签对才截断",
@@ -720,6 +723,7 @@ const UI = {
         yuwenMetricsLabel: "Yuwen thinking panel", yuwenMetricsHint: "Last measures from first text to the story. Tokens estimates the folded notes.",
         miscLabel: "Other", keepScrollLabel: "Keep scroll position after generation", keepScrollHint: "ST rebuilds message DOM on finish which snaps the scrollbar to the top; enable to keep your current reading position (restored when streaming ends)",
         autoStopLabel: "Auto-Stop on End Marker",
+        mutterHideDisplay: "Hide mutter in chat", mutterOmitPrompt: "Omit mutter from AI requests", mutterFilterHint: "Hides &lt;mutter&gt; up to the next tag or the end of the message, preserving MVU and other sections. The toolbox temporarily takes over the old YuWen mutter regex while enabled.",
         autoStopMarkerLabel: "Stop Marker", autoStopFromLabel: "Start Marker",
         autoStopNeedPairLabel: "Prevent false truncation: only cut on a complete tag pair",
         autoStopNeedPairTips: "When ticked: the reply must contain a complete <content>…</content> or <talk>…</talk> (opening tag first, closing tag after) before the stop marker triggers. Prevents a stray </content> inside the thinking from truncating too early. Ignored when the start marker is not tag-shaped.", autoStopFromPh: "Empty = whole text; separate multiple with commas", autoStopFromTips: "Multiple values allowed, separated by commas (any one counts as the start); empty = whole-text check", autoStopOr: " or ", autoStopExplainPairOne: "The toolbox only cuts when it sees a **complete pair** of {a} (opening tag first, closing tag after) and then 「{b}」. Occasional charges within 10 auto-rolls are normal. For the MUV card, edit the world book yourself so the module is generated before the stop marker.",
@@ -810,6 +814,7 @@ const UI = {
         yuwenMetricsLabel: "여온 사고 패널", yuwenMetricsHint: "Last는 첫 글자부터 본문 시작까지의 시간입니다. Tokens는 접힌 노트의 추정 토큰 수입니다.",
         miscLabel: "기타 기능", keepScrollLabel: "생성 완료 후 스크롤 위치 유지", keepScrollHint: "ST는 완료 시 메시지 DOM을 재구성해 스크롤바가 맨 위로 튑니다. 켜면 보고 있던 위치를 유지합니다 (스트리밍 종료 시 복원)",
         autoStopLabel: "종료 마커 감지 시 자동 중단",
+        mutterHideDisplay: "채팅에서 중얼거림 숨기기", mutterOmitPrompt: "중얼거림을 AI에 보내지 않기", mutterFilterHint: "&lt;mutter&gt;부터 다음 태그 또는 메시지 끝까지 숨깁니다. MVU 등 뒤의 모듈은 유지됩니다. 툴박스가 켜져 있으면 기존 YuWen 중얼거림 정규식을 임시로 대신합니다.",
         autoStopMarkerLabel: "중단 마커", autoStopFromLabel: "시작 마커",
         autoStopNeedPairLabel: "오탐 방지: 완전한 태그 쌍일 때만 자르기",
         autoStopNeedPairTips: "체크하면 <content>…</content> 또는 <talk>…</talk> (여는 태그가 먼저, 닫는 태그가 뒤) 가 본문에 완전히 나타난 뒤에만 중단 표시가 작동합니다. 사고 과정에 홀로 있는 </content> 때문에 일찍 잘리는 것을 막습니다. 시작 표시가 태그 형태가 아니면 이 항목은 무시됩니다.", autoStopFromPh: "비우면 전문 검사; 여러 개는 쉼표로 구분", autoStopFromTips: "여러 개 입력 가능, 쉼표로 구분 (하나라도 나오면 시작점 통과); 비우면 전문 검사", autoStopOr: " 또는 ", autoStopExplainPairOne: "툴박스는 {a} 가 **완전한 태그 쌍**(여는 태그 먼저, 닫는 태그 뒤)으로 나타난 뒤 「{b}」를 감지해야 자릅니다. 10회 롤 중 일부가 과금되는 것은 정상입니다. MUV 카드는 월드북을 직접 수정해 모듈이 중단 마커보다 먼저 생성되게 하세요.",
@@ -1392,6 +1397,9 @@ if (settings.nameEnabled === undefined) settings.nameEnabled = defaultSettings.n
 if (settings.nameValue === undefined) settings.nameValue = defaultSettings.nameValue;
 if (!Array.isArray(settings.nameModes)) settings.nameModes = Array.isArray(defaultSettings.nameModes) ? defaultSettings.nameModes.slice() : ['reasoning_content', 'partial'];
 if (settings.autoStopEnabled === undefined) settings.autoStopEnabled = true;
+for (const key of ['mutterHideDisplay', 'mutterOmitPrompt']) {
+    if (typeof settings[key] !== 'boolean') settings[key] = defaultSettings[key];
+}
 if (settings.autoStopMarker === undefined) settings.autoStopMarker = '<mutter>';
 if (settings.autoStopNeedPair === undefined) settings.autoStopNeedPair = true;   // ★W275（铁律 32）：默认 true ⇒ **新装与所有升级用户都自动勾上**（作者要求）
 // ★W105b：这栏是 W105 才有的 ⇒ 用"初始化旗"兜三种历史落盘（首次见到这栏时**只补空位、不动已填的值**）：
@@ -3457,6 +3465,108 @@ const AUTO_STOP_MENTION_RE = /`[ \t]*(?:<([A-Za-z][\w:-]*)>[^`\r\n]*?<\/\1>|<[^`
 function autoStopMaskMentions(text) {
     return autoStopMaskCode(text).replace(AUTO_STOP_MENTION_RE, m => ' '.repeat(m.length));
 }
+const MUTTER_TAG = /(?<!\\)<(\/?)([a-z][\w:-]*)(?=[\s/>])(?:[^<>'"]|"[^"\r\n]*"|'[^'\r\n]*')*>/gi;
+
+function stripMutter(text) {
+    if (typeof text !== 'string' || !/<mutter(?=[\s/>])/i.test(text)) return text;
+    const masked = autoStopMaskMentions(text).replace(/<!--[\s\S]*?(?:-->|$)/g, part => part.replace(/[^\r\n]/g, ' '));
+    let output = '', cursor = 0, inside = false;
+    for (const tag of masked.matchAll(MUTTER_TAG)) {
+        const isMutter = tag[2].toLowerCase() === 'mutter';
+        if (inside) {
+            if (isMutter && tag[1]) {
+                cursor = tag.index + tag[0].length;
+                inside = false;
+                continue;
+            }
+            // Keep the whitespace before the next block so Markdown and MVU transforms can still see it.
+            cursor = tag.index - (text.slice(cursor, tag.index).match(/\s*$/)?.[0].length ?? 0);
+        }
+        if (isMutter && !tag[1]) {
+            output += text.slice(cursor, tag.index);
+            cursor = tag.index + tag[0].length;
+            inside = !/\/\s*>$/.test(tag[0]);
+        } else {
+            inside = false;
+        }
+    }
+    return inside ? output : output + text.slice(cursor);
+}
+
+const legacyMutterPlacements = new WeakSet();
+function suspendLegacyMutterRegex() {
+    if (!settings.enabled || extension_settings.disabledExtensions?.includes('regex')) return;
+    const aiOutput = ST_Regex.regex_placement?.AI_OUTPUT ?? 2;
+    for (const rule of ST_Regex.getRegexScripts?.({ allowedOnly: true }) ?? []) {
+        if (rule.id !== '273154fb-7e68-4b87-a076-82280edb4c1c' || rule.scriptName !== '不发送mutter'
+            || rule.findRegex !== '<mutter\\b[^>]*>[\\s\\S]*$' || rule.replaceString !== ''
+            || !(rule.promptOnly || rule.markdownOnly) || rule.disabled || rule.substituteRegex !== 0
+            || !Array.isArray(rule.placement) || legacyMutterPlacements.has(rule.placement)
+            || rule.placement.length !== 1 || rule.placement[0] !== aiOutput || !Object.isExtensible(rule.placement)) continue;
+        // Both ST and TT test placement before applying the rule or passing it to the worker.
+        // Keep the saved array, its JSON and clones intact so switching off restores the original rule.
+        const placement = rule.placement;
+        const includes = placement.includes;
+        if (includes !== Array.prototype.includes) continue;
+        Object.defineProperty(placement, 'includes', {
+            configurable: true,
+            value(value, ...rest) {
+                if (settings.enabled && value === aiOutput && rule.placement === this
+                    && rule.findRegex === '<mutter\\b[^>]*>[\\s\\S]*$' && rule.replaceString === ''
+                    && (rule.promptOnly || rule.markdownOnly)) return false;
+                return includes.call(this, value, ...rest);
+            },
+        });
+        legacyMutterPlacements.add(placement);
+    }
+}
+
+function isAssistantMutterMessage(message) {
+    return message && !message.is_user && !message.is_system && message.role !== 'tool' && message.extra?.type !== 'narrator';
+}
+
+// The host supplies copies of chat history here, before world info and request assembly.
+globalThis.ywFilterMutterPrompt = function (messages) {
+    if (!settings.enabled || !settings.mutterOmitPrompt) return;
+    for (const message of messages) {
+        if (isAssistantMutterMessage(message)) message.mes = stripMutter(message.mes);
+    }
+};
+
+let mutterFormatterInstalled = false;
+function installMutterFormatter() {
+    if (mutterFormatterInstalled) return;
+    const formatter = window.SillyTavern?.getContext?.()?.messageFormatter;
+    if (typeof formatter?.addHook !== 'function' || !formatter.stage?.BEFORE_REGEX) return;
+    formatter.addHook((text, context) => {
+        if (!settings.enabled || context.isUser || context.isSystem || context.isReasoning
+            || ST_Script.chat?.[context.messageId]?.extra?.type === 'narrator') return text;
+        if (/<mutter(?=[\s/>])/i.test(text)) suspendLegacyMutterRegex();
+        return settings.mutterHideDisplay ? stripMutter(text) : text;
+    }, { stage: formatter.stage.BEFORE_REGEX, order: formatter.order?.EARLY ?? 10 });
+    mutterFormatterInstalled = true;
+}
+
+installMutterFormatter();
+for (const event of [event_types.APP_READY, event_types.PRESET_CHANGED, event_types.CHAT_CHANGED,
+    event_types.GENERATION_AFTER_COMMANDS].filter(Boolean)) {
+    eventSource.on(event, suspendLegacyMutterRegex);
+}
+if (event_types.APP_READY) eventSource.on(event_types.APP_READY, installMutterFormatter);
+
+function redrawMutterFloors() {
+    for (const row of document.querySelectorAll('#chat .mes[mesid]')) {
+        const id = Number(row.getAttribute('mesid'));
+        const message = ST_Script.chat?.[id];
+        if (!isAssistantMutterMessage(message) || id === ST_Script.streamingProcessor?.messageId
+            || row.querySelector('#curEditTextarea, .yw-dbl-edit-input, .reasoning_edit_textarea, .kimi-tag-diff')) continue;
+        const text = message.extra?.display_text ?? message.mes;
+        if (stripMutter(text) === text) continue;
+        ST_Script.updateMessageBlock?.(id, message);
+        void eventSource.emit(event_types.CHARACTER_MESSAGE_RENDERED, id, 'yw-mutter-display');
+    }
+}
+
 function autoStopHitIn(text, markerOpt, anchorOpt, needPairOpt) {
     const t = autoStopMaskMentions(String(text || ''));
     const marker = (markerOpt === undefined) ? String(settings.autoStopMarker || '') : String(markerOpt || '');
@@ -12884,6 +12994,15 @@ ${t('mutterSound')}
 <input id="${extensionName}_autostop_needpair" type="checkbox" ${settings.autoStopNeedPair !== false ? 'checked' : ''}/>
 ${t('autoStopNeedPairLabel')}
 </label>
+<label class="checkbox_label" style="margin-top:4px">
+<input id="${extensionName}_mutter_hide_display" type="checkbox" ${settings.mutterHideDisplay ? 'checked' : ''}/>
+${t('mutterHideDisplay')}
+</label>
+<label class="checkbox_label" style="margin-top:4px">
+<input id="${extensionName}_mutter_omit_prompt" type="checkbox" ${settings.mutterOmitPrompt ? 'checked' : ''}/>
+${t('mutterOmitPrompt')}
+</label>
+<p class="kimi-hint" style="margin-top:2px">${t('mutterFilterHint')}</p>
 <p class="kimi-hint" id="${extensionName}_autostop_explain" style="margin-top:2px"></p>
 <!-- v1.37.37 截断失败自查：提示 + 官方流式帧速率滑条的镜像（值与官方同一：初始即官方当前值，拖动=拖官方滑条，插件不改任何参数） -->
 <p class="kimi-hint" style="margin-top:6px;color:var(--kimi-menu-ink,var(--golden-color,#e0a800))">${t('autostopFailTip')}</p>
@@ -13366,6 +13485,8 @@ const storeBuild = 'v2.2.138';
 
     $("#" + extensionName + "_enabled").on("change", function () {
         settings.enabled = $(this).is(":checked");
+        suspendLegacyMutterRegex();
+        redrawMutterFloors();
         vertexRegionRetry.reset();
         updateVertexRegionReadout();
         syncYuwenStreamFold();
@@ -13957,6 +14078,15 @@ const storeBuild = 'v2.2.138';
     });
     $("#" + extensionName + "_fix_marker").on("input", function () {
         settings.fixMarker = $(this).val();
+        saveSettingsDebounced();
+    });
+    $("#" + extensionName + "_mutter_hide_display").on("change", function () {
+        settings.mutterHideDisplay = this.checked;
+        if (settings.enabled) redrawMutterFloors();
+        saveSettingsDebounced();
+    });
+    $("#" + extensionName + "_mutter_omit_prompt").on("change", function () {
+        settings.mutterOmitPrompt = this.checked;
         saveSettingsDebounced();
     });
     $("#" + extensionName + "_autostop_enabled").on("change", function () {
