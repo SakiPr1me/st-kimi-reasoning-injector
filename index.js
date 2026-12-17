@@ -18,7 +18,7 @@ import { injectRouteProbe, inspectResponse as inspectRouteResponse } from "./rou
 import { createRerollGuard } from "./reroll-guard.js";  
 import { createRerollStatusBar, shortRerollReason } from './reroll-status-bar.js?b=1.46.518';
 import { createVertexRegionRetry, isVertexRegionRetryError, isVertexErrorNotice, ttVertexPvpStatus, vertexRetryRequest, vertexFixedRegion, VERTEX_RETRY_LOCATIONS, VERTEX_RETRY_AUTO, VERTEX_MULTI_REGION_HEADER } from "./vertex-region-retry.js?b=v1.46.519";
-import { nsfwInit, buildInjection as nsfwBuildInjection, nsfwParse, nsfwApply, nsfwMountToMessage, nsfwReattachAll, nsfwChatId, nsfwList, nsfwEnsure, nsfwRemove, nsfwStaticText, nsfwApplyStatic, nsfwMarkMentions, nsfwAllFields, nsfwAddCustomField, nsfwDeleteCustomField, nsfwUpdateCustomField, nsfwSetFieldOverride, nsfwGetChar, nsfwFillDemo, nsfwDumpText, nsfwSaveSnap, nsfwRebuildFromChat, nsfwWrapBlocks, nsfwStripBlocks, nsfwPickForRequest, nsfwBuildSend, nsfwMountSender, nsfwShowSnapshot, nsfwStartObserver, nsfwStopObserver, nsfwClearSendOnce, nsfwInstallFormatterHook, nsfwChipsRender, nsfwRefreshSendUi, nsfwEnsureStyle, nsfwSetAutoSend, nsfwSetGuide, nsfwRewriteRequest, nsfwStripHistory, nsfwSetStat, nsfwSetStats, nsfwProfilesFromText, nsfwEditFloor, nsfwCompleteLatest, nsfwGuideSyncFromPreset, nsfwGuideAllows, NSFW_DEFAULT_RULES } from "./nsfw-panel.js?b=v1.46.532";  
+import { nsfwInit, buildInjection as nsfwBuildInjection, nsfwParse, nsfwApply, nsfwMountToMessage, nsfwReattachAll, nsfwChatId, nsfwList, nsfwEnsure, nsfwRemove, nsfwStaticText, nsfwApplyStatic, nsfwMarkMentions, nsfwAllFields, nsfwAddCustomField, nsfwDeleteCustomField, nsfwUpdateCustomField, nsfwSetFieldOverride, nsfwGetChar, nsfwFillDemo, nsfwDumpText, nsfwSaveSnap, nsfwRebuildFromChat, nsfwWrapBlocks, nsfwStripBlocks, nsfwPickForRequest, nsfwBuildSend, nsfwMountSender, nsfwShowSnapshot, nsfwStartObserver, nsfwStopObserver, nsfwClearSendOnce, nsfwInstallFormatterHook, nsfwChipsRender, nsfwRefreshSendUi, nsfwEnsureStyle, nsfwSetAutoSend, nsfwSetGuide, nsfwRewriteRequest, nsfwStripHistory, nsfwSetStat, nsfwSetStats, nsfwProfilesFromText, nsfwEditFloor, nsfwCompleteLatest, nsfwGuideSyncFromPreset, nsfwGuideAllows, NSFW_DEFAULT_RULES } from "./nsfw-panel.js?b=v1.46.610";  
 import { oai_settings } from "../../../openai.js";  
 import { createCustomModelManager } from './custom-models.js?b=v1.0.9';
 import { createSchemeSwitcher } from './scheme-api.js?b=v1.0.0';
@@ -189,7 +189,7 @@ function ywEnsureSwipesFallback(message) {
 
 import { setTranslator } from "./locale-bridge.js?b=1.46.601";
 setTranslator(t);
-const PLUGIN_VERSION = '1.46.609';
+const PLUGIN_VERSION = '1.46.610';
 const { RegexProvider, runRegexScript } = ST_Regex;
 console.log("[余温工具箱] v" + PLUGIN_VERSION + " 已加载（中/英/韩；兼容 ST 1.13 起（1.13.0 / 1.13.5 / 1.14.0 / …/ 1.19 逐档实证可加载，见 W142）× 旧WebView；标签修复拆分 tag-fixer.js）");
 const extensionName = "kimi_reasoning_injector";
@@ -4187,7 +4187,18 @@ function ywStyleNode(id, preview) {
     style.dataset.ywTheme = id;
     const nonce = document.querySelector('style[nonce],script[nonce]')?.nonce;
     if (nonce) style.nonce = nonce;
-    style.textContent = preview ? text.replaceAll('#chat', '.yw-pv-host') : text;
+    if (preview) {
+        style.textContent = text.replaceAll('#chat', '.yw-pv-host');
+    } else if (id === '__n90__') {
+        // Limit .born > g invalidations to the two changing brook groups.
+        style.textContent = text.replace(/\.yw-folio\[data-active="([0-3])"\] svg \.brook\.b\1 /g,
+            '.yw-folio svg .brook.b$1[data-yw-flow] ');
+    } else {
+        // The stage follows its own bar. Avoid invalidating the entire message
+        // via :has() when only the pendant animation needs to change.
+        style.textContent = text.replace(/\.mes_text:has\((\.yw-folio\[data-edition="[\w-]+"\]\[data-active="[0-3]"\])\) (\.yw-stage\[data-edition=)/g,
+            '.mes_text $1 ~ $2');
+    }
     document.head.append(style);
     return ywTouch(cache,id,style);
 }
@@ -4669,6 +4680,25 @@ function chapterLabel(kind, raw) {
 // Keep the illustration in place while the selected page and its iframe change height.
 let releaseChapterPosition;
 const YW_RETURN_PROPS = ['transform', 'translate', 'rotate', 'scale', 'opacity', 'strokeDashoffset'];
+// Forest foliage uses five synchronized colors. Animate the colors once
+// per drawing, keeping each original path, stroke, opacity and motion.
+function ywGrovePalette(source) {
+    const colors = new Map();
+    const shapes = source.replaceAll('class="sq1_grove"', 'class="yw-grove-shapes"')
+        .replace(/(fill|stroke)="var\(--sng([0-4]),(#[\da-f]{6})\)"/gi, (_, prop, n, fallback) => {
+            colors.set(n, fallback);
+            return prop + '="url(#UIDgrove' + n + ') ' + fallback + '"';
+        });
+    if (colors.size !== 5) return source;
+    let defs = '<defs class="sq1_grove">';
+    for (const [n, fallback] of colors) {
+        defs += '<linearGradient id="UIDgrove' + n + '" gradientUnits="userSpaceOnUse">'
+            + '<stop offset="0" stop-color="var(--sng' + n + ',' + fallback + ')" style="transition:stop-color 1.1s ease"/>'
+            + '</linearGradient>';
+    }
+    return defs + '</defs>' + shapes;
+}
+
 function glideChapterSwitch(bar, applyBarState) {
     const svg = bar?.querySelector?.(':scope > svg');
     if (!svg || typeof svg.getAnimations !== 'function' || matchMedia('(prefers-reduced-motion: reduce)').matches) {
@@ -4709,29 +4739,20 @@ function glideChapterSwitch(bar, applyBarState) {
     }
     applyBarState();
     if (!before.size) return;
-    const afterCssByEl = new Map();
+    // A per-element query can walk the entire animation timeline. Take
+    // one snapshot per state and compare distinct names per target.
     for (const anim of svg.getAnimations({ subtree: true })) {
-        const el = anim.effect?.target;
-        if (!el || !anim.animationName || anim.__ywReturn) continue;
-        let set = afterCssByEl.get(el);
-        if (!set) { set = new Set(); afterCssByEl.set(el, set); }
-        set.add(anim.animationName);
+        if (!anim.animationName) continue;
+        const rec = before.get(anim.effect?.target);
+        if (!rec) continue;
+        if (!rec.cssNames.has(anim.animationName)) rec.hasNewAnimation = true;
+        else (rec.retained ??= new Set()).add(anim.animationName);
     }
+    // Finish all destination reads before starting the first return.
+    const returns = [];
     for (const [el, rec] of before) {
-        if (!el.isConnected) continue;
-        const afterSet = afterCssByEl.get(el);
-        let lostCssAnim = false;
-        for (const name of rec.cssNames) {
-            if (!afterSet || !afterSet.has(name)) { lostCssAnim = true; break; }
-        }
-        if (!lostCssAnim && !rec.hadReturn) continue;
-        let startedNewCssAnim = false;
-        if (afterSet) {
-            for (const name of afterSet) {
-                if (!rec.cssNames.has(name)) { startedNewCssAnim = true; break; }
-            }
-        }
-        if (startedNewCssAnim) continue;
+        if (!el.isConnected || rec.hasNewAnimation) continue;
+        if (!rec.hadReturn && (rec.retained?.size || 0) === rec.cssNames.size) continue;
         const cs = getComputedStyle(el);
         const beforeOp = parseFloat(rec.style.opacity);
         const afterOp = parseFloat(cs.opacity);
@@ -4758,7 +4779,9 @@ function glideChapterSwitch(bar, applyBarState) {
                 changed = true;
             }
         }
-        if (!changed) continue;
+        if (changed) returns.push({el, from, to, ephemeralFade});
+    }
+    for (const {el, from, to, ephemeralFade} of returns) {
         try {
             const glide = el.animate([from, to], {
                 duration: ephemeralFade ? 420 : 580,
@@ -4821,11 +4844,15 @@ function mountPageCache(view) {
         const next = panels.filter(p=>p.hasAttribute('data-yw-warm') && p.isConnected)
             .map(p=>p.querySelector('iframe')).filter(Boolean).slice(0,4);
         if (next.length === protectedFrames.size && next.every(frame=>protectedFrames.has(frame))) return;
-        releaseHeights();
+        // Do not remove and reapply every height on each warm-up step.
+        for (const frame of protectedFrames.keys()) {
+            if (!next.includes(frame)) { releaseHeights(); break; }
+        }
         styles ||= new MutationObserver(records => {
             for (const {target} of records) protectHeight(target);
         });
         for (const frame of next) {
+            if (protectedFrames.has(frame)) continue;
             protectedFrames.set(frame,'');
             protectHeight(frame);
             styles.observe(frame, {attributes:true,attributeFilter:['style']});
@@ -4842,18 +4869,21 @@ function mountPageCache(view) {
             task = requestAnimationFrame(() => {
                 task = 0;
                 if (signal.aborted || ywWarmBook !== book || !view.bar.isConnected) return;
-                // One existing frame per paint, at most four panels. The helper can
-                // measure its own body once, even before the first tab selection.
+                // The open page is already laid out. Protect it immediately
+                // alongside at most one new hidden frame per paint.
                 let count = panels.filter(p=>p.hasAttribute('data-yw-warm')).length;
                 if (count >= 4) { syncFrames(); return; }
+                let warmedHidden = false;
                 for (const panel of panels) {
-                    if (panel.hasAttribute('data-yw-warm') || !panel.isConnected) continue;
+                    if (count >= 4) break;
+                    if (panel.hasAttribute('data-yw-warm') || !panel.isConnected || (warmedHidden && !panel.open)) continue;
                     const frame = panel.querySelector('iframe');
                     if (!frame || !frame.contentWindow) continue;
                     panel.setAttribute('data-yw-warm','');
-                    if (++count < 4) book.schedule();
-                    break;
+                    count++;
+                    if (!panel.open) warmedHidden = true;
                 }
+                if (warmedHidden && count < Math.min(4,panels.length)) book.schedule();
                 syncFrames();
             });
         },
@@ -5019,8 +5049,64 @@ function chapterPlay(tag, title, content) {
 }
 
 // Share one viewport observer across visible chat turns.
+// Retain at most two recently visited offscreen drawings. Only a visible bar
+// can own the iframe cache. Never fetch artwork on behalf of a parked view.
+const ywParked = new Set();
+function ywEvictFarArt(row) {
+    const id = Number(row.getAttribute('mesid'));
+    for (const view of ywParked) {
+        const other = view.bar.closest('.mes[mesid]');
+        if (!other || !other.isConnected || Math.abs(Number(other.getAttribute('mesid')) - id) > 6) {
+            view.visibility.evict();
+        }
+    }
+}
+
+// CSS play-state on every descendant invalidates whole SVG instance trees.
+// Pause only running animations. Inline artwork with <use> retains its geometry.
+const ywPausedArt = new WeakMap();
+const ywCanPause = typeof Element.prototype.getAnimations === 'function' && typeof CSSAnimation !== 'undefined';
+function ywSetArtRest(el, rest) {
+    if (!ywCanPause) {
+        el.classList.toggle('yw-rest',rest);
+        return;
+    }
+    if (rest) {
+        if (!el.querySelector('svg > *')) return;
+        const owned = ywPausedArt.get(el) || new Set();
+        // Repeated tab selections can replace a sleeping pendant animation.
+        for (const a of owned) if (a.playState !== 'paused') owned.delete(a);
+        for (const a of el.getAnimations({subtree:true})) {
+            if ((a.animationName || a.__ywReturn) && a.playState === 'running') {
+                a.pause();
+                owned.add(a);
+            }
+        }
+        if (owned.size) ywPausedArt.set(el,owned);
+        return;
+    }
+    const owned = ywPausedArt.get(el);
+    if (!owned) return;
+    ywPausedArt.delete(el);
+    for (const a of owned) {
+        if (a.playState === 'paused' && el.contains(a.effect?.target)) a.play();
+    }
+}
+function ywForgetArt(el) {
+    if (!el) return;
+    chapterVisibility?.unobserve(el);
+    ywPausedArt.delete(el);
+}
+function ywPauseNewArt(el) {
+    if (!el?.hasAttribute('data-yw-sleep') || !ywCanPause) return;
+    requestAnimationFrame(() => {
+        if (el.isConnected && el.hasAttribute('data-yw-sleep') && el.querySelector('svg > *')) ywSetArtRest(el,true);
+    });
+}
+
 const ywNearFloors = typeof IntersectionObserver === 'function' ? new IntersectionObserver(entries=>{
-    for (const {target,isIntersecting} of entries) {
+    // Process exits first even on jumps from the bottom of a long chat.
+    for (const {target,isIntersecting} of entries.slice().sort((a,b)=>Number(a.isIntersecting)-Number(b.isIntersecting))) {
         const view=chapterViews.get(target);
         if (!target.isConnected) { view?.dispose(); ywNearFloors.unobserve(target); }
         else view?.visibility?.change(isIntersecting);
@@ -5029,7 +5115,13 @@ const ywNearFloors = typeof IntersectionObserver === 'function' ? new Intersecti
 const chapterVisibility = typeof IntersectionObserver === 'function' ? new IntersectionObserver(entries => {
     for (const {target, isIntersecting} of entries) {
         if (!target.isConnected) chapterVisibility.unobserve(target);
-        else target.classList.toggle('yw-rest', !isIntersecting);
+        else {
+            const rest = !isIntersecting;
+            if (target.matches('.yw-folio,.yw-stage')) {
+                target.toggleAttribute('data-yw-sleep',rest);
+                ywSetArtRest(target,rest);
+            } else target.classList.toggle('yw-rest',rest);
+        }
     }
 }, {rootMargin:'80px'}) : null;
 const PLAY_SLOTS = [
@@ -5338,8 +5430,8 @@ function paintChapter(body, finished = false) {
         view.paint?.abort();
         view.visibility?.disconnect();
         for (const el of view.animated) { chapterVisibility?.unobserve(el); el.classList.remove('yw-rest'); }
-        chapterVisibility?.unobserve(bar);
-        if (view.stage) chapterVisibility?.unobserve(view.stage);
+        ywForgetArt(bar);
+        if (view.stage) ywForgetArt(view.stage);
         // TT can morph a placeholder into real content in place between writes.
         if (bar.matches('.yw-folio')) bar.remove();
         if (view.stage?.matches('.yw-stage')) view.stage.remove();
@@ -5366,12 +5458,19 @@ function paintChapter(body, finished = false) {
     bar.dataset.active = String(groups.has(selected) ? selected : -1);
     const reflectButtons = [];
     let trail = mountReadingTrail(view, realGroups, sameReply ? prior : null);
+    function syncBrook() {
+        if (!theme.id.startsWith('n90-')) return;
+        for (const group of art.querySelectorAll('.brook')) {
+            group.toggleAttribute('data-yw-flow', group.classList.contains('b' + bar.dataset.active));
+        }
+    }
     function select(slot) {
         view.userTouched = true;
         view.selected = view.selected === slot ? -1 : slot;
         glideChapterSwitch(bar, () => {
             bar.dataset.active = String(view.selected);
             trail.visit(view.selected);
+            syncBrook();
             bar.querySelectorAll('.spot').forEach(sp => {
                 sp.classList.toggle('on', view.selected >= 0 && sp.classList.contains('s' + view.selected));
             });
@@ -5383,6 +5482,8 @@ function paintChapter(body, finished = false) {
             }
         }
         for (const reflect of reflectButtons) reflect();
+        // The ticket can be outside the viewport while its bar is visible.
+        ywPauseNewArt(view.stage);
     }
     for (const [slot, items] of [...groups].sort(([a], [b]) => a - b)) {
         const button = document.createElement('button');
@@ -5458,7 +5559,9 @@ function paintChapter(body, finished = false) {
     function decorate() {
         if (controller.signal.aborted || !body.isConnected || !inRange || chapterViews.get(body)!==view) return;
         if (!painted) {
-            art.innerHTML = theme.art.replaceAll('UID',uid);
+            const drawing = theme.id === 's400-01' ? ywGrovePalette(theme.art) : theme.art;
+            art.innerHTML = drawing.replaceAll('UID',uid);
+            syncBrook();
             pendant.innerHTML = theme.pendant.replaceAll('UID',uid+'p-');
             art.querySelectorAll('.spot').forEach(el=>el.classList.toggle('on',el.classList.contains('s'+view.selected)));
             const track = bar.querySelector('.yw-track');
@@ -5474,6 +5577,7 @@ function paintChapter(body, finished = false) {
         view.paint = new AbortController();
         mountBookPaint(body,theme,view.stage,view.paint.signal,uid,sceneTheme,foldTheme);
         bar.dataset.ready = 'true';
+        ywPauseNewArt(bar); ywPauseNewArt(view.stage);
     }
     view.syncArt = () => {
         const visibleParts = body.querySelectorAll('.yw-volume,.custom-yw-volume,.yw-front,.custom-yw-front,.yw-scene,.custom-yw-scene,details.ywcot,details.custom-ywcot');
@@ -5488,24 +5592,46 @@ function paintChapter(body, finished = false) {
         stamp = key;
         if (ywPrepare(view,bar,wanted,wanted,'chat',decorate)) decorate();
     };
-    function suspend() {
-        inRange = false; stamp = '';
-        ywPageBars.get(bar)?.disconnect();
-        if (ywChapterLock?.body===body) ywChapterLock.stop();
+    function evict() {
+        ywParked.delete(view);
+        stamp = '';
         ywRelease(view);
         view.paint?.abort();
+        view.paint = null;
         if (!painted) return;
         painted = false;
+        ywPausedArt.delete(bar);
+        ywPausedArt.delete(view.stage);
         delete bar.dataset.ready;
-        art.replaceChildren(); pendant.replaceChildren(); bar.querySelector('.yw-track').replaceChildren();
+        art.replaceChildren();
+        pendant.replaceChildren();
+        bar.querySelector('.yw-track').replaceChildren();
+    }
+    function suspend() {
+        inRange = false;
+        ywPageBars.get(bar)?.disconnect();
+        if (ywChapterLock?.body===body) ywChapterLock.stop();
+        if (!painted || !bar.isConnected || bar.hasAttribute('aria-busy')) return evict();
+        ywParked.add(view);
+        while (ywParked.size > 2) ywParked.values().next().value.visibility.evict();
     }
     view.syncArt();
     view.visibility = {
-        disconnect() { ywNearFloors?.unobserve(body); ywPageBars.get(bar)?.disconnect(); },
+        evict,
+        disconnect() {
+            ywParked.delete(view);
+            ywNearFloors?.unobserve(body);
+            ywPageBars.get(bar)?.disconnect();
+        },
         change(near) {
             if (controller.signal.aborted) return;
-            if (near && !inRange) { inRange=true; mountPageCache(view); view.syncArt(); }
-            else if (!near && inRange) suspend();
+            if (near && !inRange) {
+                inRange=true;
+                ywParked.delete(view);
+                ywEvictFarArt(row);
+                mountPageCache(view);
+                view.syncArt();
+            } else if (!near && inRange) suspend();
         }
     };
     if (!ywNearFloors) view.visibility.change(true);
@@ -5556,6 +5682,7 @@ function bindBookPaint(body,theme,stage,signal,uid,sceneTheme,foldTheme){
  if(!foldImages && !images.plate && !bookPrints[theme.id])return;
  const reduced=matchMedia('(prefers-reduced-motion: reduce)');
  const tr=(x,y=0)=>'translate('+x+'px,'+y+'px)',rot=a=>'rotate('+a+'deg)',sx=a=>'scaleX('+a+')';
+const parts=new WeakMap();
 function animateArt(root,mode='idle'){
  if(reduced.matches)return;
  for(let [index,el] of [...root.querySelectorAll('[data-part]')].entries()){
@@ -5619,11 +5746,11 @@ function animateArt(root,mode='idle'){
  el.style.transformBox='fill-box';el.style.transformOrigin=anchor;let frames={transform:v};if(alpha)frames.opacity=alpha;
  const additive=['dial','hand','hour'].includes(k);let breathing;
  if(!rest){
-  let prev=el.getAnimations().find(a=>a.id==='touch');if(prev?.eventType==='tap'&&!tap)continue;
+  let prev=parts.get(el)?.touch;if(prev?.eventType==='tap'&&!tap)continue;
   let computed=getComputedStyle(el),start=computed.transform,opacity=+computed.opacity;
   if(prev){prev.onfinish=null;prev.cancel()}
   if(!additive){
-   breathing=el.getAnimations().find(a=>a.id==='breathe');if(breathing)breathing.pause();
+   breathing=parts.get(el)?.breathe;if(breathing)breathing.pause();
    if(alpha){frames.opacity=[...alpha];frames.opacity[0]=opacity;frames.opacity[alpha.length-1]=+computed.opacity}
    if(!['rain','snow','steam','pass','puff','drip','ripple','sound','shoot','honey'].includes(k)){
     if(start!=='none')v[0]=start;
@@ -5632,7 +5759,17 @@ function animateArt(root,mode='idle'){
   }
  }
  let anim=el.animate(frames,{duration:ms,delay:lag,iterations:rest?Infinity:1,easing:['dial','hand','hour','rain','snow','train','walk'].includes(k)?'linear':'cubic-bezier(.37,.06,.31,1)',composite:!rest&&additive?'add':'replace'});anim.id=rest?'breathe':'touch';anim.eventType=mode;
- if(breathing)anim.onfinish=()=>{if(el.isConnected&&!reduced.matches)breathing.play()};
+ let current=parts.get(el);
+ if(!current)parts.set(el,current={});
+ current[anim.id]=anim;
+ if(!rest)anim.onfinish=()=>{
+  if(current.touch!==anim)return;
+  current.touch=null;
+  if(breathing && current.breathe===breathing && el.isConnected && !signal.aborted && !reduced.matches) {
+   if(seen.has(root))breathing.play();
+   else paused.get(root)?.push(breathing);
+  }
+ };
  }}
 
  const entries=[],add=(slot,raw,kind)=>{
@@ -5645,9 +5782,40 @@ function animateArt(root,mode='idle'){
  const summary=body.querySelector('details:is(.ywcot,.custom-ywcot)>summary');
  if(foldImages && summary)add(summary,foldImages.symbol,'symbol');
  const ticket=stage?.querySelector('.yw-ticket');if(ticket)entries.push(ticket);
- let seen=new Set();
- function clear(el){for(const a of el.getAnimations?.({subtree:true}) || [])if(a.id==='touch'||a.id==='breathe'){a.onfinish=null;a.cancel()}}
- function refresh(el){clear(el);if(seen.has(el)&&!reduced.matches)animateArt(el)}
+ const seen=new Set(),started=new Set(),paused=new WeakMap();
+ function eachPart(root,fn) {
+  for (const el of root.querySelectorAll('[data-part]')) {
+   const current=parts.get(el);
+   if(current)fn(current);
+  }
+ }
+ function clear(root) {
+  eachPart(root,current=>{
+   for(const a of [current.breathe,current.touch])if(a){a.onfinish=null;a.cancel()}
+   current.touch=current.breathe=null;
+  });
+  started.delete(root);
+  paused.delete(root);
+ }
+ function refresh(root) {
+  if(reduced.matches){clear(root);return}
+  if(!seen.has(root)){
+   if(!started.has(root)||paused.has(root))return;
+   const active=[];
+   eachPart(root,current=>{
+    for(const a of [current.breathe,current.touch])if(a?.playState==='running'){a.pause();active.push(a)}
+   });
+   paused.set(root,active);
+   return;
+  }
+  if(!started.has(root)){
+   started.add(root);
+   animateArt(root);
+  }else{
+   for(const a of paused.get(root)||[])if(a.playState==='paused')a.play();
+   paused.delete(root);
+  }
+ }
  const observer=typeof IntersectionObserver === "function" ? new IntersectionObserver(records=>{if(signal.aborted)return;for(const rec of records){if(rec.isIntersecting)seen.add(rec.target);else seen.delete(rec.target);refresh(rec.target)}if(seen.size)reduced.addEventListener('change',onChange);else reduced.removeEventListener('change',onChange)},{rootMargin:'90px'}) : {observe(el){seen.add(el);refresh(el)},disconnect(){}};
  for(const el of entries){observer.observe(el);const target=el===ticket?ticket:el.parentElement===summary?summary:scene;
   target.addEventListener('pointerenter',()=>animateArt(el,'hover'),{signal});
@@ -18431,6 +18599,7 @@ function syncYuwenStreamFold() {
     const observer = new MutationObserver(changes => {
         const rows = new Set();
         for (const change of changes) {
+            if (change.target.closest?.('.yw-folio,.yw-stage,.yw-mini-symbol,.yw-mini-plate,.yw-mini-trim')) continue;
             if (change.type === 'characterData' || change.attributeName === 'data-kimi-frontend-source') {
                 const button = change.type === 'characterData' ? change.target.parentElement : change.target;
                 if (button?.matches(sourceButton)) markSourceButton(button);

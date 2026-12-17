@@ -1385,6 +1385,43 @@ export function nsfwRebuildFromChat(chatId, chat) {
         return next.order.slice();
     } catch (e) { return []; }
 }
+// Cache structural predicates per message, independent of floor number. Never
+// retain the chat or a removed message, and invalidate on in-place/swipe edits.
+const ywStateHints = new WeakMap();
+function stateHint(message, text) {
+    const old = ywStateHints.get(message);
+    if (old?.text === text) return old;
+    const hint = {text, candidate:text.includes('<nsfw') || text.includes('data-nsfw')};
+    if (message && typeof message === 'object') ywStateHints.set(message,hint);
+    return hint;
+}
+function hasStateCard(message,text) {
+    const hint=stateHint(message,text);
+    if (hint.card === undefined) {
+        hint.card=/<nsfw|data-nsfw/i.test(text)
+            && /<nsfw(?:desc)?(?:\s|>)|<div\b[^<>]*\bdata-nsfw\s*=/i.test(nsfwStructuralText(text));
+    }
+    return hint.card;
+}
+
+// AUTO needs state-bearing messages and the most recent message of each role.
+// Preserve their order and the old UI's exact role mapping.
+function senderMessages(chat) {
+    let user=false, assistant=false;
+    const messages=[];
+    for(let i=chat.length-1;i>=0;i--) {
+        const message=chat[i];
+        if(!message) continue;
+        const content=String(message.mes||'');
+        const role=message.is_user?'user':'assistant';
+        const last=message.is_user?!user:!assistant;
+        if(last || stateHint(message,content).candidate) messages.push({role,content});
+        if(message.is_user) user=true;
+        else assistant=true;
+    }
+    return messages.reverse();
+}
+
 function rebuildBucket(bucket, chat) {
         const prev = bucket.chars || {};
         const next = { order: [], pin: bucket.pin || null, chars: {} };
@@ -1393,7 +1430,7 @@ function rebuildBucket(bucket, chat) {
             if (!m || m.is_system) return;   /* ★W328：用户楼层里手填的块也算（作者会自己补表格） */
             const text = String(m.mes || '');
             /* ★W331：楼层里的块早被换成 <div data-nsfw> 外壳了 —— 两种都要认，否则刷新后重建为空（作者实测「无档案」） */
-            if (text.indexOf('<nsfw') < 0 && text.indexOf('data-nsfw') < 0) return;
+            if (!stateHint(m,text).candidate) return;
             const parsed = nsfwParse(text);
             if (!parsed || !parsed.hasAny) return;
             applyParsedTo(next, parsed);
@@ -2444,7 +2481,7 @@ export function nsfwChipsRender(host, chatId) {
         if (auto) {
             try {
                 const ctx0 = (window.SillyTavern && window.SillyTavern.getContext) ? window.SillyTavern.getContext() : null;
-                const msgs0 = (ctx0 && Array.isArray(ctx0.chat)) ? ctx0.chat.map((m) => ({ role: m.is_user ? 'user' : 'assistant', content: String(m.mes || '') })) : [];
+                const msgs0 = (ctx0 && Array.isArray(ctx0.chat)) ? senderMessages(ctx0.chat) : [];
                 autoPicks = nsfwAutoPicks(chatId, msgs0);
             } catch (e) { autoPicks = []; }
         }
@@ -2546,7 +2583,7 @@ export function nsfwMountSender() {
         if (auto) {
             try {
                 const ctx0 = (window.SillyTavern && window.SillyTavern.getContext) ? window.SillyTavern.getContext() : null;
-                const msgs0 = (ctx0 && Array.isArray(ctx0.chat)) ? ctx0.chat.map((m) => ({ role: m.is_user ? 'user' : 'assistant', content: String(m.mes || '') })) : [];
+                const msgs0 = (ctx0 && Array.isArray(ctx0.chat)) ? senderMessages(ctx0.chat) : [];
                 autoPicks = nsfwAutoPicks(chatId, msgs0);
             } catch (e) { autoPicks = []; }
         }
@@ -3369,7 +3406,7 @@ export async function nsfwCompleteLatest(chatId) {
             const msg = ctx.chat[i];
             if (!msg || msg.is_user || msg.is_system) continue;
             const text = String(msg.mes || '');
-            if (text.indexOf('<nsfw') < 0 && text.indexOf('data-nsfw') < 0) continue;
+            if (!stateHint(msg,text).candidate) continue;
             const blocks = nsfwTextBlocks(text).filter(b => b.kind === 'm');
             if (!blocks.length) continue;
             let next = text;
@@ -3878,8 +3915,7 @@ export function nsfwLatestCardFloor(ctx) {
             const m = chat[i];
             if (!m || m.is_user || m.is_system) continue;
             const t = String(m.mes || '');
-            if (/<nsfw|data-nsfw/i.test(t)
-                && /<nsfw(?:desc)?(?:\s|>)|<div\b[^<>]*\bdata-nsfw\s*=/i.test(nsfwStructuralText(t))) return i;
+            if (hasStateCard(m,t)) return i;
         }
     } catch (e) { }
     return -1;
@@ -4063,8 +4099,14 @@ export function nsfwStartObserver() {
         if (!chat) { nsfwStopObserver(); return; }
         if (__nsfwObs && __nsfwObs._target === chat) return;
         nsfwStopObserver();
-        const observer = new MutationObserver(() => {
+        const art = '.yw-folio,.yw-stage,.yw-mini-symbol,.yw-mini-plate,.yw-mini-trim';
+        const isDrawing = node => node.nodeType===1 && node.matches(art);
+        const observer = new MutationObserver(records => {
             if (__nsfwObs !== observer) return;
+            // A scroll can create hundreds of SVG nodes without changing any message.
+            // Mixed batches must still recover a missing card or a replaced message.
+            if (records.every(r => r.target.closest?.(art) ||
+                (Array.from(r.addedNodes).every(isDrawing) && Array.from(r.removedNodes).every(isDrawing)))) return;
             if (!nsfwObserverEnabled() || document.getElementById('chat') !== chat) { nsfwStopObserver(); return; }
             clearTimeout(__nsfwObsTimer);
             __nsfwObsTimer = setTimeout(() => {
