@@ -7,7 +7,7 @@ import { extension_settings } from "../../../extensions.js";
 import { saveSettingsDebounced, eventSource, event_types, getRequestHeaders } from "../../../../script.js";
 import { oai_settings, chat_completion_sources } from "../../../openai.js";
 import { writeSecret, findSecret } from "../../../secrets.js";
-import { t } from "./index.js"; // 三语文案（函数声明循环引用安全，仅运行期调用）
+import { t } from "./locale-bridge.js?b=1.46.601"; // 三语文案（函数声明循环引用安全，仅运行期调用）
 
 const KEY = 'api_pool';
 if (!extension_settings[KEY]) extension_settings[KEY] = {};

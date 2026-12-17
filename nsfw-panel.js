@@ -3901,6 +3901,32 @@ function nsfwPruneOldCards(keepId) {
     } catch (e) { }
 }
 
+// 正文重绘可能换掉原节点，主题也可能单独给正文设置 flex/grid 顺序。
+function placeNsfwCard(mesEl, card) {
+    const body = mesEl.querySelector('.mes_block > .mes_text') || mesEl.querySelector('.mes_text');
+    if (!body) return false;
+    const parent = body.closest('.mes_block') || body.parentElement;
+    // 同楼模块可在正文之后异步加入。保留卡片实例和编辑状态，只在需要时移动。
+    const layout = getComputedStyle(parent);
+    if (layout.display.includes('flex') || layout.display.includes('grid')) {
+        const reversed = layout.display.includes('flex') && layout.flexDirection === 'column-reverse';
+        let edge = 0;
+        for (const sibling of parent.children) {
+            if (sibling === card) continue;
+            const order = Number(getComputedStyle(sibling).order);
+            edge = reversed ? Math.min(edge, order) : Math.max(edge, order);
+        }
+        card.style.order = String(reversed ? edge - 1 : edge);
+    } else {
+        card.style.removeProperty('order');
+    }
+    if (parent.lastElementChild !== card) {
+        if (card.isConnected && parent.moveBefore) parent.moveBefore(card, null);
+        else parent.appendChild(card);
+    }
+    return true;
+}
+
 export function nsfwMountToMessage(messageId, onlyIfMissing) {
     try {
         const ctx = window.SillyTavern && window.SillyTavern.getContext ? window.SillyTavern.getContext() : null;
@@ -3925,7 +3951,7 @@ export function nsfwMountToMessage(messageId, onlyIfMissing) {
         /* ★W448：只在“卡丢了”时补挂 —— 卡还在就别再重建（编辑后 450ms 的兜底重建会把布局卡死） */
         if (onlyIfMissing) {
             const ex0 = mesEl.querySelector('.yw-nsfw');
-            if (ex0 && ex0.dataset && String(ex0.dataset.mesid || '') === String(messageId)) return true;
+            if (ex0 && ex0.dataset && String(ex0.dataset.mesid || '') === String(messageId)) return placeNsfwCard(mesEl, ex0);
         }
         /* ★W422：先判断有没有块，再决定要不要动卡（没块的楼保留原卡，别被全量重挂顺手清掉） */
 
@@ -3948,7 +3974,6 @@ export function nsfwMountToMessage(messageId, onlyIfMissing) {
         if (ownNames.indexOf(selName) < 0) selName = ownNames[0];
         _charSelSet(chatId, messageId, selName);
         const cards = [];
-        const anchorNode = mesEl.querySelector('.mes_text') || mesEl;
         const mountSource = nsfwFloorSource(chatId, messageId);
         const ensureCard = (n) => {
             let hit = cards.filter((x) => x.name === n)[0];
@@ -3992,10 +4017,7 @@ export function nsfwMountToMessage(messageId, onlyIfMissing) {
                     b.classList.toggle('on', b.getAttribute('data-name') === nn);
                 });
             });
-            if (hit) {
-                if (anchorNode.parentNode) anchorNode.parentNode.insertBefore(hit.card, anchorNode.nextSibling);
-                else mesEl.appendChild(hit.card);
-            }
+            placeNsfwCard(mesEl, hit.card);
             /* 折叠是「这张卡」的事：切名字时保持当前折叠态（别一切换就自动展开） */
             if (hit && prev && prev !== hit) {
                 try { _foldMap.set(_foldKey(chatId, messageId, nn), wasCollapsed); nsfwApplyFold(hit.card, chatId, messageId, nn); } catch (eF) { }
@@ -4013,8 +4035,7 @@ export function nsfwMountToMessage(messageId, onlyIfMissing) {
         /* 只建当前角色；访问过的卡留在本楼闭包内，切回保留输入、分页和折叠。 */
         const initial = ensureCard(selName);
         if (initial) {
-            if (anchorNode.parentNode) anchorNode.parentNode.insertBefore(initial.card, anchorNode.nextSibling);
-            else mesEl.appendChild(initial.card);
+            if (!placeNsfwCard(mesEl, initial.card)) return false;
             try { if (initial.card._nsfwLock) setTimeout(initial.card._nsfwLock, 120); } catch (e) { }
         }
         return true;
@@ -4059,8 +4080,10 @@ export function nsfwStartObserver() {
                     nsfwPruneOldCards(latestId);
                     if (latestId < 0) return;
                     const el = document.querySelector('#chat .mes[mesid="' + latestId + '"]');
-                    if (!el || el.querySelector('.yw-nsfw')) return;
-                    nsfwMountToMessage(latestId);
+                    if (!el) return;
+                    const card = el.querySelector('.yw-nsfw');
+                    if (card) placeNsfwCard(el, card);
+                    else nsfwMountToMessage(latestId);
                 } catch (e) { }
             }, 220);
         });

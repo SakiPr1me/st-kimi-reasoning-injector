@@ -5,7 +5,7 @@
    - 不写业务数据；只通过 getSettings/saveSettings 保存 controlCenter.favorites/recent。
    ========================================================================== */
 
-export const CONTROL_CENTER_VERSION = '1.3.40';
+export const CONTROL_CENTER_VERSION = '1.3.41';
 export const PANEL_SELECTOR = '#ywcc-root .ywcc-panel';
 
 const ROOT_ID = 'ywcc-root';
@@ -563,7 +563,7 @@ export function createControlCenter(options) {
     }
 
     function onScroll() {
-        if (!state.scrollEl) return;
+        if (!state.open || !state.scrollEl) return;
         state.scroll.set(pageKey(), state.scrollEl.scrollTop);
     }
 
@@ -640,7 +640,8 @@ export function createControlCenter(options) {
             updateChrome();
             return;
         }
-        saveScroll();
+        // 关闭后页面已经卸载，空容器的滚动位置不能覆盖关闭前的记录。
+        if (state.pageEl?.firstChild) saveScroll();
         releasePage();
         /* 离开预设页就退出钉选；headerHost 只属于 full 预设挂载，切页时清掉 PC 残留节点。 */
         if (page !== 'preset') state.pinMode = false;
@@ -692,11 +693,18 @@ export function createControlCenter(options) {
             runAction(action);
             return;
         }
+        // 普通入口续上当前页面。只恢复可挂载的模块，避免重新执行一次性动作。
+        const resume = page === undefined && moduleId === undefined;
+        if (resume) {
+            page = state.page;
+            const previous = moduleById(state.moduleId);
+            moduleId = previous && previous.kind !== 'action' ? previous.id : null;
+        }
         const target = normalizeTarget(page, moduleId);
         const wasOpen = state.open;
         const previousPage = state.page;
         const previousModule = state.moduleId;
-        const origin = target.page === 'modules' && target.moduleId
+        const origin = !resume && target.page === 'modules' && target.moduleId
             ? moduleOriginFor(wasOpen, previousPage, previousModule)
             : null;
         const openedNow = markOpen();
@@ -2287,7 +2295,8 @@ export function createControlCenter(options) {
         function onClick(ev) {
             const btn = ev.target && ev.target.closest ? ev.target.closest('button[data-ywcc-act]') : null;
             if (!btn || !card.contains(btn)) return;
-            open(btn.dataset.ywccAct === 'settings' ? 'settings' : 'home');
+            if (btn.dataset.ywccAct === 'settings') open('settings');
+            else open();
         }
         card.addEventListener('click', onClick);
         container.appendChild(card);

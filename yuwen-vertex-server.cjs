@@ -9,7 +9,7 @@ const { pipeline } = require('node:stream/promises');
 
 const info = { id: 'yuwen-vertex', name: '余温 Vertex 支持', description: 'Vertex service account routing and Gemini 4 thinking levels' };
 const protocol = 1;
-const componentVersion = 3;
+const componentVersion = 4;
 const textToolName = 'yuwen_reply_text';
 const modelPattern = /^gemini-4-(carbon|argon|hydrogen|neon)(?:-cyber-permissive)?$/;
 const regionPattern = /^(?:global|us|eu|[a-z]+(?:-[a-z]+)+[0-9]+)$/;
@@ -115,6 +115,8 @@ function createRelay({ nativeRouter, fetch, readCredentials, clearCredentials, a
             if (signal.aborted) return;
             if (res.headersSent) res.destroy();
             else res.writeHead(502, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: { message: '余温 Vertex 连接失败，请检查酒馆里的服务账号和网络。' } }));
+        } finally {
+            job.release(false);
         }
     });
 
@@ -139,19 +141,34 @@ function createRelay({ nativeRouter, fetch, readCredentials, clearCredentials, a
             if (active.size >= 64) return res.sendStatus(503);
             const token = randomBytes(32).toString('hex');
             const controller = new AbortController();
+            let released = false;
+            const release = (abortUpstream = false) => {
+                if (!released) {
+                    released = true;
+                    pending.delete(token);
+                    active.delete(controller);
+                }
+                if (abortUpstream) controller.abort();
+            };
             active.add(controller);
-            pending.set(token, { target, controller, directories: req.user.directories, secretId: req.body.secret_id ?? null });
-            res.once('close', () => {
-                pending.delete(token);
-                active.delete(controller);
-                controller.abort();
-            });
+            pending.set(token, { target, controller, release, directories: req.user.directories, secretId: req.body.secret_id ?? null });
+            res.once('finish', () => release(false));
+            res.once('error', () => release(true));
+            res.once('close', () => release(!res.writableEnded));
+            req.once('aborted', () => release(true));
             res.set('X-Yuwen-Vertex-Multiregion', '1');
             req.body = { ...req.body,
                 reverse_proxy: 'http://127.0.0.1:' + relay.address().port + '/' + token,
                 proxy_password: token,
             };
-            return nativeRouter(req, res, next);
+            try {
+                const out = nativeRouter(req, res, next);
+                if (out && typeof out.catch === 'function') out.catch(() => release(true));
+                return out;
+            } catch (error) {
+                release(true);
+                throw error;
+            }
         });
     }
     function stop() {
