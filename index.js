@@ -189,7 +189,7 @@ function ywEnsureSwipesFallback(message) {
 
 import { setTranslator } from "./locale-bridge.js?b=1.46.601";
 setTranslator(t);
-const PLUGIN_VERSION = '1.46.610';
+const PLUGIN_VERSION = '1.46.611';
 const { RegexProvider, runRegexScript } = ST_Regex;
 console.log("[余温工具箱] v" + PLUGIN_VERSION + " 已加载（中/英/韩；兼容 ST 1.13 起（1.13.0 / 1.13.5 / 1.14.0 / …/ 1.19 逐档实证可加载，见 W142）× 旧WebView；标签修复拆分 tag-fixer.js）");
 const extensionName = "kimi_reasoning_injector";
@@ -4175,6 +4175,19 @@ function ywWithShared(ids) {
     }
     return all;
 }
+const YW_PALETTE_CFG = {
+    's400-01': { cls: 'sq1_grove', varPrefix: 'sng', dur: '1.1s' },
+    's400-02': { cls: 'sq2_tint', varPrefix: 'ridge', dur: '.97s' },
+    's400-03': { cls: 'sq3_tint', varPrefix: 'ridge', dur: '.97s' },
+    's400-04': { cls: 'sq4_tint', varPrefix: 'ridge', dur: '.97s' },
+    's400-05': { cls: 'sq5_ground', varPrefix: 'her', dur: '1s' },
+    's400-06': { cls: 'sq6_ground', varPrefix: 'sal', dur: '1s' },
+    's400-07': { cls: 'sq7_ground', varPrefix: 'pass', dur: '1s' },
+    's424-02': { cls: 'yw-pal', varPrefix: 'axs424x2_', dur: '1s', rootVars: true },
+    's424-03': { cls: 'yw-pal', varPrefix: 'axs424x3_', dur: '1s', rootVars: true },
+    's424-04': { cls: 'yw-pal', varPrefix: 'axs424x4_', dur: '1s', rootVars: true },
+    's424-05': { cls: 'yw-pal', varPrefix: 'axs424x5_', dur: '1s', rootVars: true },
+};
 function ywStyleNode(id, preview) {
     const cache = preview ? ywPreviewStyles : ywRuntimeStyles;
     const old = cache.get(id);
@@ -4196,8 +4209,15 @@ function ywStyleNode(id, preview) {
     } else {
         // The stage follows its own bar. Avoid invalidating the entire message
         // via :has() when only the pendant animation needs to change.
-        style.textContent = text.replace(/\.mes_text:has\((\.yw-folio\[data-edition="[\w-]+"\]\[data-active="[0-3]"\])\) (\.yw-stage\[data-edition=)/g,
+        let cssText = text.replace(/\.mes_text:has\((\.yw-folio\[data-edition="[\w-]+"\]\[data-active="[0-3]"\])\) (\.yw-stage\[data-edition=)/g,
             '.mes_text $1 ~ $2');
+        if (YW_PALETTE_CFG[id]?.rootVars) {
+            const pfx = YW_PALETTE_CFG[id].varPrefix;
+            const reRoot = new RegExp('(\\.yw-folio\\[data-edition="' + id + '"\\](?:\\[data-active="[0-3]"\\])?)(\\{--' + pfx + '[^}]+\\})', 'g');
+            const reAttr = new RegExp('[^}{]*\\[fill\\^="var\\(--' + pfx + '"\\][^}]*\\}', 'g');
+            cssText = cssText.replace(reRoot, '$1 .yw-pal$2').replace(reAttr, '');
+        }
+        style.textContent = cssText;
     }
     document.head.append(style);
     return ywTouch(cache,id,style);
@@ -4680,20 +4700,27 @@ function chapterLabel(kind, raw) {
 // Keep the illustration in place while the selected page and its iframe change height.
 let releaseChapterPosition;
 const YW_RETURN_PROPS = ['transform', 'translate', 'rotate', 'scale', 'opacity', 'strokeDashoffset'];
-// Forest foliage uses five synchronized colors. Animate the colors once
-// per drawing, keeping each original path, stroke, opacity and motion.
-function ywGrovePalette(source) {
+// Heavy seasonal/tinted drawings share 4-8 synchronized color variables across
+// 100-1500 shapes. Lift them into shared SVG gradient stops once per drawing so
+// switching tabs updates a handful of <stop> nodes instead of invalidating the
+// whole SVG tree, preserving every path, stroke, opacity and transition curve.
+function ywPaletteLift(themeId, source) {
+    const cfg = YW_PALETTE_CFG[themeId];
+    if (!cfg || !source) return source;
     const colors = new Map();
-    const shapes = source.replaceAll('class="sq1_grove"', 'class="yw-grove-shapes"')
-        .replace(/(fill|stroke)="var\(--sng([0-4]),(#[\da-f]{6})\)"/gi, (_, prop, n, fallback) => {
-            colors.set(n, fallback);
-            return prop + '="url(#UIDgrove' + n + ') ' + fallback + '"';
-        });
-    if (colors.size !== 5) return source;
-    let defs = '<defs class="sq1_grove">';
-    for (const [n, fallback] of colors) {
-        defs += '<linearGradient id="UIDgrove' + n + '" gradientUnits="userSpaceOnUse">'
-            + '<stop offset="0" stop-color="var(--sng' + n + ',' + fallback + ')" style="transition:stop-color 1.1s ease"/>'
+    const reVar = new RegExp('(fill|stroke)="var\\(--(' + cfg.varPrefix + '\\d+)(?:,(#[\\da-f]{3,8}))?\\)"', 'gi');
+    const base = cfg.rootVars ? source : source.replaceAll('class="' + cfg.cls + '"', 'class="yw-pal-shapes"');
+    const shapes = base.replace(reVar, (_, prop, name, fallback) => {
+        if (!colors.has(name)) colors.set(name, fallback || '');
+        const fb = fallback ? ' ' + fallback : '';
+        return prop + '="url(#UIDpal_' + name + ')' + fb + '"';
+    });
+    if (colors.size < 2) return source;
+    let defs = '<defs class="' + cfg.cls + '">';
+    for (const [name, fallback] of colors) {
+        const val = fallback ? 'var(--' + name + ',' + fallback + ')' : 'var(--' + name + ')';
+        defs += '<linearGradient id="UIDpal_' + name + '" gradientUnits="userSpaceOnUse">'
+            + '<stop offset="0" stop-color="' + val + '" style="transition:stop-color ' + cfg.dur + ' ease"/>'
             + '</linearGradient>';
     }
     return defs + '</defs>' + shapes;
@@ -4728,6 +4755,8 @@ function glideChapterSwitch(bar, applyBarState) {
                     opacity: cs.opacity,
                     strokeDashoffset: cs.strokeDashoffset,
                 },
+                transformOrigin: cs.transformOrigin,
+                transformBox: cs.transformBox,
             };
             before.set(el, rec);
         }
@@ -4779,7 +4808,20 @@ function glideChapterSwitch(bar, applyBarState) {
                 changed = true;
             }
         }
-        if (changed) returns.push({el, from, to, ephemeralFade});
+        if (changed) {
+            // Many editions scope transform-origin/transform-box to the active (.on) rule.
+            // Keep the active pivot during the return glide so rotating/scaling parts never
+            // snap to SVG (0,0) and teleport across the illustration.
+            if (rec.transformOrigin && rec.transformOrigin !== cs.transformOrigin) {
+                from.transformOrigin = rec.transformOrigin;
+                to.transformOrigin = rec.transformOrigin;
+            }
+            if (rec.transformBox && rec.transformBox !== cs.transformBox) {
+                from.transformBox = rec.transformBox;
+                to.transformBox = rec.transformBox;
+            }
+            returns.push({el, from, to, ephemeralFade});
+        }
     }
     for (const {el, from, to, ephemeralFade} of returns) {
         try {
@@ -5559,7 +5601,7 @@ function paintChapter(body, finished = false) {
     function decorate() {
         if (controller.signal.aborted || !body.isConnected || !inRange || chapterViews.get(body)!==view) return;
         if (!painted) {
-            const drawing = theme.id === 's400-01' ? ywGrovePalette(theme.art) : theme.art;
+            const drawing = ywPaletteLift(theme.id, theme.art);
             art.innerHTML = drawing.replaceAll('UID',uid);
             syncBrook();
             pendant.innerHTML = theme.pendant.replaceAll('UID',uid+'p-');
