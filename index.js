@@ -25,9 +25,10 @@ import { createSchemeSwitcher } from './scheme-api.js?b=v1.0.0';
 import { createSelfUpdater } from './self-update.js?b=v1.0.0';
 import { createControlCenter } from './control-center.js?b=v1.3.41';
 import { createHistoryAccess, createHistoryEditor, historyMarkdown } from './history-editor.js?b=v1.0.6';
-import { createPresetControls } from './preset-controls.js?b=v1.4.58';
+import { createPresetControls, deferCard } from './panel-loader.js?b=1.46.606';
+import * as storeFeed from './store-feed.js?b=1.46.606';
 import { createTalkFloors } from './talk-floors.js?b=v1.1.1';
-import { createCompanion, COMPANION_DEFAULTS } from './companion.js?b=v1.3.4';
+import { createCompanion, COMPANION_DEFAULTS } from './companion.js?b=v1.3.5';
 import { applyConsoleHomeDefaults, HOME_ACTION_FAVORITES, HOME_SCHEME_IDS } from './console-home-defaults.js?b=v1.0.2';
 import { getChatCompletionPreset } from '../../../openai.js';
 import { ID as YW_PRESET_ID, TOOLBOX_FLAG_NO_USER_HISTORY, TOOLBOX_FLAG_TOOL_TEXT } from './preset-control-defs.js?b=v1.4.58';
@@ -188,7 +189,7 @@ function ywEnsureSwipesFallback(message) {
 
 import { setTranslator } from "./locale-bridge.js?b=1.46.601";
 setTranslator(t);
-const PLUGIN_VERSION = '1.46.605';
+const PLUGIN_VERSION = '1.46.608';
 const { RegexProvider, runRegexScript } = ST_Regex;
 console.log("[余温工具箱] v" + PLUGIN_VERSION + " 已加载（中/英/韩；兼容 ST 1.13 起（1.13.0 / 1.13.5 / 1.14.0 / …/ 1.19 逐档实证可加载，见 W142）× 旧WebView；标签修复拆分 tag-fixer.js）");
 const extensionName = "kimi_reasoning_injector";
@@ -4790,6 +4791,43 @@ function ywChooseBook(book) {
 function mountPageCache(view) {
     if (!ywPageObserver || ywPageBars.has(view.bar)) return;
     const panels = view.folioNodes.filter(panel=>view.panelSet.has(panel));
+    // Only the current book may protect a host-supplied pixel height. A theme
+    // can set height:34px!important even on an iframe. Never measure the page or
+    // write a height of our own. Preserve a pre-existing inline priority.
+    const protectedFrames = new Map();
+    let styles;
+    function protectHeight(frame) {
+        if (!protectedFrames.has(frame)) return;
+        const css = frame.style;
+        const px = css.height;
+        if (!/^\d+(?:\.\d+)?px$/.test(px) || !parseFloat(px) || css.getPropertyPriority('height')) return;
+        protectedFrames.set(frame,px);
+        css.setProperty('height',px,'important');
+    }
+    function releaseHeights() {
+        styles?.disconnect();
+        for (const [frame,px] of protectedFrames) {
+            if (px && frame.style.height === px && frame.style.getPropertyPriority('height') === 'important') {
+                frame.style.setProperty('height',px);
+            }
+        }
+        protectedFrames.clear();
+    }
+    function syncFrames() {
+        const next = panels.filter(p=>p.hasAttribute('data-yw-warm') && p.isConnected)
+            .map(p=>p.querySelector('iframe')).filter(Boolean).slice(0,4);
+        if (next.length === protectedFrames.size && next.every(frame=>protectedFrames.has(frame))) return;
+        releaseHeights();
+        styles ||= new MutationObserver(records => {
+            for (const {target} of records) protectHeight(target);
+        });
+        for (const frame of next) {
+            protectedFrames.set(frame,'');
+            protectHeight(frame);
+            styles.observe(frame, {attributes:true,attributeFilter:['style']});
+        }
+    }
+
     if (!panels.length) return;
     let task = 0;
     const lifetime = new AbortController(), signal = lifetime.signal;
@@ -4803,7 +4841,7 @@ function mountPageCache(view) {
                 // One existing frame per paint, at most four panels. The helper can
                 // measure its own body once, even before the first tab selection.
                 let count = panels.filter(p=>p.hasAttribute('data-yw-warm')).length;
-                if (count >= 4) return;
+                if (count >= 4) { syncFrames(); return; }
                 for (const panel of panels) {
                     if (panel.hasAttribute('data-yw-warm') || !panel.isConnected) continue;
                     const frame = panel.querySelector('iframe');
@@ -4812,9 +4850,11 @@ function mountPageCache(view) {
                     if (++count < 4) book.schedule();
                     break;
                 }
+                syncFrames();
             });
         },
         cool() {
+            releaseHeights();
             cancelAnimationFrame(task);
             task = 0;
             for (const panel of panels) panel.removeAttribute('data-yw-warm');
@@ -4831,6 +4871,7 @@ function mountPageCache(view) {
     },{capture:true,signal});
     signal.addEventListener('abort',()=>{
         ywPageObserver.unobserve(view.bar);
+        releaseHeights();
         ywPageBars.delete(view.bar);
         ywVisibleBooks.delete(book);
         if (ywWarmBook === book) ywChooseBook(ywVisibleBooks.values().next().value);
@@ -5217,6 +5258,11 @@ function paintChapter(body, finished = false) {
             if (moveNodes.length) contentBlock.after(...moveNodes);
             prior.contentBlock = contentBlock;
         }
+        // TT may refresh a panel in place without changing its node identity.
+        for (const [panel,key] of prior.tabIds) {
+            if (panel.id !== key) panel.id = key;
+            if (panel.dataset.ywLeaf !== theme.id) panel.dataset.ywLeaf = theme.id;
+        }
         prior.syncArt?.();
         return;
     }
@@ -5253,13 +5299,21 @@ function paintChapter(body, finished = false) {
     else body.append(bar);
 
     const orderedFolioPanels = [];
+    const tabIds = new Map();
     for (let slot = 0; slot < chapterKinds.length; slot++) {
         if (!groups.has(slot)) {
             const panel = emptyChapter(slot);
             groups.set(slot, [panel]);
             empty.push(panel);
         }
-        orderedFolioPanels.push(...groups.get(slot));
+        // Old preset selectors target fixed IDs shared by every message. Claim
+        // only these panels, including multiple matches within a single slot.
+        groups.get(slot).forEach((panel, index) => {
+            const key = uid + 'tab-' + slot + '-' + index;
+            tabIds.set(panel,key);
+            panel.id = key;
+            orderedFolioPanels.push(panel);
+        });
     }
     bar.after(...orderedFolioPanels);
     const folioTail = orderedFolioPanels.at(-1) || bar;
@@ -5274,7 +5328,7 @@ function paintChapter(body, finished = false) {
     // streaming arrival of danmaku/advance automatically updates to the smart default slot!
     const userTouched = Boolean(sameReply && prior.userTouched);
     const selected = userTouched ? prior.selected : defaultSlot;
-    const view = { bar, design, panelSet:new Set(panels), animated:new Set(), panels, empty, theme, message, swipe, selected, userTouched, contentBlock, folioNodes: orderedFolioPanels, playNodes: [], dispose() {
+    const view = { bar, design, tabIds, panelSet:new Set(panels), animated:new Set(), panels, empty, theme, message, swipe, selected, userTouched, contentBlock, folioNodes: orderedFolioPanels, playNodes: [], dispose() {
         controller.abort();
         ywRelease(view);
         view.paint?.abort();
@@ -5289,8 +5343,10 @@ function paintChapter(body, finished = false) {
         for (const panel of panels) panel.removeAttribute('data-yw-leaf');
         for (let i=original.length-1;i>=0;i--) {
             const {el,id,open,parent,next} = original[i];
+            if (body.contains(el) || tabIds.get(el) === el.id) {
+                if (id === null) el.removeAttribute('id'); else el.id = id;
+            }
             if (!body.contains(el)) continue;
-            if (id === null) el.removeAttribute('id'); else el.id = id;
             el.open = open;
             if (body.isConnected && body.contains(parent) && (next === null || next.parentNode === parent) && (el.parentNode !== parent || el.nextSibling !== next)) parent.insertBefore(el,next);
         }
@@ -5328,6 +5384,7 @@ function paintChapter(body, finished = false) {
         const button = document.createElement('button');
         button.type = 'button';
         button.style.gridColumn = String(slot + 1);
+        button.setAttribute('aria-controls', items.map(panel => tabIds.get(panel)).join(' '));
         button.dataset.slot = String(slot);
         const label = items[0].querySelector('summary');
         const title = document.createElement('span');
@@ -5452,6 +5509,20 @@ function paintChapter(body, finished = false) {
 
 }
 
+// One slot map for the chat, gallery, mix thumbnails and sandboxed preview.
+function ywSceneSlots(container, theme, images, add) {
+    const front = images.margin && !theme?.layout;
+    const scene = container.querySelector(front ? '.yw-front,.custom-yw-front' : '.yw-volume,.custom-yw-volume');
+    if (!scene) return;
+    const badge = scene.querySelector(front ? '.yw-sc-art,.custom-yw-sc-art' : '.yw-o-emblem,.custom-yw-o-emblem');
+    const trim = theme?.id === 'archive-rail' ? null :
+        scene.querySelector('.yw-o-flourish,.custom-yw-o-flourish') ||
+        (images.margin ? (front ? scene : scene.firstElementChild) : null);
+    add(trim, images.thread, 'trim');
+    add(badge || (theme?.layout === 'frieze' ? trim : null), images.plate, 'plate');
+    return scene;
+}
+
 function mountBookPaint(body,theme,stage,parentSignal,uid,sceneTheme,foldTheme){
  let local,slots=[],pending=0;
  const scheduleBind=()=>{if(pending)return;pending=requestAnimationFrame(()=>{pending=0;if(body.isConnected&&stage?.isConnected&&!parentSignal.aborted)bind();})};
@@ -5566,8 +5637,7 @@ function animateArt(root,mode='idle'){
   slot.querySelector(':scope > .yw-mini-'+kind)?.remove();slot.classList.add('yw-has-'+kind);slot.prepend(box);entries.push(box);
   signal.addEventListener('abort',()=>{box.remove();slot.classList.remove('yw-has-'+kind)},{once:true});
  };
- const front=images.margin&&!sceneTheme?.layout,scene=body.querySelector(front?'.yw-front,.custom-yw-front':'.yw-volume,.custom-yw-volume'),badge=scene?.querySelector(front?'.yw-sc-art,.custom-yw-sc-art':'.yw-o-emblem,.custom-yw-o-emblem'),trim=sceneTheme?.id==='archive-rail'?null:scene?.querySelector('.yw-o-flourish,.custom-yw-o-flourish')||(images.margin?(front?scene:scene?.firstElementChild):null);
- add(trim,images.thread,'trim');add(badge||(sceneTheme?.layout==='frieze'?trim:null),images.plate,'plate');
+ const scene=ywSceneSlots(body,sceneTheme,images,add);
  const summary=body.querySelector('details:is(.ywcot,.custom-ywcot)>summary');
  if(foldImages && summary)add(summary,foldImages.symbol,'symbol');
  const ticket=stage?.querySelector('.yw-ticket');if(ticket)entries.push(ticket);
@@ -6284,26 +6354,18 @@ function mountEditionPicker(root) {
         }
     }
 
-    function decorateSceneNode(container, bpScene, uidPrefix) {
-        if (!bpScene || !container) return;
-        const sc = container.querySelector('.yw-volume,.yw-front');
-        if (!sc) return;
-        const badge = sc.querySelector('.yw-o-emblem,.yw-sc-art');
-        const trim = sc.querySelector('.yw-o-flourish');
-        if (trim && bpScene.thread) {
-            const b = document.createElement('span');
-            b.className = 'yw-mini-trim';
-            b.innerHTML = bpScene.thread.replaceAll('UID', uidPrefix + 't-');
-            trim.classList.add('yw-has-trim');
-            trim.prepend(b);
-        }
-        if (badge && bpScene.plate) {
-            const b = document.createElement('span');
-            b.className = 'yw-mini-plate';
-            b.innerHTML = bpScene.plate.replaceAll('UID', uidPrefix + 'p-');
-            badge.classList.add('yw-has-plate');
-            badge.prepend(b);
-        }
+    function decorateSceneNode(container, theme, images, uidPrefix) {
+        if (!images || !container) return;
+        ywSceneSlots(container, theme, images, (slot, raw, kind) => {
+            if (!slot || !raw) return;
+            const b = slot.ownerDocument.createElement('span');
+            b.className = 'yw-mini-' + kind;
+            b.setAttribute('aria-hidden','true');
+            b.innerHTML = raw.replaceAll('UID', uidPrefix + kind + '-');
+            slot.querySelector(':scope > .yw-mini-' + kind)?.remove();
+            slot.classList.add('yw-has-' + kind);
+            slot.prepend(b);
+        });
     }
 
     function buildFoldDom(foldKey, uidPrefix, labelText = 'THINKING', showMeta = true) {
@@ -6426,7 +6488,7 @@ function mountEditionPicker(root) {
             const mes = document.createElement('div');
             mes.className = 'mes';
             mes.innerHTML = '<div class="mes_text">' + buildPreviewSceneHtml(sceneKey, false) + '</div>';
-            decorateSceneNode(mes, bpScene, uid + 's-');
+            decorateSceneNode(mes, scenePair.theme, bpScene, uid + 's-');
             sWrap.append(mes);
             host.append(sWrap);
         } else {
@@ -7059,7 +7121,7 @@ function mountEditionPicker(root) {
             frame.onload = () => {
                 const doc=frame.contentDocument;
                 if (!doc?.querySelector('.yw-folio') || !frame.isConnected) return;
-                decorateSceneNode(doc,bpScene,uid+'scene-');
+                decorateSceneNode(doc,scenePair?.theme,bpScene,uid+'scene-');
                 const bar=doc.querySelector(".yw-folio");
 function sel(s){const cur=Number(bar.dataset.active);const nxt=cur===s?-1:s;bar.dataset.active=String(nxt);bar.querySelectorAll(".spot").forEach(x=>x.classList.remove("on"));if(nxt>=0)bar.querySelectorAll(".spot.s"+nxt).forEach(x=>x.classList.add("on"));bar.querySelectorAll("button[data-slot]").forEach(b=>b.setAttribute("aria-expanded",String(Number(b.dataset.slot)===nxt)));doc.querySelectorAll("[data-pv-slot]").forEach(p=>p.hidden=Number(p.dataset.pvSlot)!==nxt);}
 bar.querySelectorAll(".spot.s0").forEach(x=>x.classList.add("on"));
@@ -7144,7 +7206,7 @@ prog.querySelectorAll("button").forEach(b=>b.onclick=()=>{prog.querySelectorAll(
             const mes = document.createElement('div');
             mes.className = 'mes';
             mes.innerHTML = '<div class="mes_text">' + buildPreviewSceneHtml(pair.scene, true) + '</div>';
-            decorateSceneNode(mes, bp, 'cs-' + t.id + '-');
+            decorateSceneNode(mes, pair.theme, bp, 'cs-' + t.id + '-');
             host.append(mes);
             wrap.append(host);
             return wrap;
@@ -11270,6 +11332,7 @@ function openCardInPanel(key) {
         (c.querySelector('summary')?.textContent || '').includes(title));
     if (!card) return;
     card.open = true;
+    card.ywLoad?.();
     setTimeout(() => { try { card.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) { card.scrollIntoView(); } }, 50);
 }
 
@@ -11310,6 +11373,7 @@ function openCardFloat(key) {
     if (sum) sum.style.display = 'none';
     card.classList.add('kimi-in-float');  
     card.open = true;
+    card.ywLoad?.();
     w.style.display = 'flex';
     setTimeout(() => clampToViewport(w), 30);  
     _kimiCardOpenKey = key;
@@ -11496,7 +11560,15 @@ function kimiTitleMainText(text) {
 
 
 
-let storeApi = null;
+let storeApi = storeFeed;
+function loadStoreTarget(body, go) {
+    const card = body.closest('details');
+    if (!card?.ywLoad) return false;
+    card.ywLoad().then(ready => {
+        if (ready && body.isConnected && card.open) go();
+    });
+    return true;
+}
 
 
 function floatPanelCheckedDefs() {
@@ -11531,6 +11603,7 @@ function openStorePlayFav() {
     try {
         if (isKimiSettingsVisible()) openCardInPanel('presetstore'); else openCardFloat('presetstore');
     } catch (e) {   }
+    if (!storeApi.openStorePage) return loadStoreTarget(body, () => storeApi.openStorePage?.('playfav'));
     let moved = false;
     try {
          
@@ -11548,6 +11621,10 @@ function openStorePlayLatest() {
     try {
         if (isKimiSettingsVisible()) openCardInPanel('presetstore'); else openCardFloat('presetstore');
     } catch (e) {   }
+    if (!storeApi.openStorePage) return loadStoreTarget(body, () => jumpLatest(body));
+    return jumpLatest(body);
+}
+function jumpLatest(body) {
     let sec = body.querySelector('[data-sec="play"]');
     if (!sec) {
          
@@ -16147,16 +16224,119 @@ const KIMI_SETTINGS_CSS = `
 #chat#chat .mes_text :is(.yw-front-darkroom,.custom-yw-front-darkroom) :is(.yw-sc-art,.custom-yw-sc-art) .yw-mini-plate{left:auto!important;right:6px!important;top:1px!important;width:66px!important;height:34px!important}
 #chat .mes[data-yw-fold^="darkroom"] .mes_text details:is(.ywcot,.custom-ywcot)>summary.yw-has-symbol .yw-mini-symbol{order:1;margin-inline-start:4px}
 @keyframes ywLeafOpen {from{opacity:.38}}
-/* Keep the existing browsing context at its real width. Closed panels remain
-   clipped, unfocusable and outside hit testing. The host still owns iframe height. */
+/* The four controls remain real buttons covering the full illustration.
+   A min-content track lets the tallest label determine the row's lower bound. */
+#chat .mes_text :is(.yw-folio,.yw-stage)[data-edition],
+#chat .mes_text .yw-stage[data-edition] > :is(button.yw-ticket,.yw-program),
+#chat .mes_text .yw-folio[data-edition] > button[data-slot],
+#chat .mes_text .yw-folio[data-edition] > button[data-slot] > :is(span,i),
+#chat .mes_text details[data-yw-leaf] {
+    position:relative!important; inset:auto!important; float:none!important;
+    height:auto!important; max-height:none!important; min-height:0!important;
+    transform:none!important; translate:none!important; flex-shrink:0!important;
+    box-sizing:border-box!important; order:0!important;
+}
+#chat .mes_text :is(.yw-folio,.yw-stage)[data-edition] {
+    container-type:inline-size!important; padding:0!important; border:0!important;
+    max-width:510px!important; text-indent:0!important;
+}
+#chat .mes_text .yw-folio[data-edition] {
+    display:grid!important; width:100%!important; margin:1.1em auto 15px!important;
+    grid-template-columns:repeat(4,minmax(0,1fr))!important;
+    grid-template-rows:minmax(min-content,auto)!important; gap:0!important;
+    line-height:1!important;
+}
+#chat .mes_text .yw-folio[data-edition] > button[data-slot],
+#chat .mes_text .yw-folio[data-edition] > button[data-slot] > :is(span,i),
+#chat .mes_text .yw-stage[data-edition] > button.yw-ticket {
+    margin:0!important; border:0!important; background:none!important;
+    box-shadow:none!important; text-decoration:none!important; text-indent:0!important;
+    min-width:0!important; text-align:center!important;
+}
+#chat .mes_text .yw-folio[data-edition] > button[data-slot] {
+    display:flex!important; flex-direction:column!important; justify-content:flex-end!important;
+    align-items:center!important; align-self:stretch!important; gap:0!important;
+    grid-row:1!important; width:100%!important; line-height:1.55!important;
+    min-height:min-content!important; padding:calc(120% + 8px) 0 9px!important;
+}
+#chat .mes_text .yw-folio[data-edition^="lucent"] > button[data-slot] {
+    padding-top:calc(114% + 5px)!important;
+}
+@supports (container-type:inline-size) and (padding-top:1cqi) {
+    #chat .mes_text .yw-folio[data-edition] > button[data-slot] {
+        padding-top:calc(30cqi + 8px)!important;
+    }
+    #chat .mes_text .yw-folio[data-edition^="lucent"] > button[data-slot] {
+        padding-top:calc(28.5cqi + 5px)!important;
+    }
+}
+#chat .mes_text .yw-folio[data-edition] > button[data-slot] > :is(span,i) {
+    padding:0!important; width:auto!important; line-height:1.55!important;
+}
+#chat .mes_text .yw-folio[data-edition] > button[data-slot] > i {line-height:1.4!important}
+#chat .mes_text .yw-folio:is([data-edition=atlas],[data-edition=library],[data-edition=theatre]) > button[data-slot] > i {line-height:1.45!important}
+#chat .mes_text .yw-folio[data-edition=letter] > button[data-slot] > i {transform:rotate(-4deg)!important}
+#chat .mes_text .yw-folio[data-edition] > button[data-slot][aria-expanded=true] > span {transform:translateY(-1.5px)!important}
+@container (max-width: 300px) {
+    #chat .mes_text .yw-folio[data-edition] > button[data-slot] > i {
+        font-size:clamp(9px,3.65cqi,11px)!important; letter-spacing:0!important;
+    }
+    #chat .mes_text .yw-folio[data-edition] > button[data-slot="2"] > span {
+        font-size:clamp(9px,4.1cqi,12px)!important;
+    }
+}
+#chat .mes_text .yw-stage[data-edition] {
+    display:block!important; margin:.4em auto .2em!important; line-height:1.4!important;
+}
+#chat .mes_text .yw-stage[data-edition] > button.yw-ticket {
+    display:flex!important; flex-direction:column!important; align-items:center!important;
+    gap:0!important; line-height:1.55!important; margin:auto!important; min-height:42px!important;
+    width:auto!important; padding:.2em .55em .45em!important;
+}
+#chat .mes_text .yw-stage[data-edition] > button.yw-ticket > span,
+#chat .mes_text .yw-stage[data-edition] > .yw-program > button {
+    position:relative!important; inset:auto!important; transform:none!important; translate:none!important;
+    height:auto!important; max-height:none!important; line-height:1.55!important; margin:0!important;
+    border:0!important; background:none!important; box-shadow:none!important; text-decoration:none!important;
+}
+#chat .mes_text .yw-stage[data-edition] > button.yw-ticket > span {padding:0!important}
+#chat .mes_text .yw-stage[data-edition] > .yw-program > button {padding:.45em 0!important}
+#chat .mes_text .yw-stage[data-edition] > .yw-program:not([hidden]) {margin:.2em 0!important; padding:0!important}
+@container (max-width: 300px) {
+    #chat .mes_text .yw-stage[data-edition] > button.yw-ticket {padding-bottom:0!important}
+    #chat .mes_text .yw-stage[data-edition] > .yw-program:not([hidden]) {margin:0!important}
+}
+/* Keep host frame height under the renderer's control, including TT placeholders. */
+#chat .mes_text details[data-yw-leaf] {margin:0 auto!important}
+#chat .mes_text details[data-yw-leaf][open] {display:flow-root!important}
+#chat .mes_text details[data-yw-leaf] > :not(summary),
+#chat .mes_text details[data-yw-leaf]:is(.yw-end,.custom-yw-end) :is(.TH-render,iframe) {
+    position:static!important; inset:auto!important; float:none!important;
+    margin-block:0!important; transform:none!important; translate:none!important;
+}
+#chat .mes_text details[data-yw-leaf]:is(.yw-end,.custom-yw-end,.yw-empty) > :not(summary,iframe,[style*="height"]),
+#chat .mes_text details[data-yw-leaf]:is(.yw-end,.custom-yw-end) .TH-render:not([style*="height"]) {
+    height:auto!important; min-height:0!important; max-height:none!important;
+}
+#chat .mes_text details.yw-empty[data-yw-leaf] > div {line-height:1.6!important}
+#chat .mes_text details[data-yw-leaf]:is(.yw-end,.custom-yw-end) iframe {
+    display:block!important; max-width:100%!important; max-height:none!important;
+}
 @supports selector(details::details-content) {
+    #chat .mes_text details[data-yw-leaf][open]::details-content {
+        position:static!important; inset:auto!important; margin-block:0!important;
+        translate:none!important; transform:none!important; height:auto!important;
+    }
+    /* Clip alone permits child margins to escape. Isolate the formatting context
+       and its size without changing the inline size used by the iframe helper. */
     #chat .mes_text details[data-yw-leaf][data-yw-warm]:not([open]) {
-        display:block!important;height:0!important;min-height:0!important;
-        overflow:clip!important;visibility:hidden!important;pointer-events:none!important;
-        border:0!important;padding:0!important;animation:none!important;
+        display:flow-root!important; contain:layout size style!important;
+        height:0!important; min-height:0!important; max-height:0!important;
+        overflow:clip!important; visibility:hidden!important; pointer-events:none!important;
+        margin:0 auto!important; border:0!important; padding:0!important; animation:none!important;
     }
     #chat .mes_text details[data-yw-leaf][data-yw-warm]:not([open])::details-content {
-        content-visibility:visible!important;visibility:hidden!important;
+        content-visibility:visible!important; visibility:hidden!important;
     }
 }
 
@@ -20199,6 +20379,7 @@ function ywMountOriginalCard(key, container) {
     const wasOpen = card.open, summary = card.querySelector(':scope > summary');
     const summaryDisplay = summary?.style.display;
     card.open = true;
+    card.ywLoad?.();
     if (summary) summary.style.display = 'none';
     card.classList.add('ywcc-original-card');
     container.appendChild(card);
@@ -20263,7 +20444,7 @@ function ywOfficialUpdateNotice() {
 }
 function ywOpenOfficialStore() {
     const body = document.getElementById('kimi_presetstore_body');
-    if (!body || !storeApi?.openStorePage) {
+    if (!body) {
         notice('条目商店还在加载，请稍后再试。');
         return false;
     }
@@ -20271,6 +20452,7 @@ function ywOpenOfficialStore() {
     if (center?.isOpen()) center.open('modules', 'card:presetstore');
     else if (isKimiSettingsVisible()) openCardInPanel('presetstore');
     else openCardFloat('presetstore');
+    if (!storeApi.openStorePage) return loadStoreTarget(body, () => storeApi.openStorePage?.('official'));
     return storeApi.openStorePage('official') !== false;
 }
 function ywOpenInjectionSection(section) {
@@ -21371,157 +21553,68 @@ ${(settings.clinePriority && settings.clinePriority.length ? settings.clinePrior
         
 
          
-        const updaterBuild = 'v5.3.71';
-    import('./preset-updater.js?b=' + updaterBuild)
-        .then(mod => {
-            if (!panelScope.alive()) return;
-             
-            const anchor = panelScope.panel.querySelector('details.kimi-card[data-card="word"]')
-                || panelScope.panel.querySelector('[data-yw-card-origin="word"]');
-            if (anchor && anchor.parentNode && !panelScope.panel.querySelector('[data-card="presetupd"]')) {
-                const det = document.createElement('details');
-                det.className = 'kimi-card';
-                det.dataset.card = 'presetupd';
-                det.innerHTML = '<summary><i class="fa-solid fa-file-import kimi-card-ico" aria-hidden="true"></i>' + kimiCardTitleHtml('presetUpdTitle') + '</summary>'
-                    + '<div class="kimi-card-body" id="kimi_presetupd_body"></div>';
-                anchor.parentNode.insertBefore(det, anchor);
-                if (!KIMI_CARD_DEFS.some(d => d.key === 'presetupd')) {
-                    const __wi = KIMI_CARD_DEFS.findIndex(function (d) { return d && d.key === 'word'; });
-                    KIMI_CARD_DEFS.splice(__wi < 0 ? KIMI_CARD_DEFS.length : __wi, 0, { key: 'presetupd', ico: 'fa-file-import', titleKey: 'presetUpdTitle' });
+
+    // 注册空卡片。显式导航或进入可见展开状态才下载模块和样式。
+    let getUpdater;
+    const anchor = panelScope.panel.querySelector('details.kimi-card[data-card="word"]')
+        || panelScope.panel.querySelector('[data-yw-card-origin="word"]');
+    if (anchor && anchor.parentNode && !panelScope.panel.querySelector('[data-card="presetupd"]')) {
+        const det = document.createElement('details');
+        det.className = 'kimi-card';
+        det.dataset.card = 'presetupd';
+        det.innerHTML = '<summary><i class="fa-solid fa-file-import kimi-card-ico" aria-hidden="true"></i>' + kimiCardTitleHtml('presetUpdTitle') + '</summary>'
+            + '<div class="kimi-card-body" id="kimi_presetupd_body"></div>';
+        anchor.parentNode.insertBefore(det, anchor);
+        if (!KIMI_CARD_DEFS.some(d => d.key === 'presetupd')) {
+            const __wi = KIMI_CARD_DEFS.findIndex(function (d) { return d && d.key === 'word'; });
+            KIMI_CARD_DEFS.splice(__wi < 0 ? KIMI_CARD_DEFS.length : __wi, 0, { key: 'presetupd', ico: 'fa-file-import', titleKey: 'presetUpdTitle' });
+        }
+        renderFloatPanelList();
+
+
+        updateComboFloat();
+        getUpdater = deferCard(panelScope,det,'preset-updater',(mod,host) => mod.mountPresetUpdater(host));
+    }
+            const panel = panelScope.panel;
+            const first = panel.querySelector('details.kimi-card, [data-yw-card-origin]');
+            if (first && first.parentNode && !panel.querySelector('[data-card="presetstore"]')) {
+                const sdet = document.createElement('details');
+                sdet.className = 'kimi-card';
+                sdet.dataset.card = 'presetstore';
+
+
+                sdet.innerHTML = '<summary><i class="fa-solid fa-cart-shopping kimi-card-ico" aria-hidden="true"></i>'
+                    + kimiCardTitleHtmlFromText(t('presetStoreTitle'))
+                    + '<span class="kimi-card-sub" id="kimi_presetstore_unread"></span>'
+                    + '<span id="kimi_presetstore_title" hidden style="display:none" aria-hidden="true"></span>'
+                    + '</summary>'
+                    + '<div class="kimi-card-body" id="kimi_presetstore_body"></div>';
+                first.parentNode.insertBefore(sdet, first);
+                try { kimiStoreUnreadBadgeBoot(); } catch (e) {   }
+                if (!KIMI_CARD_DEFS.some(d => d.key === 'presetstore')) {
+                    KIMI_CARD_DEFS.unshift({ key: 'presetstore', ico: 'fa-cart-shopping', titleKey: 'presetStoreTitle' });
                 }
-                renderFloatPanelList();                     
-                
-
-                updateComboFloat();
-                mod.mountPresetUpdater(det.querySelector('#kimi_presetupd_body'));
-                kimiBindSettingsCardMemory(panelScope);
-            }
-             
-            if (!document.getElementById('ywpu-css-' + updaterBuild)) {
-                const l = document.createElement('link');
-                l.id = 'ywpu-css-' + updaterBuild;
-                l.rel = 'stylesheet';
-                l.href = new URL('./preset-updater.css?b=' + updaterBuild, import.meta.url).href;
-                document.head.appendChild(l);
-            }
-            console.log('[余温工具箱] 预设更新器已挂载（开发版：' + updaterBuild + '）');
-            
-
-            
-
-             
-             
-             
-             
-             
-             
-             
-             
-             
-             
-             
-             
-             
-            
-
-             
-             
-             
-             
-             
-             
-             
-             
-             
-                         
-             
-             
-             
-             
-             
- 
- 
-
-
-
-
-
-
-
-
-
-
-
-
- 
- 
- 
- 
- 
-
-
-
-
-
-
-
-
-
-
-
-
- 
-const storeBuild = 'v2.2.138';
-            import('./preset-store.js?b=' + storeBuild)
-                .then(smod => {
-                    if (!panelScope.alive()) return;
-                    if (typeof smod.initStoreDebug === 'function') smod.initStoreDebug();
-                    const panel = panelScope.panel;
-                    const first = panel.querySelector('details.kimi-card, [data-yw-card-origin]');
-                    if (first && first.parentNode && !panel.querySelector('[data-card="presetstore"]')) {
-                        const sdet = document.createElement('details');
-                        sdet.className = 'kimi-card';
-                        sdet.dataset.card = 'presetstore';
-                        
-
-                        sdet.innerHTML = '<summary><i class="fa-solid fa-cart-shopping kimi-card-ico" aria-hidden="true"></i>'
-                            + kimiCardTitleHtmlFromText(t('presetStoreTitle'))
-                            + '<span class="kimi-card-sub" id="kimi_presetstore_unread"></span>'
-                            + '<span id="kimi_presetstore_title" hidden style="display:none" aria-hidden="true"></span>'
-                            + '</summary>'
-                            + '<div class="kimi-card-body" id="kimi_presetstore_body"></div>';
-                        first.parentNode.insertBefore(sdet, first);        
-                        try { kimiStoreUnreadBadgeBoot(); } catch (e) {   }
-                        if (!KIMI_CARD_DEFS.some(d => d.key === 'presetstore')) {
-                            KIMI_CARD_DEFS.unshift({ key: 'presetstore', ico: 'fa-cart-shopping', titleKey: 'presetStoreTitle' });
-                        }
-                        storeApi = smod;                            
-                        ywConsoleChanged();
-                        renderFloatPanelList();                     
-                        updateComboFloat();                         
-                        smod.mountPresetStore(sdet.querySelector('#kimi_presetstore_body'));
-                        kimiBindSettingsCardMemory(panelScope);
-                    }
-                    if (!document.getElementById('yws-css-' + storeBuild)) {
-                        const l2 = document.createElement('link');
-                        l2.id = 'yws-css-' + storeBuild;
-                        l2.rel = 'stylesheet';
-                        l2.href = new URL('./preset-store.css?b=' + storeBuild, import.meta.url).href;
-                        document.head.appendChild(l2);
-                    }
-                    console.log('[余温工具箱] 条目商店已挂载（开发版：' + storeBuild + '）');
-                })
-                .catch(e => {
-                    
-
-                    if (!isMissingModuleError(e)) console.error('[余温工具箱] 条目商店模块加载/挂载失败（商店卡片不会出现）', e);
-                });
-        })
-        .catch(e => {
-            
-
-            if (!isMissingModuleError(e)) console.error('[余温工具箱] 预设更新器模块加载/挂载失败（更新器卡片不会出现）', e);
+        storeApi = storeFeed;
+        const load = deferCard(panelScope,sdet,'preset-store',(mod,host) => {
+            mod.initStoreDebug();
+            const unmount = mod.mountPresetStore(host,getUpdater);
+            if (unmount) panelScope.own(unmount);
+            storeApi = mod;
+            mod.refreshStoreCardTheme();
+            ywConsoleChanged();
         });
+        panelScope.own(() => {
+            sdet.querySelector('#kimi_presetstore_title')?.__kimiUnreadMo?.disconnect();
+            storeApi = storeFeed;
+        });
+        storeFeed.startFeed(load);
+        const banner = document.createElement('link');
+        banner.rel = 'stylesheet'; banner.href = new URL('./store-banner.css?b=1.46.606',import.meta.url).href;
+        document.head.appendChild(banner);
+        panelScope.own(() => banner.remove());
+        renderFloatPanelList();
+        updateComboFloat();
+    }
 
      
     const bindCardMemory = () => kimiBindSettingsCardMemory(panelScope);

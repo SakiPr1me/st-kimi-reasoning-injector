@@ -1,3 +1,5 @@
+import { attachStore, changeOwner, changeClient, STORE_API, backupApiOf, apiBaseOf, apiScope, apiScopeCurrent, TIMEOUT, getSettings, saveSettings, S, $, esc, mdPlain, numOf, toast, warn, CLIENT_KEY, _client, clientId, OWNER_KEY, cleanOwner, ownerOk, OWNER_SAFE, _owner, ownerId, hasOwnerId, revOf, stitchedRec, cardHasUpdate, updSeenBag, offiNewCards, isWishCard, offiLit, nextStepOf, api, PLAY_CACHE_MAX, saveCache, loadCache, CACHE_KEY, refresh, checkStitched, unreadInfo, markRead, cardHost, updateCardTitle, myNewEntries, myReadInit, bannerNums, bannerText, bannerClass, bannerTick, bannerDone, noticeShape, noticeOfList, noticeVisible, noticeAck, setStoreBroadcast, noticeTick, checkStats, parseColor, _over, _lum, _ratio, _mix, _css, applyReadableSurface, _cssa, _inkSolve, applyAutoInk, STORE_NAV_UI, storeLang, awinT, setOffiOpen, setUserOpen, myCardIds, secReadBag, offiSyncSeen, secSeenInit, repFloors, repScan, repIsRead, repMarkRead, repUnreadItems, repUnreadCount, repBannerText, repBannerTick, hexColorOf, myColorsNow, pushMyProfileSoon, pushMyProfile, pullMyProfile, afterStitched, loadAwin, getOfficialUpdateNotice, readFullPack, registerStoreApiPortal, ackStoreBroadcast, getStoreBroadcast, syncStoreBroadcast } from './store-feed.js?b=1.46.606';
+export { getOfficialUpdateNotice, ackStoreBroadcast, getStoreBroadcast, syncStoreBroadcast };
 /**
  * 云端「条目商店」· 前端（P3 骨架，接本地假后端）
  *   依据：《预设更新器-云端商店-定稿方案》§4.1/§4.3 数据格式、§4.4 接口表、§4.5 字段校验、
@@ -18,8 +20,8 @@
  *   · 卡片右下角「缝入当前预设」= 唯一动作（= 老的"到更新器里挑"，只换了位置/措辞/样式）
  * 与 preset-store.css 一起**不进仓库**（跟更新器三件套同样走发布隔离；index.js 里 import 成功才建卡片）。
  */
-import { extension_settings } from '../../../extensions.js';
-import { saveSettingsDebounced } from '../../../../script.js';
+
+
 // ★P5 的人话确认用酒馆**原生弹窗**（async：不冻页面、不挡 toast）；取不到会自动退化成浏览器 confirm（见 askYes）
 import { Popup, POPUP_RESULT } from '../../../popup.js';
 import * as PM from './preset-merge.js?b=v1.46.458';
@@ -30,7 +32,7 @@ import * as PS from './preset-save.js?b=v1.0.0';
 const presetNameInfo = PS.presetNameInfo;
 const savePresetAsUnique = PS.savePresetAsUnique;
 
-const EXT = 'preset_store';
+
 /* ★W23 收口（2026-09-25 · 发布准备）：v2.2.20 → **v2.2.21**（W21-C 的 UI 收尾 + 「换凭据」接线 + P0 修复；与 index.js 的 storeBuild 成对升） */
 /* ★W26 收口（2026-09-25 · 发布准备 · 三戳同升）：v2.2.21 → **v2.2.22**（W25A 商店七条 + 协调者追加两条落地；与 index.js 的 storeBuild 成对升） */
 /* ★W32 收口（2026-09-25 · 发布准备 · 三戳同升）：v2.2.22 → **v2.2.23**（W28 商店收尾六条（台账 §GY + §GZ）：粘贴行那个孤立引号 / 「下载最新预设」从官方分区头搬到筛选行 / 署名与名字颜色改「确认」一次保存（打字零落盘零弹窗）/ 「缝到哪一份」跟随酒馆当前预设（用户手选过按他的）/ 「自定义」→「每页」（并修掉 ⑤a 真 BUG：perPageHtml 里裸用未定义的 open）/ 「我的上传」「回复我的」加分页；与 index.js 的 storeBuild 成对升） */
@@ -276,14 +278,7 @@ const API_ID = 'openai';
  *     发布时保持默认值：不设这个变量 = 走 Pages。（想临时切回假后端跑手工测试，也是设它。）
  *     ★因为它就是 `STORE_API` 本身，下面 request() 里 `STORE_API + path` 用的是同一个值 ⇒
  *       **覆盖对 `api.*` 全部接口生效**（ping/list/stats/submit/update/withdraw/mine/pending/approve/reject/sew/pack）。 */
-const STORE_API = (() => {
-    const FALLBACK = 'https://ywp-store-b.pages.dev';    // ★★2026-10-09 08:2x **切换**（作者："把用户切到备胎"）：默认后端 = **备胎**（D1 那台）。旧默认 `ywp-store-sakiprime.pages.dev` 的数据已逐字节迁移过去（对账绿 8/红 0）⇒ **留档不删、随时可人工回滚**（把这一行改回去 + 发一版即可）。★`*.workers.dev` 照旧禁用（国内整域被拦）。
-    try {
-        const o = (typeof window !== 'undefined') ? window.__YW_STORE_API__ : '';
-        if (typeof o === 'string' && o.trim()) return o.trim().replace(/\/+$/, '');
-        return FALLBACK;
-    } catch (e) { return FALLBACK; }
-})();
+
 /* ================================================================ ★★W125-c（2026-10-09 · 备胎后端 · c 期）
    作者原话（2026-10-09）：“先做备胎吧。主要是我担心以后主要的额度到了、切成次要的，然后第二天有额度了、
    再变回主要的，主要的没有及时更新丢数据 —— **所以只要次要的就好了**。” ⇒ 客户端这一半就三件事：
@@ -300,27 +295,25 @@ const STORE_API = (() => {
    ★`STORE_API` 与 `window.__YW_STORE_API__` 那套（e2e 测试隔离口子 / `assertPinned` 读的 `__ywstore.api`）
      **一个字没动** —— 隔离口径仍只认那个默认值。 */
 /** ★W125-c：备用后端地址（规范化：去首尾空白、去结尾的 `/`）。空串 = 从来没设过（= 全部走默认，逐字同行为）。 */
-function backupApiOf() {
-    try { return String((getSettings() || {}).backupApi || '').trim().replace(/\/+$/, ''); } catch (e) { return ''; }
-}
+
 /** ★W125-c：**这一发请求打到哪** —— 全店唯一的地址口径（`request()` 只调它这一处）。
  *  ★空 ⇒ 原样返回 `STORE_API` ⇒ 拼出来的 URL 与改前**逐字相同**（这就是"老用户零影响"的机器证据）。 */
-function apiBaseOf() { return backupApiOf() || STORE_API; }
+
 // evolve-20261111: read continuations
 // evolve-20261111: backend isolation. Responses belong to a base AND a switch generation.
-function apiScope() { return { base: apiBaseOf().replace(/\/+$/, ''), epoch: Number(S.apiEpoch) || 0 }; }
-function apiScopeCurrent(scope) { const now = apiScope(); return scope.base === now.base && scope.epoch === now.epoch; }
+
+
 /** ★W125-c：现在是不是在备用后端上（状态牌 / 计数条那个小牌用它）。
  *  ★用户把**默认地址原样**填进框里 ⇒ 算"主"（`apiBaseOf()` 与 `STORE_API` 相等）—— 那是实话。 */
 const apiOnBackup = () => apiBaseOf() !== STORE_API;
-const TIMEOUT = 8000;                     // 单次请求超时（毫秒）——超时也算离线，静默 + console.warn
+                     // 单次请求超时（毫秒）——超时也算离线，静默 + console.warn
 /** ★P11（审查 D3）：**上传**超时按包大小放大 —— 依据：1Mbps 上行传 1MB 恰好 8 秒，而 8 秒是**所有**请求的默认值，
  *  于是大包在慢网下必然被误判成"离线"，可服务端其实已经收下了（用户重试还会撞 409 判重，"提交失败"其实是成功）。
  *  口径：传输按 **≥512kbps（64KB/s，即 65536 字节/秒）**的保守下限估，再加 8 秒服务端处理/排队余量，硬上限 45 秒。
  *  （512KB 包 → 16 秒；1MB 包 → 24 秒；再大也不会超过 45 秒。） */
 const TIMEOUT_UPLOAD = 45000;
 const uploadTimeoutOf = (bytes) => Math.min(TIMEOUT_UPLOAD, Math.max(TIMEOUT, 8000 + Math.ceil(Number(bytes || 0) / 65536) * 1000));
-const TITLE = '🛒 条目商店';
+
 /** ★BD5（作者第十三批 · 2026-09-22）：上传预览里那张"商店卡片"的**固定 id** ——
  *  它跟真卡片走同一个 `cardHtml` / 同一个展开态（`S.openId`），所以必须有个不会跟真卡撞车的 id。 */
 const PREVIEW_CARD_ID = '__preview__';
@@ -334,7 +327,7 @@ const PREVIEW_CARD_ID = '__preview__';
 const PENDING_PER_MAX = 50;
 const pendingPer = () => Math.min(PENDING_PER_MAX, Math.max(1, pageSize()));
 /** ★AA-2：评论区每页几条（客户端显式带上；一页 10 条在手机上正好不看不着底） */
-const CM_PAGE = 10;
+
 /** ★AA-2：评论正文上限（后端也夹；这里先夹一次 —— 免得白传一个大包、也免得用户以为能写很长） */
 const CM_MAX = 500;
 /** ★AA-2：发布框旁边那排 emoji（就是一个快捷输入；真正的 emoji 支持 = 正文原样存、原样显示） */
@@ -358,147 +351,17 @@ const CM_TOMB = '评论已删除';
    ★★W28-⑥（作者 2026-09-25 白天 · 台账 §GZ 第 3 条）：原来的第三个量 `REP_PAGE`（"一次铺开几条"，
      配套那颗「再看 N 条」）**退休了** —— 它现在由**所有列表共用的**「每页 N 条」
      （`settings.perPage` / `pageSize()`）管，翻页走 `clipPage()` + `applyPagedMount()`。 */
-const REP_LIMIT = 20;
-const REP_FLOORS = 12;
+
+
 /** 同一次打开面板里"扫一遍回复"的最小间隔（毫秒）—— 手动点刷新 / 打开「回复我的」那一页可以强制越过它 */
-const REP_SCAN_MS = 60 * 1000;
+
 
 // ---------------------------------------------------------------- 设置 / 运行时状态
 
-const defaultSettings = {
-    author: '',            // 作者名（第一次手填，之后自动带；★P11 术语统一：署名/署名ID/by 一律叫"作者名"）
-    reviewKey: '',         // 审核密钥（只有作者本人填；不填就不渲染「待审」）
-    /* ★★W125-c（2026-10-09 · 备胎后端 · c 期）：**备用后端地址**（设置里那个框）。
-       **空串 = 从来没设过** ⇒ 一切与改前逐字相同（`apiBaseOf()` 直接返回 `STORE_API`）；
-       非空（且是用户点过「切到备用」确认过的）⇒ 商店全部请求都打到它。详见 `STORE_API` 下面那一整段口径。
-       ★铁律 32：新键写在**这里**（同一个来源）⇒ 新装用户与老用户升级上来的生效值完全一致（都是空串）。
-       ★单向：产品自己永不把它改回默认，只有人亲手清空那个框 / 点「切回默认」才回得来。 */
-    backupApi: '',
-    creds: [],             // 上传凭证：[{ id, editKey, title, at }]
-    readVersion: 0,        // 已经"看过"的商店版本号（横幅/计数用它判未读）
-    bannerVersion: -1,     // 横幅"已经弹过一次"的版本号（同一个版本不再烦人）
-    target: '',            // 上次缝到哪一份预设
-    stitched: {},          // 已缝入记录：cardId -> { at, name, fp, rev }（fp/rev = 缝的时候那张卡的内容指纹与版本号，§9 边界用）
-    stitchSeen: {},        // 已经提示过"你缝过的这条更新了/被撤回了"的卡片：cardId -> 指纹（用户点过「知道了」就不再烦）
-    /* ★A8：官方更新区"这一版我看过没有"的本机水位线（本地记）—— 把当前官方卡的 rev 记上去，
-       之后这一区默认收起，直到**下一位 rev** 再自动展开。口径与 stitched[].rev 同一把尺（都读后端 `rev`）。
-       ★W10-②：写这本账的时机从"点那颗按钮"换成"**展开且真的被看到**"（offiAutoRead，静默）。 */
-    offiRead: {},          // cardId -> 本机记下的 rev 水位线
-    /* ★★W34-①（作者 2026-09-26 反馈）：**用户条目 / 小剧场**各一本本机水位线账 —— 语义与 `offiRead` **逐字相同**
-       （`cardId -> 我看过的那一版 rev`），只是分了两本（两区各自"看到即清"）。写它的是 `secMarkSeen()`
-       （由"该区展开且被看到满 OFFI_DWELL_MS"或"点那颗角标"触发），读它的是 `secNewCards()`。
-       ★首次（老用户升级上来 / 新用户第一次打开商店）：`secSeenInit()` 按服务端 `unreadUser` 的张数，
-         在"别人的非官方卡"里按 `updatedAt` 新→旧取前 N 张**不记**（= 未看），其余记满 —— 这样首帧
-         角标数与服务端/横幅口径一致，而且"看过就能清"照样成立。 */
-    userRead: {},          // cardId -> 本机记下的 rev 水位线（用户条目那一区）
-    playRead: {},          // cardId -> 本机记下的 rev 水位线（小剧场那一区）
-    /* ★★W86（2026-10-04 · 作者拍板新增「许愿 / 交流」区）：**第三本**区级水位线账（语义与前两本**逐字相同**）——
-       新分区的「N New」角标 / "看到即清" / 点角标已阅全走它（`secReadBag('wish')` 那一支）。 */
-    wishRead: {},          // cardId -> 本机记下的 rev 水位线（许愿 / 交流那一区）
-    /* ★★W59（作者 2026-09-27 反馈 · 第 1 组）：**卡级**"我点开看过这一张"的账 —— `cardId -> 我点开它时它是第几版`。
-       作者原话："看过的卡片要稍微暗一点点（让用户知道"这张我看过了"）；**作者更新后恢复原色**；
-       **不要暗太多 不能让视觉变得不清晰**"。
-       ★为什么必须**另开一本**、不许拿上面那三本（`offiRead` / `userRead` / `playRead`）凑：
-         那三本的写入时机全是**区级**的（"这一区展开且看满 OFFI_DWELL_MS" / "点了这一区的角标"）
-         ⇒ 拿它们当卡级判据 = **展开一个区就把整区卡片全变暗**，与作者要的"**这张**我看过了"正好相反；
-         而且它们喂的是 `secNewCards()` / `offiBadgeN()`（三档未读角标），动它们会改角标读数。
-       ★`updSeen` 也不行：它形状对但 `updSeenSeed()` 一建账就把"这一趟列表里每张卡"都记满
-         ⇒ `revOf(c) > seen` 恒假 ⇒ 判不出"没看过"。
-       ★**"作者更新后恢复原色"用 `rev` 当尺、天然成立**：账里存的是我看它时那一版，
-         作者一改 `rev` 就变大 ⇒ `seenBefore()` 当场判"未看" ⇒ 回到原色（不需要时间戳、不需要监听）。 */
-    cardSeen: {},          // cardId -> 我点开这张卡时它是第几版（卡级；与上面三本"区级"账分开记）
-    /* ★★W6-A5（作者第 21 批 §FE-A5）：两个分区的开合**记忆**（本机持久存储，与 stitched/offiRead 同一族）——
-       `null` = 用户没手动切过（渲染时按"还有没有未阅的官方更新"自动定）；`true/false` = 用户**明确设过**
-       ⇒ 此后重绘 / 刷新 / 排序 / 重进商店都不许再覆盖它。官方与用户**各自一份**。 */
-    offiFold: null,        // null | true | false
-    userFold: null,        // null | true | false
-    /* ★★W119b（作者 2026-10-08 改口径）：许愿/交流那条横幅里的「OK」——点过就**彻底不再画**
-       （本机持久记住；与上面 offiFold / userFold 同一族：用户明确设过 ⇒ 重绘/刷新/重进商店都不许再画）。 */
-    wishBannerOff: false,  // true = 用户点过「OK」
-    /* ★F7：离线缓存 —— 最近一次**成功**拉到的列表（没网时还能"看"，但**不能缝**）。
-       只存卡片摘要（不存 pack 全文，别把 localStorage 撑爆）。 */
-    cache: null,           // { at, version, items }
-    /* ★F4：作者合集（点署名看这个人的全部卡）—— 存当前在看的作者名，'' = 不在合集里 */
-    authorFilter: '',
-    /* ★F1：搜索/排序/筛选（界面态，存本地图个方便） */
-    q: '', sort: 'hot', only: 'all',
-    /* ★W7（作者第五批反馈）：每页显示多少张（作者点名的分页控件）—— 存本地，下次打开还是这个数。
-       ★★W42（作者 2026-09-26 · 派单①）：**默认 10 → 5** —— 作者原话"**默认值 = 5（初次安装）**；
-       用户改了就存进设置、下次打开保持"。★口径（一句话）：**这个数只在"没有这个键"时给**，
-       用户手上已经有的值（不管是老默认 10 还是他自己填的 7 / 33）**一个都不动** ——
-       依据：作者要的是"初次安装是 5"，不是"把所有人改回 5"；把老用户的 10 强行改掉就是**吃掉用户的改动**
-       （本项目明令禁止）。老记账里那个 `20` 例外：它早就不是任何档位了（BJ-A3 删的），
-       由 `getSettings()` 搬一次（见那里的注释）。 */
-    perPage: 5,
-    /* ★★W48-B1（评审 R4 · 必修）：「每页 20 条」那个老记账**只搬一次**的标记 —— 0 = 还没搬过。
-       为什么必须有它：改前那一句只看得见"值 == 20"、看不见"这个 20 是谁写的"
-       ⇒ 用户自己填的 20 会被**静默改回 5**（R4 读数：填 20 ⇒ perPage/pageSize()/框里全是 5；填 21 就正常）。
-       现在：第一次读设置时立旗（并顺手把老记账那个 20 搬成 5），**之后一切以用户填的为准**。 */
-    perPageMigrated: 0,
-    /* ★★U15（作者拍板 §BV-1 · 2026-09-22 深夜）：**这就是「只看打开的」那颗筛选开关**（不再是"预备开关"）。
-       作者原话："**做一个开关，只筛选打开的条目，然后按顺序出来，再点一次就取消筛选**"。
-       ⇒ 语义：**默认 false = 全部显示**（与作者要求一致）；界面上拨到 true ⇒ 「部分上传」列表里
-          **只列「关着」之外的条目**（顺序照顺序表 orderList **一个字不变**）；**再点一次 = 取消筛选**。
-       界面位置与文案见 entryPicker() 里那颗 data-act="w-onoff"（「只看打开的」）。
-       ★两条老约束照旧（U15 只把"预备开关"接上界面，**判据一个字没动**）：
-         ① **与 §W10 不冲突** —— §W10 说的是"外层关掉某条 → 界面上**仍显示**、只是半透明"，
-            而 §W10 讲的是**卡片/条目那种"看内容"的列表**；这里是**上传挑条目**的列表，作者点名要能筛掉。
-            ⇒ offSetOf / pickListHtml / 卡片行的半透明口径**一个字没改**（默认态就是"全部显示"）。
-         ② **更新器侧只能隐"两边都关"、必须保留「开关不同」（enabledDiff）**（台账 §571 的硬规则：
-            "开关不同走'开关不同'那一条让你选边"）—— 隐掉它 = **无声把用户的"关"翻成"开"**。
-            本开关只作用于**商店侧**（单份预设看不出"两边都关"）⇒ 更新器那一档**不许**走这里，
-            只能落在内核 analyze() 的 hiddenSkipped 那一段（判据同处、复用 stats.hiddenSkipped）。
-       ★读口只有 pickerHideDisabled() 一处：判据在内核（PM.isListedEntry / visibleEntries 的 opts.hideDisabled），
-         商店的列表 / 全选 / 搜索 / buildPayload 兜底**全部**跟着它走。 */
-    hideDisabledInPicker: false,
-    /* ★★AA-2（作者第六批反馈）：**收藏**（本地，只存这台机器）—— cardId -> { at, title, author }
-       （与"缝入记账"分开：缝入是"我缝过"，收藏是"我想留着看"，两件事） */
-    fav: {},
-    /* ★★W22（W4）：收藏记录的**分段筛选**里「上次点的是哪一段」（'card' | 'play' | 'local'）。
-       ★这是**跨会话记忆**（存本机设置，与 q/sort/only 同一族）—— 作者口径：上次点哪这次展开哪。
-       ★与 S.mySeg（「我的」页那个分段条，界面态**不落盘**）**不是一回事**：那一条是本页临时态，
-         这一条要真的记住（关掉窗口再回来还是你上次看的那一段）。
-       ★★W151：从两段扩成**三段**（条目收藏 / 小剧场收藏 / **本地小剧场收藏**）——
-         老值 'card' / 'play' 照旧合法、零迁移；脏值 / 越界值一律落回 'card'（见 restoreUiPrefs）。 */
-    favSeg: 'card',
-    /* ★★BM-E / §BJ-E18（作者第十五批 · 2026-09-22）：**我自己的名字颜色 / 头像底色**（都是本机、只影响"你自己看到的"）
-       —— 作者原话："设置里填自己的作者名 + 名字颜色 + 头像底色"（§BJ-E18）、
-       "名字颜色 + 头像底色（作者说的'名字旁边那个圆的颜色'）"（§BM-E）。
-       存的是 `#rrggbb` 字面量（`<input type="color">` 给的就是它）；**空串 = 没设** ⇒ 名字走主题色、
-       头像走"昵称首字哈希"那套旧色（一个字都没变）。见 `commentRowHtml` 与 `cmInkFix()`。 */
-    myNameColor: '',
-    avColor: '',
-    /* ★★§BJ-E15/16（作者第十五批 · 2026-09-22）：**"回复我的"这套的两本账**（都只存本机）：
-       · `cmMine` = 我发过的评论：`卡片id -> { 评论id: { at, floor, text } }` ——
-         `floor` = 这条评论所在**楼的楼主 id**（我自己是楼主时 floor = 我自己这条的 id）。
-         它是"去问哪一楼有没有人回我"的索引（服务端没有"谁回复了我"这种接口 ⇒ 只能按我自己的评论去问那一楼）；
-         只在**真发出去**（服务端确认）之后记账；看到别人的楼层里恰好有我发的评论时顺手补记（零额外请求）。
-       · `cmRead` = 我已经点过「已读」的那几条回复：`卡片id -> { 回复id: 已读时间戳 }`。
-         ★只有点「已读」（或顶部那条通知）才写它 —— 这就是作者要的"**只有点了「已读」才不再提醒**"。 */
-    cmMine: {},
-    cmRead: {},
-    /* ★★W97（探针撞出来的旁路修复 · 铁律 27 同族）：`mineSeen` 在 `SET_SHAPE_KEYS` 里声明为"对象形状"，
-       但这里**没有它的默认值** ⇒ 一旦它真坏了（存在但不是对象，如 `0`），W48-B4 那条"坏形状 ⇒ 补默认"
-       的分支会 `JSON.parse(JSON.stringify(undefined))` **当场抛** ⇒ `getSettings()` 挂 ⇒ 顶栏/整页 `paint()`
-       中断（探针实测：刷新后顶栏都没画出来）。补上默认值——这才让 W48-B4 的设计意图（坏形状 ⇒ 按"没有它"
-       处理 + 一次人话）真正成立；对正常机器零行为变化（缺键的那道 375 行也会补同一份空对象）。 */
-    mineSeen: {},
-    /* ★★W128b（2026-10-09 · 作者拍板「自定义公告横幅」）：**本机"公告已阅"账** ——
-       `公告 id -> 已阅时刻（毫秒）`。点横幅那颗「已阅」就往这里记一笔（`noticeAck()`，唯一写入点），
-       `noticeVisible()` 按**这一条的 id** 判"该不该显示"。
-       ★三条口径（都是作者原话推出来的）：
-         · **只有 id 变了才重新显示**（重推 = 新 id）—— 所以判据必须拿 `id` 比，**不许**拿 `text` / `at` 凑
-           （同一个 id 的文字被服务端改过是另一回事，那种情形按"同一条"处理）；
-         · 这本账**只能"抑制"、不能"注入"**：它进不了任何"该显示什么"的判断 —— 该显示什么**只**由
-           `S.notice`（最近一次成功拉取）说了算；本机记的只是"这一条我点过已阅"；
-         · **不落进 F7 离线缓存**（`saveCache()` 的白名单里没有它、也没有公告正文本身）——
-           取消推送后，没打开过商店的人下次打开拉到的就是 `null`，界面上自然什么都不显示。
-       ★铁律 32：新键写在**这里**（同一个来源）⇒ 新装用户与老用户升级上来的生效值完全一致（都是空账）。 */
-    noticeSeen: {},
-};
+
 /** ★★W48-B4（评审 R4 · 该修）：形状判据「像个纯对象」（数组/数字/字符串都不算）。
  *  只给 `getSettings()` 里那张表用（表里那几个键是**按形状用**的：`for (const x of obj)` / `obj[id] = v`）。 */
-function isObjShape(v) { return !!v && typeof v === 'object' && !Array.isArray(v); }
+
 /** ★★W48-B4：设置里"按形状用"的键 —— `[键名, 'arr'|'obj', 人话名字]`。
  *  为什么列这几支：坏形状在**读它的那一行**才是炸弹，而这几支的读法都不是判型读法：
  *   · `creds`：`for (const c of (getSettings().creds || []))` —— `{}` / 数字 ⇒ **当场抛** `is not iterable`；
@@ -508,76 +371,10 @@ function isObjShape(v) { return !!v && typeof v === 'object' && !Array.isArray(v
  *  ★不在表里的键就别加进来：`perPage` 由 `clampPerPage()` 夹（'abc' → 默认值）、`readVersion`/`bannerVersion`
  *    只做数值比较、`offiFold`/`userFold` 只做 `!!`/`=== null`、`cache` 的每个读点都自带 `|| {}` /
  *    `Array.isArray(items)` —— 它们**抛不出来**，加进来只是噪音。 */
-const SET_SHAPE_KEYS = [
-    ['creds', 'arr', '上传凭证'],
-    ['stitched', 'obj', '缝入记账'],
-    ['stitchSeen', 'obj', '「你缝过的更新了」的已读标记'],
-    ['updSeen', 'obj', '更新红点水位线'],
-    ['offiRead', 'obj', '官方区已阅水位线'],
-    ['userRead', 'obj', '用户条目区已阅水位线'],
-    ['playRead', 'obj', '小剧场区已阅水位线'],
-    ['wishRead', 'obj', '许愿 / 交流区已阅水位线'],       // ★W86：新分区同款的第三本水位线账
-    ['cardSeen', 'obj', '我点开看过的卡片'],
-    ['fav', 'obj', '收藏'],
-    ['cmMine', 'obj', '我发过的评论'],
-    ['cmRead', 'obj', '已读的回复'],
-    ['mineSeen', 'obj', '我的上传那条小记账'],
-    ['noticeSeen', 'obj', '公告"已阅"那本账'],          // ★W128b：形状坏了一样走"按没有它处理 + 一次人话"
-];
-let _shapeTold = false;        // 「人话」一样只说一次（同一会话里）
-function getSettings() {
-    if (!extension_settings[EXT]) extension_settings[EXT] = {};
-    const s = extension_settings[EXT];
-    for (const [k, v] of Object.entries(defaultSettings)) if (s[k] === undefined) s[k] = JSON.parse(JSON.stringify(v));
-    /* ★★W48-B4（评审 R4 · 该修 · 铁律 27 同族）：**形状坏了的，用前判型 → 跳过它 → 给人话**。
-       改前这里只有"键不存在就补默认"这一道 ⇒ `creds = {}` 这种**存在但形状不对**的值一个都不管
-       （R4 的代码级必然：抛点见 `SET_SHAPE_KEYS` 上面那段注释），而铁律 27 的要求正是这一段。
-       口径（三条，一个字都不许多）：
-         ① **只在真坏了时动它** —— 正常路径零行为变化（这里只是一组恒真的判型）；
-         ② 换成**默认值的一份拷贝**（不共享 `defaultSettings` 的那个对象）；
-         ③ **不静默**：原值原样进 console（`console.warn` 的第二个参数），并在**同一会话里说一次人话**。
-       ★只修内存、**不落盘**：读设置不该有写副作用（§4-1 那条口径），而且原值留在盘上还能查
-         （用户之后任何一次正常保存都会把修好的值写下去）。 */
-    {
-        const broke = [];
-        for (const [k, kind, human] of SET_SHAPE_KEYS) {
-            const v = s[k];
-            if (v === undefined) continue;                       // 缺键归上面那道补默认 —— 这里只管"存在但形状不对"
-            if (kind === 'arr' ? Array.isArray(v) : isObjShape(v)) continue;
-            broke.push(human);
-            console.warn('[条目商店] 本机设置里的「' + human + '」形状不对（' + EXT + '.' + k + '）—— 已按默认值处理（原值见下面这一行）', v);
-            s[k] = JSON.parse(JSON.stringify(defaultSettings[k]));
-        }
-        if (broke.length && !_shapeTold) {
-            _shapeTold = true;
-            try {
-                toast('warning', '你本机存的商店数据有一条读出来是坏的（' + broke.join('、') + '）—— 已经按"没有它"处理，看商店不受影响。' +
-                    '坏的原文留在控制台里（按 F12 → Console 能看）。');
-            } catch (e) { /* toast 用不了不影响任何功能 */ }
-        }
-    }
-    /* ★★W42：**"每页 20 张"这个老记账要搬一次**（BJ-A3 那条的延续）—— 20 早就不是任何档位了
-       （作者点名删掉的），老记账里还留着 20 的人，面板一开就是"每页 20 条"这种他当年明确不要的值。
-       只搬 **20** 这一个数，搬到**新默认 5**（★不再搬到 10 —— 10 现在也不是默认值了）；
-       用户自己填的 7 / 33 / 10 …**一个都不动**（见 defaultSettings.perPage 那段的口径）。
-       搬完就落盘（下一次就不再判了）。 */
-    /* ★★W48-B1（评审 R4 · 必修）：**这一搬只做一次**（`perPageMigrated` 立旗）。
-       改前这里只有"值 == 20 就搬"这一个判据 —— 它分不清"老记账里的 20"与"用户刚填的 20"
-       （R4 真界面读数：填 20 ⇒ `perPage` / `pageSize()` / 输入框**三样都还是 5**，一句话都不说；
-        填 21 就正常 ⇒ 不是崩溃，是**吃掉用户的设置**）。
-       现在的口径：
-         · 第一次读设置（旗没立）⇒ 立旗 + **只把老记账里那个 20 搬成 5**（老默认值，早不是任何档位了）；写盘一次。
-         · 之后（旗已立）⇒ 一个字节都不动 —— 用户填 20 就是 20（20 在 1~100 里完全合法，见 PER_MIN/PER_MAX）。
-       ★为什么用标记而不是"值等于 20 就不认"那种启发式：启发式**必然**把用户填的 20 一起吃掉（同一个值两种来源，
-         代码看不见来源；只有"我第一次见你时你是什么样"这一个信息能分）。 */
-    if (!s.perPageMigrated) {
-        s.perPageMigrated = 1;
-        if (Number(s.perPage) === 20) s.perPage = 5;
-        saveSettings();
-    }
-    return s;
-}
-const saveSettings = () => saveSettingsDebounced();
+
+        // 「人话」一样只说一次（同一会话里）
+
+
 /** ★M23（作者台账）：「凭证/署名的保存要有一个**明确提醒**」——
  *  署名是"边打边存 / 失焦即存"的字段，静默保存最容易让人怀疑"到底存没存上"。
  *  这里做**一次一报**（同一个值只报一次，不会边打字边刷屏）；「_authorSaid」 记"已经报过的那一个值"。 */
@@ -589,282 +386,10 @@ function announceAuthor(v) {
     toast('success', '作者名保存好了：以后上传的卡片都署「' + t + '」（已经上线的那几张不会被改名 —— 署名只是展示）。');
 }
 
-const S = {
-    mounts: new Set(),        // 挂载点（卡片 + 更新器窗口第三标签）
-    online: null,             // null=还没问过 | true | false
-    version: 0,               // 服务端返回的商店版本号
-    /* ★★feedback11（2026-11-13 · 首页官方更新提醒）：**最近一次成功 `/list` 的版本号**。
-       `/stats` 也会写 `S.version`，但它**不返回卡片列表**；作者传了新 rev 时 `unreadOfficial`
-       可能已被本机已读水位线追平（=0），只看它就会漏掉新 rev。⇒ `checkStats()` 比较
-       `st.version > S.listVersion`，真的变了才借现有 `refresh()` 拉一次列表（复用 S.busy 防并发；
-       失败不推进 listVersion，下一次 15 分钟轮询会再试）。 */
-    listVersion: 0,
-    /* ★★feedback11：**最近一次可信列表算出的官方更新提醒**（`getOfficialUpdateNotice()` 的缓存）。
-       列表失败 / 离线缓存 / 旧列表时**保留它**（只把 ready 报成 false），绝不因为一次网络抖动
-       把已知 pending 清成 false。只在"门禁通过"的那一次计算里更新。 */
-    officialNotice: null,
-    officialNoticeSig: '',    // 事件去重签名（force=true 时忽略）
-    cards: [],                // 已上线卡片
-    stats: { total: 0, official: 0, unread: 0, mine: 0 },
-    busy: false,
-    lastErr: '',
-    lastErrStatus: 0,         // 出错时的 HTTP 码（0 = 连不上）→ 决定"下一步怎么办"那句话
-    cardsStale: false,        // ★P11：列表这次没拉到，界面上的 S.cards 是**上一份**（必须如实标注）
-    /* ★★W17-B2（§GO-3）：**已下架的卡**（管理侧那一张表要列它们）—— 数据源 = /pending 回执里的 shelf 数组
-       （只有带 x-review-key 的那条路才有；字段 id / title / author / updatedAt / withdrawnAt / comments / likes / official）。
-       ★拿不到（老后端 / 这一版还没上）⇒ 保持空数组 ⇒ 那张表照旧只列在线卡（**不报错、不猜**，见 cardAdmAll）。 */
-    shelfRows: [],
-    /* ★★U15（§BV-2 追溯色）：GET /profile 这一发**每次进页面只问一次**（首次真拉到列表之后）——
-       换设备/清了 localStorage 时把"我的名字颜色 / 头像底色"填回来；拿不到就用本机值（见 pullMyProfile）。 */
-    profTried: false,
-    // ★§17：**没有 'card' 这个视图了** —— 点卡片 = 就地展开（main 视图里手风琴），不再跳二级页
-    view: 'main',             // main | upload | mine | review
-    target: '',               // 「缝到哪一份」的预设名（默认 = 酒馆当前预设）
-    /* ★★BJ-A1（作者第十五批 · 2026-09-22，§BJ-A1）：**手机档那颗「缝到 ▾」收起开关整块撤掉** ——
-       作者原话："这个缝到哪一份是默认显示的，不能因为折叠了就不显示"。
-       ⇒ U6 那套（`@media (max-width:720px)` 里 `.yws-tgtbtn` + `.yws-toolbar:not(.yws-tgtopen) .yws-tbrow-tgt
-         { display:none }`）**与 `S.tgtOpen` 这个状态一起删除**（不留半截、不留死状态、不留孤儿 CSS）。
-       认过的取舍（作者明确要的）：手机档工具条比 U6 那一版**高约 40px**（"缝到哪一份"那一格常显）——
-       **不许**再为了压高度把它藏起来。 */
-    wiz: null,                // 上传向导：{ step, scope, srcName, baseName, picked, q, draft, result, dlg }（★W10-① 那颗勾的状态位一起删了）
-    pending: [],              // 待审列表（当前这一页）
-    pendingOpen: {},          // 待审展开全文：id -> true
-    pendingOffset: 0,         // ★P11：待审页码（服务端 offset）
-    pendingTotal: 0,          // ★P11：待审总数（服务端 pendingTotal）
-    pendingNext: null,        // ★P11：下一页的 offset（null = 没有下一页）
-    pendingTruncated: false,  // ★P11：这一页被响应体预算截断了（如实告诉用户）
-    /* ★★W77/W78（2026-09-27 夜；09-28 凌晨改口径 · 作者拍板「免审」· 台账 §HT~§HV）：这一份是**服务端**给的
-       开关状态（`GET /review/autoapprove` 的原样读数 + 两个客户端补的位）：
-         `{ on, pendN, gotAt, miss, err }`
-         · `on` = **免审开着没**（★W78：就只有这一位 —— 倒计时取消之后不再有 `until/days/setAt/remain0`）；
-         · `pendN` = **待审条数**（卡片标题那句「（N待审）」用它 —— ★与"未读数"是**两回事**，别混：
-            未读 = 商店里有没有你还没看过的新东西；待审 = 有几个人等你点通过）；
-         · `gotAt` = 本机收到这一发的时刻（只用于"这份读数有多旧"，不参与任何判断）；
-         · `miss:true` = 拿不到（老后端 404 / 离线 / 403）⇒ 界面**如实说一句人话**，不假装"关着"、不弹红。
-       ★`null` = 还没问过；**没填审核密钥时永远是 null**（普通人一个字节都不请求 —— 与「🔑 待审」那颗入口同一条纪律）。 */
-    awin: null,
-    /* ★★W128b（2026-10-09 · 作者拍板「自定义公告横幅」）**公告这一套的四个状态位**：
-       · `notice`     = **最近一次成功拉取**（`/list`）里的公告：`{id, at, text}` 或 `null`（没在推）。
-         ★★**只活在内存**：绝不落盘、绝不进 F7 缓存（`saveCache()` 的白名单里没有它）——
-           这就是"只从最近一次成功拉取渲染、本地只存已读 id"那条纪律的落点。
-           拉失败 / 离线 / 摆的是缓存 ⇒ **`S.notice` 一个字节都不许动**（留着上一次成功那份；
-           从来没成功过 ⇒ 它一直是 null ⇒ 什么都不画 —— "没开过酒馆的人下次打开也不显示"）。
-           商店列表、首页同步与作者侧操作共用同一份公告。
-       · `nadm`       = 作者侧「待审」页那一行的读数：`{ notice, gotAt, miss, err }`；`null` = 还没问过。
-         `miss:true`（老后端 404 / 离线 / 403）⇒ 界面**如实说一句人话**、不画按钮（与 `S.awin` 同一套）。
-       · `nadmDraft`  = 那个多行框里的草稿（**只活在这一屏**、不落盘；重绘必须从它取值 —— 与 `S.connD`
-         同一条口径：不然打到一半的内容会被一次后台重绘吃掉）。
-       · `nadmBusy`   = 推 / 取消正在飞（连点第二下在这个口子上就被吞掉；两颗按钮当场变禁用态）。 */
-    notice: null,
-    nadm: null,
-    nadmDraft: '',
-    nadmBusy: false,
-    myList: [],               // 我的（本地凭证 + 服务端状态）
-    /* ★★W27-B4①：`/mine` 拿到**空表**时的那句话（null = 不是空表 / 还没拉过）。
-       { had: 这把凭据在这台设备上以前见过卡?, why: 服务端给的理由（有就照说，老后端没有=空串） }
-       —— 空态文案从这里派生（见 viewMineUploads），**不许**再退回"还没上传过东西"那一种说法。 */
-    mineEmptyHint: null,
-    /* ★P11：危险动作的**下拉确认条**（点「下架 / 撤销提交 / 彻底删除」先问一次，不直接做）。
-       ★★W42-③⑤：形状从 `{ id }` 扩成 `{ id, kind }` —— `kind:'drop'` = 下架或撤销提交（两套文案按卡状态分），
-       `kind:'purge'` = 彻底删除（作者点名要它跟「撤回」用**同一条确认条**）。缺省当 `'drop'`（老调用点兼容）。 */
-    myDrop: null,
-    /* ★★W151（作者 2026-10-19 当面点名）：**本地小剧场收藏** —— 用户自己攒的小剧场（别人的条目、没上传到商店的那种）。
-       三格状态（都**只活在这台机器的 localStorage**，与云端商店零关系）：
-         · `localPlays` = 读回来的那一份（**null = 还没读**；读一次就缓存，写入时同步更新）。
-           形状 `[{ id, name, text, t }]` —— 见 `localPlayAll()` 的注释（读回来一律先判型，坏一份当场丢）。
-         · `lpDlg`     = 创建弹窗的草稿（`null` = 弹窗没开）；`{ name, text }` ——
-           与 `S.nadmDraft` / `S.connD` 同一条口径：**重绘必须从它取值**，不然打到一半的内容会被一次后台重绘吃掉。
-         · `lpDel`     = 正在等二次确认的那一条（`null` = 没在确认）；值是那条的 id。
-         · `lpView`    = 哪几条展开了全文（id -> true；只看、不落盘）。
-       ★★W154（作者 2026-10-23）：**云端「小剧场收藏」那一段也要能直接看全文** ——
-         `fpView` = 那一段里哪几张卡展开了全文（cardId -> true；只看、不落盘，与 `lpView` 同一条口径）。
-         两段各用各的账（id 空间不同：云端是卡 id，本地是 `lp…`），互不干扰。 */
-    localPlays: null,
-    lpDlg: null,
-    lpDel: null,
-    lpView: {},
-    fpView: {},
-    showKey: false,           // ★P11：审核密钥是否明文显示（默认遮蔽）；★§21 E18：开关改成输入框里的小眼睛
-    // ★§21 E16：**没有 credsText / credsMsg 了** —— 凭证不再"导出/导入"，而是
-    //   ① 一个只读凭证框（渲染时现算 = 永远是当前凭证，上传成功后自动带上新钥匙）
-    //   ② 下面一个粘贴框（粘进去就地合并认领）；那句"已导出 N 条凭证…"的说明整段删掉（作者点名）
-    w: {},                    // 上传向导的条目列表（{ presetName, entries }）
-    officialFull: null,       // P5：拉下来的官方整份预设（{ id, preset }）——按卡片 id 缓存，id 变了重拉
-    officialBusy: false,      // P5：连点两下只走一遍（别开两个确认弹窗）
-    /* ★★E1（2026-09-23 · plan §4.1 / §6.3 上传侧）：**官方基准清单**（GET /base/list）的内存缓存 ——
-       `bases` = 清单项数组（null = 还没拿到/拿不到）；`basesTried` = 这次会话问过没有（界面据此决定
-       "要不要给那句灰字"）；`basesErr` = 'old'（老后端 404 ⇒ 云端那组不渲染、包里也不带字段）/ 'err'（离线等）。
-       ★**只存内存、不落盘**：拿十小时前的旧清单当"官方版本"反而是撒谎（清单本身 10 分钟一次就够新）。 */
-    bases: null, basesAt: 0, basesTried: false, basesErr: '', basesBusy: false,
-    /* ★★W17-B2（§GL-3）：「自行上传一份基准库」那一行**正在选 / 正在打**的值 { src: 预设名, ver: 'V0824' }。
-       ★与 bases 同一条纪律：**只存内存、不落盘**（页面一刷新就重来；这不是设置，是这一屏的输入）。 */
-    bseed: null,
-    sewBusy: false,           // ★§21 自查：点「缝入」正在拉全文时，连点第二下别开第二个对比会话
-    lastSaved: null,          // e2e 用：最近一次写盘的预设名（★P7 起由更新器代写：从 __ywUpdaterCloud.openStore 的返回值读）
-    notes: [],
-    stitchNotes: [],          // §9 边界：你缝过的条目"更新了/被撤回了"的提示（可关闭，不弹窗）
-    // ★§17：点卡片 = **就地展开**（手风琴，同时只开一张）。
-    //   openId = 当前展开的卡片 id；cardView = 那张卡的全文 + 算好的预览行；
-    //   openRows = 展开里哪几条条目行摊开了（key -> true）；**缝合本身不在这里做**（见 openInUpdater）。
-    openId: '',
-    cardView: null,           // { card, pack, err, rows, mineName }
-    openRows: {},
-    // ★A8：官方更新区的手动开合（null = 按"有没有新更新"自动定；用户手动切过就是明确的 true/false）
-    offiOpen: null,
-    /* ★★W34-⑦（作者 2026-09-26 反馈）：**"点横幅进来的那一次，把新出的排到最上面"** —— 一次性标记。
-       作者原话："如果说是**从横幅点进来的**…**这时候显示的话就是这一次会把那个新出的那个放在最上面**
-       （那个顺序可以进行调整）**但是下一次的话就是还是按照那个用户点击的那个最热还是最新的那个来**"。
-       ⇒ 语义：`true` 时，三个分区里"我还没看过的"那几张排到各自最前（**其余保持用户选的排序**，
-          `Array.sort` 是稳定排序 ⇒ 新的那几张之间也是用户选的顺序）；
-       清掉它（回到用户排序）的时机只有两个：① 用户自己点了排序/筛选/搜索（他表达了意愿）；
-         ② 用户点了顶栏「🛒 商店」（= 他主动再进一次商店 = 作者说的"下一次"）。
-       ★**不落盘**（`S` 是内存态）：重开页面/重载插件自然回到用户排序 —— 与作者口径一致。 */
-    newFirst: false,
-    /* ★★W6-A4/A5：「用户更新」那一区的开合（与官方区同一个语义：null = 没设过 ⇒ 默认展开）。 */
-    userOpen: null,
-    /* ★★W6-A3：**上一次真的画进 HTML 的 `open` 值**（两个分区各一份）——
-       分区头是原生 `<details>`：用户点它时**浏览器直接改 DOM**，我们的状态一点都不知道；
-       靠"这一刻的 open 与上次画下去的值不同"来认出"这一次变更是用户点的"（解析 innerHTML 自带的 open 不算）。
-       判据与监听见 `bindStoreEvents` 里那段 toggle 捕获监听。 */
-    offiRendered: null,
-    userRendered: null,
-    /* ★★W10-②："展开且被看到"的计时（**不是**持久设置，只活在这一次页面里）：
-       offiSeenAt = 这一刻开始"看着它"的时间戳（0 = 现在没看着）；offiDwellTimer = 到点了再判一次的定时器。
-       为什么要它：不设"看够多久"的话，角标与记已读在同一次渲染里发生 ⇒ 角标一个像素都露不出来。 */
-    offiSeenAt: 0,
-    offiDwellTimer: 0,
-    // ★F1：搜索 / 排序（hot|new）/ 筛选（all|sewn|unsewn）
-    q: '', sort: 'hot', only: 'all',
-    // ★F4：作者合集（点署名进来的；非空 = 只看这个人的卡）
-    who: '',
-    // ★C19/C20：上传预览（{ open, pseudo, mineName, err, rows }）
-    prev: null,
-    // ★D21：待审页展开的行（id -> true）—— 展开的是**红蓝 diff 卡片**（不再是那坨 <pre> 原文）
-    rvOpen: {},
-    /* ★★★W15-C（2026-09-24 · 作者第 23 批「管理员能力」）「🛠 已上线卡片（管理员）」那一块的状态：
-       · cadm     = 那块面板摊开了没有（**只在这一次页面里**，不落盘 —— 与 W11 的 baseAdmin 同一档）；
-       · cadmQ    = 搜索词（按编号 / 标题 / 作者就地筛，不整页重绘、不跳滚动）；
-       · cadmPage = 第几页（一页 CARD_ADM_PER 张；作者："纵向别占太长"）；
-       · cadmKey  = **重发钥匙这一次拿回来的那串**（{ id, title, text }）——
-         ★它**只活在内存里**：服务端 once:true（不留明文、刷新/重放都拿不到第二遍），所以这里也不落盘、
-         不写缓存，关掉 / 刷新页面就没了。界面因此必须"当场可复制 + 明说记下来再关"。 */
-    cadm: false, cadmQ: '', cadmPage: 1, cadmOpen: '',    // ★W19-B 补：标题就地展开的是哪一行（'' = 都收着）
-    // ★F7：这份列表是从本地缓存来的（离线）；此时**不能缝**（没有全文）
-    cached: false,
-    // ★F2：一键更新入口的忙碌闸（连点只开一个会话）
-    updAllBusy: false,
-    // ★F29：编辑并更新（打开上传向导预填原内容；提交走 /update 而不是 /submit）
-    editId: null,
-    /* ★S1-6（人性化评审 D6）：**首帧不许画空态** —— 进商店时 `mountPresetStore` 是"先 paint 再 refresh"，
-       而 `S.online` 初始是 `null`（还没问过），老条件没排除它 ⇒ 慢网下"商店里还没有条目"会**先闪一下**
-       （同屏标题行却写着"连接中…"，两句话自相矛盾），用户第一反应是"这插件是空的"。
-       `loaded` = **至少成功拉到过一次列表**；只有它为 true 才允许画空态。 */
-    loaded: false,
-    // ★S1-1（人性化评审 D1）：被拒的卡走「重新提交」时标记（= 从这张卡出发，但**提交成一张新卡**）
-    resubFrom: null,
-    resubBusy: false,         // ★S1-1：第③步那颗「重新提交（当新卡传一次）」的防连点闸
-    unoffiBusy: false,        // ★S1-3：「撤销官方标」的防连点闸
-    // ★A6：这次列表里"我缝过、作者又更新过"的卡（id 集合，渲染时用，避免每条都重算）
-    upToDate: {},
-    // ★T2（作者第四批反馈）：当前摊开「更新记录」的那张卡（空 = 都收着；同时只开一个）
-    histId: '',
-    page: 1,                    // ★W7：第几页（★W25A：**用户条目**那一栏的页码）
-    /* ★★W25A（第 7 条）：另外两栏**各自的**页码（每栏各自分页；三栏互不影响）。 */
-    pageO: 1,                   // 官方条目那一栏的页码
-    pageP: 1,                   // 小剧场那一栏的页码
-    pageW: 1,                   // ★W86：许愿 / 交流那一栏的页码（与前两栏同一套：各自分页、互不影响）
-    page: 1,
-    /* ★★W42（派单①）：`perOpen`（"那个小数字框点开了没有"）**这一位删掉** ——
-       框现在**常显**（见 `perPageHtml`），"开合"这件事整个不存在了。
-       ★为什么不留 `perOpen: false` 当死字段：留着它就会有人以为"还有个开合状态"，
-         而全文件已经没有任何地方读它（`grep 'S.perOpen'` = 0 命中就是本轮交付的判据之一）。 */
-    /* ★★AA-2（作者第六批反馈）：评论区状态 ——
-       `openId` = 现在摊开的是哪张卡的评论（'' = 都不摊）；`sort` 默认 **hot（按热度）**，可切 new（按时间）；
-       `items/total/pages` = 服务端那一页的回话；`draft` = 每张卡的发布框草稿（按卡 id 存，重绘不丢）；`err` = 如实说。 */
-    /* ★★U5（作者点名两次："评论区照小红书做 + 要能回复（盖楼）"）评论区的状态。
-       `threads` = 每一楼的运行状态（展开态 / 已拉到的回复 / 里面未确认的那些）——
-       ★它**不在"重拉顶层列表"时被清掉**：换排序、翻页、刷新之后，已经展开的楼还是展开的、
-         里面还没确认的那几条也还在（§AW2 保住 pending 的口径 + 评审要的"展开态也要记住"）；
-       `replyTo` = 现在哪一条下面摊着"回复小框"（'' = 没摊开）；`replyDraft` = 每个目标一条草稿；
-       `rbusy` = 回复正在发（与 `busy` 分开：顶层那支的 busy 同时只允许一件事）。 */
-    cm: {
-        openId: '', sort: 'hot', page: 1, items: [], total: 0, pages: 1, busy: false, likeBusy: '', draft: {}, err: '',
-        threads: {}, replyTo: '', replyDraft: {}, rbusy: false,
-        /* ★★W110-D（作者 2026-10-07 拍板："点击一个卡片 把它展开来 下面是否可以默认自带一些 就把那个评论也展开来"）：
-           卡片展开 ⇒ 评论区跟着摊开（懒加载）。这两把是**只活在这一屏的记账**（不落盘、刷新即空）：
-             · `listId` = 现在 `S.cm.items` 里那份列表**属于哪张卡**（换卡要作废，别把 A 的评论画到 B 下面）；
-             · `at`     = 每张卡**最后一次成功拉到评论列表**的时刻（毫秒）—— 卡片展开那条路按它做**8 秒防抖**
-                          （刚拉过就不重复拉：连点/手抖 = 0 次重复请求；超过窗口 = 每次展开都拉最新，新回复立刻可见）。
-           口径与花销、为什么是 8 秒，见 `cmAutoLoad()` / `W110_CM_AUTO_MS` 的注释。
-           ★`autoId` = 这次展开的评论区是**卡片展开自动带出来的**（不是手点「评论」）⇒ 渲染上它**叠在正文下面**
-             （作者："把它展开来 **下面**……就把那个评论也展开来"）；手点「评论」照 AA-2 老口径**切换**
-             （正文收起来 —— "不是叠在一起"那条断言一个字没动）。 */
-        listId: '', at: {}, autoId: '',
-        /* ★★BJ-E11（作者第十五批 · 2026-09-22，§BJ-E11）：**我看到过的楼中楼回复数** ——
-           `卡片id -> { 楼主评论id: 回复数 }`。卡片上那句「评论 N 条」= 顶层（服务端的 `card.comments`）
-           + 这本账的和（口径、为什么不能改后端、诚实边界都写在 `cmRepSeenSet` 上面那一整段）。 */
-        repSeen: {},
-        /* ★★U12（§BO-3）：**默认色 = 本人的文本色**（作者举的例 = "条目的标题色"）—— 由 `refreshDefInk()`
-           在 `paint()` / `repaintComments()` 里从挂载点**实测**这一档主题的颜色（顺序：`--yws-title-ink`
-           的内联值 → `--SmartThemeQuoteColor` → `--yws-txt`），存在这里给那几个"不许调模块函数"的
-           渲染器读（`commentRowHtml` / `cardHtml`）。空串 = **真量不出来** ⇒ 那几处退回**昵称哈希色**
-           （纯 Node 沙箱 / 老浏览器就是这一档；U9 那批"没设色 = 哈希色"的断言因此照旧成立）。 */
-        defInk: '',
-    },
-    /* ★★§BJ-E15/16（作者第十五批 · 2026-09-22）：**「回复我的」那一页 + 顶部那条回复通知**的运行状态
-       （**不落盘**：真正的两本账在 `settings.cmMine` / `settings.cmRead`，这里只放"这一次问回来的东西"）。
-       `items` = 扫到的"别人回我的那几条"（新的在前，形状 = 服务端那一条 + `card`/`myId`/`floor` 三个补充字段）；
-       `at`    = 上一次扫完的时间（节流：同一次打开面板不重复打后端）；
-       `err`   = 拉不到时的人话（离线 / 那张卡不在线上了 / 服务端原话+下一步）。
-       ★★W28-⑥：原来这里还有个 `more`（「再看 N 条」铺开几条）—— 分页之后由 `S.repPage` 接管，`more` 退休。 */
-    rep: { items: [], at: 0, busy: false, err: '' },
-    /* ★★§BJ-E15：点过顶部那条通知的「稍后」= **这次先不显示**（只活到这一屏；**不写已读账** ——
-       作者要的是"只有点了「已读」才不再提醒"，所以"稍后"不许把它记成已读）。 */
-    repLater: false,
-    /* ★★§BJ-E19：**「我的」那一页的两段**（「up」 = 我的 / 「rep」 = 回复我的）——
-       默认落在 `up`（= 改名前那一页的样子，一个像素都没动）。 */
-    mySeg: 'up',
-    /* ★AU-②（作者第九批 §AQ 第 1 条）：连接区「粘贴凭证」那一行的开合（默认收起 = 与上面的「凭证」行等高，
-       一行摘要 + 一颗「粘贴」按钮；点它摊开 62px 的框并自动聚焦）。`credsOpen`（「看原文」那一档）在
-       老代码里也没写进这个字面量（falsy 即收起），这里**显式写出来**只是为了让读代码的人一眼看到两档对称。 */
-    pasteOpen: false,
-    rotBusy: false,            // ★W19-B：「重新生成凭据」的忙碌闸（连点只开一个会话）
-    /* ★★W28-③（作者 2026-09-25 白天 · 台账 §GY 第 2 条）：连接区那三格（**署名 / 名字颜色 / 头像底色**）
-       的**待确认草稿** —— 作者原话"打字写作者名的时候会跳出很多弹窗说保存好了 不需要一字一保存啊
-       旁边放个 **确认** 打完了用户确认就行 …这个确认 除了管名字 **还管颜色**那些 这样保存可以只
-       需要**一次点击**就行了 **节流**"。
-       · `connD` = 待确认的那几个键（`author` / `myNameColor` / `avColor`）；**键在 = 这一格被改过、还没确认**
-         （所以不能用"值等于空串"代替"没改过" —— 用户可能就是要把颜色清空）；
-       · **只活在这一屏**（不落盘、不进设置）⇒ 关掉抽屉/刷新页面就丢（这是"只点一次才落盘"的必然代价，
-         写进报告；正因为如此，`renderAll()` 重绘时那三个控件**必须**从草稿取值，否则用户刚改的颜色会在
-         一次后台重绘里被吃掉 —— 见 `connEff()`）；
-       · `connAt` = 上一次成功落盘的时刻（**防连点**：700ms 内的重复确认一律忽略）。 */
-    connD: {},
-    connAt: 0,
-    /* ★★W125-c：「备用后端地址」那个框的**待确认草稿**（与上面 `connD` 同一条口径：进框打字只进草稿、
-       不落盘、不切后端 —— 只有点「切到备用」那一下才写设置 + 换后端）。
-       · `undefined` = **没有草稿**（输入框显示设置里存的那份 `settings.backupApi`）；
-       · 字符串（含空串）= 用户正在改的那一份 ⇒ 后台一次重绘**必须**从它取值（否则用户打到一半的地址被吃掉）。
-       ★为什么"空草稿"要用 `undefined` 区分：把地址**清空**是一个有意义的动作（= 撤掉备用、回默认），
-         不能用"值等于空串"冒充"没改过"。 */
-    apiD: undefined,
-    /* ★★W28-④（作者 2026-09-25 白天 · 台账 §GZ 第 1 条）：**「缝到哪一份」跟随酒馆当前预设**的两个小状态
-       （都不落盘，只活在这一屏）：
-        · `tgtCur`    = 上一次看到的"酒馆当前预设名"（它一变 = 用户在酒馆里换了预设 ⇒ 这一格跟上）；
-        · `tgtManual` = 用户**手选**过这一格（本次会话按他的，不再自动跟）——
-          由 `onChange` 里 `inp === 'target'` 那一支置起来，`syncTargetFollow()` 读它。
-       完整口径（含"为什么手选后不跟"与"与更新器那条路怎么不打架"）见 `syncTargetFollow()` 的注释。 */
-    tgtCur: '',
-    tgtManual: false,
-    /* ★★W28-⑥（作者 2026-09-25 白天 · 台账 §GZ 第 3 条）：「我的上传 / 回复我的」两个列表各自的页码
-       （每页条数**共用** `settings.perPage` 那一份记忆；页码各一份 ⇒ "翻页只动本列表"）。
-       越界一律由 `clipPage()` 夹回有效范围（列表变短之后不会停在空白页上）。 */
-    myPage: 1,
-    repPage: 1,
-};
-const $ = (sel, root) => (root || document).querySelector(sel);
+
+
 const $$ = (sel, root) => [...(root || document).querySelectorAll(sel)];
-const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
 const clip = (s, n) => { const t = String(s ?? ''); return t.length > n ? t.slice(0, n) + ' …' : t; };
 /** ★G32（作者台账）：上传页里用户能填的文字（标题 / **用途说明** / 条目正文预览）**支持 Markdown 渲染**。
  *  ★**自己写**（硬约束：不许引外部库、不许用 marked/DOMPurify —— 那两个都会被 ST 的 CSP/离线约束卡住）。
@@ -946,13 +471,10 @@ function mdRender(src) {
 /** Markdown 的**纯文本**版（给 title 属性 / 卡片上那句被截断的简写用：别把 `**` 原样甩给用户）
  *  ★★U12（§BO-9）：新认的那四样（标题 `#` / 引用 `>` / 分隔线 `---` / 删除线 `~~`）也在这里剥掉 ——
  *  卡片标题与 tooltip 上**不许**出现 `##` 这种符号（它们本来就只该显示成文字）。 */
-const mdPlain = (s) => String(s ?? '').replace(/`([^`\n]+)`/g, '$1').replace(/\*\*([^*\n]+)\*\*/g, '$1')
-    .replace(/\*([^*\n]+)\*/g, '$1').replace(/~~([^~\n]+)~~/g, '$1').replace(/!?\[([^\]\n]*)\]\((https?:\/\/[^\s)]+)\)/g, '$1')
-    .replace(/^\s*#{1,6}\s+/gm, '').replace(/^\s*>\s?/gm, '').replace(/^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/gm, '')
-    .replace(/^\s*[-*+]\s+/gm, '· ');
+
 /** ★远端来的"数字"进 innerHTML 的地方一律先夹成数字（stats 的 total/official/mine/unread、sews…）：
  *  服务端被灌了脏数据时，直接拼串 = 把陌生人字符串当 HTML 插进页面（§1.7 铁律）。 */
-const numOf = (x) => String(Number(x) || 0);
+
 const nowDay = () => { const d = new Date(); const p = (n) => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()); };
 /** ★§17 C9：「多条 3 条」这种机器味说法全站统一成人话 —— 条目数量词一律**「N 个条目」**，
  *  更新包的改动一律**「N 处改动」**，整份预设 = 「整份预设 · N 个条目」。 */
@@ -1058,18 +580,9 @@ function fp8(s) {
  *  一份实现、不跨模块 import，`e2e/tmp/chk-store-copy.js` 会拿两边源码逐字对拍）。
  *  ★本模块其实早就有"同一套规则的文本节点版"（`mdPlain`，见上面那行：卡片标题/条目名走它）——
  *  缺的只是 `toast` 与"原生 title"这两条出口。 */
-const stripMd = (s) => String(s == null ? '' : s).replace(/\*\*([^*]+)\*\*/g, '$1');
-const toast = (kind, msg) => {
-    /* ★A3：进 toast 之前先把 `**x**` 剥成 `x`（远端卡片的文案/用途说明也可能带星号）——
-       与更新器**同一个位置、同一套规则**（`preset-updater.js:151-155`）。 */
-    const clean = stripMd(msg);
-    // ★P11（审查 A5）：**显式** escapeHtml —— 这里的消息里有远端卡片的标题/署名，
-    //   以前全靠酒馆全局 `toastr.options.escapeHtml = true` 兜着（宿主改一下就成了 XSS 通道）。
-    //   本模块所有 toast 都是纯文本（grep 过 `<b>/<br>/<span>` = 0 命中）→ 显式转义零副作用。
-    try { toastr[kind](clean, '条目商店', { timeOut: kind === 'error' ? 8000 : 4000, escapeHtml: true }); }
-    catch (e) { console.log('[条目商店]', kind, clean); }
-};
-const warn = (msg, e) => console.warn('[条目商店] ' + msg, e || '');
+
+
+
 
 // ---------------------------------------------------------------- 酒馆预设读写
 
@@ -1171,25 +684,10 @@ async function savePresetNew(name, preset) {
  *  —— "同一个浏览器 = 同一个身份"，服务端按 `<ip>|<client>` 去重（同一身份对同一张卡只算一次）。
  *  口径（与后端 `cleanClient` 一字不差）：**去空白后 6~64 个字符**；这里生成的串只用 `[a-z0-9]`（**不带 `-`**）。
  *  拿不到 localStorage（隐私模式）也照样能逛/能点：那时每次载入换一个临时串（`liked` 会归零，但总数照常）。 */
-const CLIENT_KEY = 'yw_store_client';
-function newClientId() {
-    let s = '';
-    try { s = String(Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2)); } catch (e) { s = ''; }
-    s = s.replace(/[^a-z0-9]/g, '');
-    return ('c' + s + Date.now().toString(36)).slice(0, 40);
-}
-let _client = '';
-function clientId() {
-    if (_client) return _client;
-    try {
-        const v = String(localStorage.getItem(CLIENT_KEY) || '');
-        if (/^[a-z0-9]{6,64}$/i.test(v)) { _client = v; return _client; }
-        const n = newClientId();
-        localStorage.setItem(CLIENT_KEY, n);
-        _client = n;
-    } catch (e) { _client = newClientId(); warn('localStorage 用不了（这次点赞换个临时身份）', e); }
-    return _client;
-}
+
+
+
+
 
 // ---------------------------------------------------------------- ★F27：**一个用户一个凭据**（owner）
 /** 作者原话（台账 F27）："一个用户一个凭证：作者以为一个用户一份凭证，但实际**每张卡一把钥匙**（editKey）"
@@ -1201,9 +699,9 @@ function clientId() {
  *  ★旧路兼容（P3/后端口径）：老的 `editKey` 路径仍然可用；带 editKey 打一次 `/update` 可以给旧卡**补绑 owner**。
  *  口径与后端 `cleanOwner` 一字不差：去**空白**后 16~128 个**可打印 ASCII**（0x21~0x7E）。
  *  拿不到 localStorage（隐私模式）也能用：那时每次载入换一个临时串（这次会话的卡认不回来，但功能不炸）。 */
-const OWNER_KEY = 'yw_store_owner';
-const cleanOwner = (v) => String(v == null ? '' : v).replace(/\s+/g, '');
-const ownerOk = (v) => /^[\x21-\x7e]{16,128}$/.test(cleanOwner(v));
+
+
+
 /** ★★真 BUG（R6-d 复跑时抓到，**~23% 概率的间歇红**）：owner 原来在 **33..126 全区间**取字符，
  *  里面含 **双引号 / 反斜杠 / & # ? 空格** 这些**会把 URL 与请求头搞坏**的字符。实测：
  *  owner 里出现一个 `"` 时，`GET /mine?owner=8TF"1R?"` 这条查询串被改动 → 服务端算出的 sha256
@@ -1211,67 +709,29 @@ const ownerOk = (v) => /^[\x21-\x7e]{16,128}$/.test(cleanOwner(v));
  *  （既不报错也不提示，最误导的一种失败；探针那次恰好没抽到坏字符，所以是"有时绿有时红"）。
  *  修法：**只从 URL/请求头安全的字符集里取**——字母数字 + `-` `_`（仍是"16~128 个可打印 ASCII"的
  *  **合法子集**，后端 `cleanOwner` 照样收；`encodeURIComponent` 对这些字符是原样放行）。 */
-const OWNER_SAFE = /^[A-Za-z0-9_-]{16,128}$/;
-function newOwnerId() {
-    const AB = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';   // ← 安全字符集
-    let s = '';
-    try {
-        const a = new Uint8Array(32);
-        (window.crypto || {}).getRandomValues ? window.crypto.getRandomValues(a) : a.forEach((_, i) => { a[i] = Math.floor(Math.random() * 256); });
-        for (const b of a) s += AB[b % AB.length];
-    } catch (e) {
-        for (let i = 0; i < 32; i++) s += AB[Math.floor(Math.random() * AB.length)];
-    }
-    return s.slice(0, 40);
-}
-let _owner = '';
-function ownerId() {
-    if (_owner) return _owner;
-    const s = getSettings();
-    // ① 本地存的那把（localStorage 是权威）② settings 里的（老版本/git 里可能存过）③ 现造一把
-    let v = '';
-    try { v = cleanOwner(localStorage.getItem(OWNER_KEY) || ''); } catch (e) { /* 隐私模式 */ }
-    /* ★读出来也要过一遍安全集：更早的版本可能已经在本机存了一把含引号/反斜杠的 owner
-       （那种在查询串里会被改坏 → `/mine` 永远回空、界面全停在"待审核"）→ 直接换一把新的。
-       旧卡仍能通过 `editKey` 那条路认回来（`mineByKeys` 兜底），不会丢。 */
-    if (!ownerOk(v) || !OWNER_SAFE.test(v)) v = cleanOwner(s.owner || '');
-    if (!ownerOk(v) || !OWNER_SAFE.test(v)) { v = newOwnerId(); warn('本机还没有 owner 凭据（或那把含不能进 URL 的字符）—— 现造一把（' + v.slice(0, 6) + '…）'); }
-    _owner = v;
-    try { localStorage.setItem(OWNER_KEY, v); } catch (e) { /* 存不住也不影响功能 */ }
-    s.owner = v;                       // ★同一把也放进设置里（F6 的导出要带上它）
-    return _owner;
-}
+
+
+
+
 /** 出网时统一带的凭据头：`x-owner`（后端 owner 优先、editKey 兼容） */
-const ownerHeaders = () => ({ 'x-owner': ownerId() });
+
 /** ★AU-①（作者第九批 §AQ1）：本机**已经有** owner 凭据吗 —— 只看已存的，**绝不现造**。
  *  为什么专门有这个：`/stats` 是**后台轮询**（挂载后 60 秒一次、之后每 15 分钟一次），
  *  而 `ownerId()` 在"本机还没有"时会**现造一把并写进 localStorage/settings**。
  *  一个只来商店逛逛、什么都没传过的人，不该因为一次后台轮询就被塞一把钥匙 ——
  *  所以"带 owner 头"的前提是"本地已经有"，没有就不带（= 老客户端行为；服务端那条"排除自己"的路自然不生效）。 */
-function hasOwnerId() {
-    const s = getSettings();
-    let v = '';
-    try { v = cleanOwner(localStorage.getItem(OWNER_KEY) || ''); } catch (e) { /* 隐私模式 */ }
-    if (!(ownerOk(v) && OWNER_SAFE.test(v))) v = cleanOwner(s.owner || '');
-    return ownerOk(v) && OWNER_SAFE.test(v);
-}
+
 
 // ---------------------------------------------------------------- ★A6/A8/F29：版本号（`rev`）口径
 /** 后端每条卡都带 `rev`（**每次"编辑并更新" +1**；老记录没这个字段 → 当 1）——与 worker.js/fake-store.js 同口径 */
-const revOf = (c) => Math.max(1, Number(c && c.rev) || 1);
+
 /** 我缝过的那条（缝入记账）；没缝过返回 null */
-const stitchedRec = (id) => ((getSettings().stitched || {})[String(id)] || null);
+
 /** ★A6：这张卡在我缝过之后**被作者更新过**吗（官方卡与用户卡**同口径**：都读 `rev`）。
  *  口径：① 我确实缝过它 ② 后端 `rev` 比我缝的时候大 → "有更新"。
  *  ★老记账没存 rev（R6 之前的版本）→ 退回老的 `fp` 指纹比较（内容变了也算"有更新"），
  *    这样升级上来的用户也不会漏掉提示。 */
-function cardHasUpdate(c) {
-    const rec = stitchedRec(c && c.id);
-    if (!rec) return false;
-    const r = revOf(c);
-    if (Number(rec.rev) > 0) return r > Number(rec.rev);
-    return !!rec.fp && !!c.fp && String(c.fp) !== String(rec.fp);
-}
+
 /** ★★W37-E（作者 2026-09-26 反馈 · 第 5 条）：**"更新红点"与"已阅"是两件事**。
  *  作者原话："那红点就是作者进行了更新…这个应该跟上面那个显示已阅**不一样**吧…**只要它更新，它就有红点**，
  *  除非用户**点进去那个日期、点开更新记录** 否则那个红点不会消失"。
@@ -1285,11 +745,7 @@ function cardHasUpdate(c) {
  *  ★点开「更新记录」的落点 = `toggleHist`（既有的那一处）⇒ 它顺手 `updMarkSeen()`，
  *    **只就地摘掉那颗红点**（不整页重绘 —— 铁律）。
  *  ★与服务端无关：这一位是本机账（换设备就重新建账），服务端一个字节都不动。 */
-function updSeenBag() {
-    const s = getSettings();
-    if (!s.updSeen || typeof s.updSeen !== 'object' || Array.isArray(s.updSeen)) s.updSeen = {};
-    return s.updSeen;
-}
+
 function cardUpdNew(c) {
     const id = String((c && c.id) || '');
     if (!id) return false;
@@ -1301,20 +757,7 @@ function cardUpdNew(c) {
  *  ★为什么是"每一趟都补"而不是"只建一次"：新卡随时会冒出来（别人刚传的），
  *    它们第一次出现时不该带红点（"刚传的"不是"更新的"）—— 建账只补**账里没有的**，已有的一律不动。
  *  ★"我缝过、而且它已经比我缝的那版新"的那几张**不建账**（见 cardUpdNew 的第二档）⇒ 红点留着。 */
-function updSeenSeed() {
-    if (!S.cards || !S.cards.length) return false;
-    const bag = updSeenBag();
-    let ch = false;
-    for (const c of S.cards) {
-        const id = String((c && c.id) || '');
-        if (!id || Object.prototype.hasOwnProperty.call(bag, id)) continue;
-        if (cardHasUpdate(c)) continue;
-        bag[id] = revOf(c);
-        ch = true;
-    }
-    if (ch) saveSettings();
-    return ch;
-}
+
 /** 我点开这张卡的「更新记录」了 ⇒ 把这一版记进账（红点随之消失；作者口径见上）。
  *  @returns {boolean} 真的写了账没有（探针/调用方据此断言） */
 function updMarkSeen(id) {
@@ -1385,10 +828,7 @@ function histTextOf(c, rec) {
 }
 /** ★A8：官方那几张卡里"本机水位线还没记到的"（= 这一版还没被看到过的）
  *  ★W10-②：水位线由 offiAutoRead() 在"官方区展开且被看到满 OFFI_DWELL_MS"时推进。 */
-function offiNewCards(list) {
-    const seen = getSettings().offiRead || {};
-    return (list || []).filter(c => revOf(c) > (Number(seen[String(c.id)]) || 0));
-}
+
 /* ================================================================ ★★W52-N1（评审 R6 · 该修）
    **"分区归属"与"角标 / 已阅"必须是同一把尺子 = kind 优先**
    --------------------------------------------------------------------------------
@@ -1402,11 +842,11 @@ function offiNewCards(list) {
      · **官方那一档** = `official` 且**不是** `ywp-play`（= 官方区里真画着的那几张）；
      · **小剧场那一档** = 所有 `ywp-play`（官方 / 用户**不分**，见 `secCards()`）。
    反证（假证）：把下面两处改回"只看 official"⇒ `e2e/tmp/w52-r1.js` 的 ①/②/④a/⑤ 当场红。 */
-const isPlayCard = (c) => String((c && c.kind) || '') === 'ywp-play';
+
 /** ★★W86（2026-10-04）：「许愿 / 交流」（第 5 种包 `ywp-wish`）——
  *  与 `isPlayCard` 逐字同款的一个判据（分区归属 / 卡片画法 / 向导那一档都读它，**一处口径**）。
  *  ★分区归属与剧场同一条纪律：**kind 优先于 official**（官方许愿也只画在「许愿 / 交流」区、官方标照旧当徽标）。 */
-const isWishCard = (c) => String((c && c.kind) || '') === 'ywp-wish';
+
 /** ★★W86：上传向导里的**"纯文本档"**（小剧场 / 许愿 / 交流）—— 这两档在向导里**行为逐条相同**
  *  （只用「标题 + 正文」、不从预设里挑东西、不缝入、没有官方旧版/锚点/基准库那几块）。
  *  向导里原来每一处都写 `w.scope === 'play'`，现在统一读这一个判据（改一处口径 = 两档一致）。 */
@@ -1417,16 +857,11 @@ const isWishScope = (sc) => String(sc || '') === 'wish';
 /** 「官方条目」那一档的卡（**唯一收口**：官方区画什么，帐就算什么）
  *  ★★W97（R15a · B2）：官方**许愿**卡也排掉 —— 与官方小剧场同一条纪律（kind 优先于 official）：
  *    它画在「许愿 / 交流」区、账归 `wishRead`；不排的话它会永远"本机没看过"（角标假 New + `maybeMarkAllRead()` 被卡死）。 */
-function offiLit(list) {
-    return (Array.isArray(list) ? list : (S.cards || [])).filter(c => c && c.official && !isPlayCard(c) && !isWishCard(c));
-}
+
 /** 官方那一档**本机账还没记到**的张数（= 官方区角标的上限）；**拿不到可信列表时返回 null**
  *  —— 那三档（`!S.loaded || S.cached || S.cardsStale`）与 `offiBookDone()` 的三条 return false **逐字同源**：
  *  列表还没到手 / 是离线缓存 / 是上次那一份 ⇒ **不做本机裁决**，照旧信服务端那个数（一个字节都不动）。 */
-function offiUnseenN() {
-    if (!S.loaded || S.cached || S.cardsStale) return null;
-    return offiNewCards(offiLit()).length;
-}
+
 
 // ---------------------------------------------------------------- ★T2：更新记录（点"几月几号更新"就摊开）
 /** "9月21号"（作者要的就是这个读法，不是 2026-09-21） */
@@ -1643,25 +1078,7 @@ function baseChipOf(c) {
  *  ★T11 配套（同一件事的两半）：这颗刷新图标现在**只在商店页（以及离线/出错那一行）**出现 ——
  *   「nextStepOf()」 会被**上传向导/待审页**的 toast 用到，那些页面上没有这颗按钮 ⇒
  *   话必须说到"**回商店页去点**"（否则又是一句指空的指路，正是作者 T11 抱怨的那一类）。 */
-function nextStepOf(status) {
-    const n = Number(status) || 0;
-    if (n === 0) return '看看网络（或商店服务在维护？），过一会儿回「🛒 商店」点那颗刷新按钮再试。';
-    if (n === 400) return '这份内容服务端不认（可能太长/字段不对）—— 回去改一下再传。';
-    if (n === 403) return '这是"不属于你/密钥不对"。到「📤 我的」底部重新粘一次凭证或密钥。';
-    if (n === 404) return '它可能已经下架了 —— 回「🛒 商店」点那颗刷新按钮看最新列表。';
-    if (n === 409) return '同一份内容已经在审核里了 —— 到「📤 我的」把它撤掉，或换个标题再传。';
-    if (n === 413) return '包太大了 —— 少挑几条、或换个更小的预设再传。';
-    if (n === 429) return '你点得太快了 —— 等一分钟再回「🛒 商店」点那颗刷新按钮。';
-    /* ★★W125-c（2026-10-09 · 台账 §XXIX 那次额度事故换来的实话）：改前这句写的是"**等一会儿**回商店点刷新重试"——
-       而 2026-10-08 深夜真发生的那一次不是"等一会儿"能好的：免费版 KV 的 `list()` 是**每天 1000 次**，
-       按 UTC 0 点重置（= **北京时间每天早上 8 点**）。⇒ 照实说：额度类的问题按早 8 点恢复；
-       顺带劝一句"**别反复点刷新**"（每刷一次都在花额度 —— 这正是那天额度被用光的原因之一）。
-       ★不是所有 5xx 都是额度 ⇒ 句子写成"服务端出了点问题（最常见的一种：额度用完）"，
-         两种情形都说得通，也不冤枉真·临时故障；★"回商店点那颗刷新按钮"这个指路**原样保留**
-         （那颗按钮真的在，老口径"文案点着它、按钮就必须在"不作废）。 */
-    if (n >= 500) return '商店服务端出了点问题（最常见的一种：当天的免费额度用完了 —— 它按北京时间每天早上 8 点恢复）。这期间商店里能看、不能缝（先用更新器里那条离线路）；别反复点刷新（每刷一次都在花额度），过了早 8 点回「🛒 商店」点那颗刷新按钮再试。';
-    return '回「🛒 商店」点那颗刷新按钮再试一次；一直不行就先别管它（不影响你现有的任何功能）。';
-}
+
 /* ★W4-ignored:start */
 /** ★★W4（2026-09-24 夜间 · 配套 W3L 后端「白名单宽容」版）：**回执里点名了"这台后端不认识的字段" ⇒ 说一句人话**。
  *  背景：以前 `/submit` 的请求体**就是包本身**、后端 `PACK_KEYS` 是**严格白名单** ⇒ 新客户端 + 老后端 = **当场 400**
@@ -1694,262 +1111,9 @@ function ignoredHint(r, what) {
     return '（这版商店后台还不认识某些新字段 —— 你这次' + (what || '提交') + '照常成功，只是那部分功能没生效，别的内容都不受影响；后台点名：' + show + '）';
 }
 /* ★W4-ignored:end */
-async function request(path, { method = 'GET', body = null, headers = {}, timeout = TIMEOUT, upload = false } = {}) {
-    /* ★★W125-c：地址从**常量**改成**每次现读这一处口径**（`apiBaseOf()`）——
-       没填「备用后端地址」时它返回的就是 `STORE_API` 本身 ⇒ URL 与改前**逐字相同**；
-       填了（且确认过）就全打到那个地址。★除了这一行，本函数一个字没动。 */
-    const scope = apiScope();
-    const url = scope.base + path;
-    const ctl = new AbortController();
-    const t = setTimeout(() => ctl.abort(), timeout);
-    try {
-        const r = await fetch(url, {
-            method,
-            headers: Object.assign(body ? { 'content-type': 'application/json' } : {}, headers),
-            body: body ? JSON.stringify(body) : undefined,
-            signal: ctl.signal,
-        });
-        const text = await r.text();
-        let json = null;
-        try { json = JSON.parse(text); } catch (e) { json = null; }
-        if (!apiScopeCurrent(scope)) throw Object.assign(new Error('后端已切换，忽略旧响应'), { staleBackend: true });
-        if (!r.ok) {
-            const msg = (json && (json.error || json.message)) || ('服务端返回 ' + r.status);
-            const err = new Error(msg); err.status = r.status; err.data = json;
-            if (r.status === 403) warn('被拒绝（多半是密钥不对）：' + path, msg);
-            throw err;
-        }
-        markOnline(true);
-        return json;
-    } catch (e) {
-        if (!apiScopeCurrent(scope) || e.staleBackend) throw Object.assign(e, { staleBackend: true });
-        const aborted = e.name === 'AbortError';
-        e.timedOut = aborted;                       // ★P11：给调用方一个"这是等超时，不是被拒绝"的明确标记
-        const off = aborted || /Failed to fetch|NetworkError|Load failed/i.test(String(e.message));
-        if (off) {
-            // ★P11（审查 D3）：**上传等超时 ≠ 连不上** —— 包可能已经传完、服务端也收下了
-            //   （1MB 在 1Mbps 上恰好 8 秒）。这种时候既不许说"离线"，也不许说"失败"，只许让他去「我的」看。
-            if (upload && aborted) {
-                warn('上传等超时了（' + Math.round(timeout / 1000) + ' 秒没等到回话）—— 可能已经传上去了，先看「我的」', e.message);
-            } else {
-                markOnline(false);                  // 断网 / 后端没起 / CORS 预检失败 —— 都是"离线"，静默不炸
-                warn('连不上商店服务（' + url + '）：' + e.message);
-            }
-        } else if (e.status === undefined) warn('请求出错：' + path, e.message);
-        throw e;
-    } finally { clearTimeout(t); }
-}
-function markOnline(v) {
-    const changed = S.online !== v;
-    S.online = v;
-    if (changed) renderAll();
-}
-const api = {
-    ping: () => request('/ping'),
-    /* ★轮5 点赞（§4.4 / §24）：`/list` 与 `/pack` 都是 GET、没法带 body → 客户端把自己的串放**查询串**上：
-       `?client=` 时卡片会多带 `liked`（我点没点过）；**不带 client 就只有总数**（liked 一律 false）。
-       `client` 是"我"的身份，所以**每个读接口都要带**（不带的话 liked 永远 false，界面就永远显示没点过）。 */
-    list: (since = 0) => request('/list?since=' + encodeURIComponent(since) + '&client=' + encodeURIComponent(clientId())),
-    /* ★AU-①（作者第九批 §AQ1 定稿）：`/stats` 除了 `author`/`since`，再带上 **owner 凭据**。
-       服务端有了 `owner` 就能把"未读"拆成 `unreadOfficial`（官方更新数）与 `unreadUser`
-       （用户新条目数，**排除 owner 自己的卡**）—— 见《台账 §AQ1》那张表。
-       ★owner 走**请求头**（`x-owner`）不走 URL：与 `/mine` 同一个 `ownerHeaders()`，
-         也是 §S3-6「owner 走头不走 URL」的口径（凭据不进 URL / 不进任何日志）。
-       ★本机**还没有**凭据时不带这个头（`hasOwnerId()`，绝不在这里现造一把钥匙）；
-         老服务端不认它、也不回那两个字段 → 客户端有退路（bannerNums()），**一律不当报错**。 */
-    stats: (since = 0) => {
-        const a = getSettings().author || '';
-        const opt = hasOwnerId() ? { headers: ownerHeaders() } : undefined;
-        return request('/stats?author=' + encodeURIComponent(a) + '&since=' + encodeURIComponent(since), opt);
-    },
-    // ★P11（审查 D3）：超时按包大小放大（见 TIMEOUT_UPLOAD/uploadTimeoutOf 的注释）；upload=true → 超时不当"离线"
-    // ★F27：上传时带上 **owner**（一个用户一个凭据）——后端只存 sha256，明文不落库不回显
-    /* ★★W78（2026-09-28 凌晨 · 作者原话"**我自己的官方传的不走这个通道**"）：**本机填了审核密钥那台**
-       （= 作者本人）提交时多带一位**布尔标记 `mine:true`** ⇒ 服务端读到它就**照旧进待审**
-       （这样它还能被正常打官方标、进基准库）；免审开着时它**不会**被直接上架。
-       · ★**只加这一位**：其余请求形状逐字不动（不带密钥的普通用户**一个字节都不变**，也就完全没有这个键）；
-       · ★**它不是包内容**：服务端读到后当场摘掉（不进 `pack`、不进记录、也不进 `ignored` 点名）；
-       · ★**它不是权限**：这条规则只"多一道把关、不放松" —— 谎报 `mine:true` 只会把自己的东西送进待审，
-         占不到任何便宜；所以**不把审核密钥塞进 `/submit`**（那才是绝对不能做的事）。
-       · ★`mine` 只影响"要不要进待审"：限流 / 形状校验 / 大小 / 判重一个都不绕过。 */
-    submit: (pack, timeout) => request('/submit', {
-        method: 'POST',
-        body: Object.assign({ owner: ownerId() }, pack, String(getSettings().reviewKey || '').trim() ? { mine: true } : {}),
-        timeout, upload: true,
-    }),
-    /** ★F29「编辑并更新」：`POST /update { id, pack, owner }` = **整包替换**（id 不变、上线状态不变、
-     *  `updatedAt` 与 `rev` 更新）。老形态 `{title,why}` 仍能用（后端兼容）。
-     *  ★带 editKey 的那条路仍留着：给轮6之前的老卡**补绑 owner** 就走它（后端口径，见 fake-store 注释）。 */
-    update: (id, patch, editKey) => request('/update', {
-        method: 'POST', body: Object.assign({ id }, patch),
-        headers: Object.assign({}, ownerHeaders(), editKey ? { 'x-edit-key': editKey } : {}),
-    }),
-    withdraw: (id, editKey) => request('/withdraw', {
-        method: 'POST', body: { id },
-        headers: Object.assign({}, ownerHeaders(), editKey ? { 'x-edit-key': editKey } : {}),
-    }),
-    /** 某张卡的全文（★带 client：这样 `/pack` 回来的 `liked` 也对） */
-    pack: (id) => request('/pack?id=' + encodeURIComponent(id) + '&client=' + encodeURIComponent(clientId())),
-    /* ★★E1（plan §4.1 / §5.3 · Wave D 已上线那两条只读路由）：官方基准库。
-       · `bases()` → `GET /base/list`：每版**只给全量指纹**（fpFull 就在索引里 ⇒ 服务端 1 次 KV 读），
-         客户端连整份都不用下就能认"我基于哪一版"；
-       · `basePack(ver)` → `GET /base/pack?ver=`：那一版的**清洗版整份**（~230 KB，真要做三方归因才下）；
-         ★**缺那一版就是 404**（服务端口径），客户端**不许**自己回退成"最接近的一版"。
-       ★两条都走商店这一份网络层（离线判定 / 超时 / warn 都在 `request()` 一套里，不新造第二份）。 */
-    bases: () => request('/base/list'),
-    basePack: (ver) => request('/base/pack?ver=' + encodeURIComponent(String(ver == null ? '' : ver))),
-    /* ★★★W7-B6（2026-09-24）基准库**管理**：两条写路由，都要 `x-review-key`（值只在本机设置里 ——
-       ★与 /pending /approve 同一把钥匙、同一个写法：`getSettings().reviewKey`；不填 / 不认 ⇒ 服务端 403，
-       这里如实把话回给界面，不猜、不重试）。★不新造 header 助手，照本文件既有那几处的逐字写法。 */
-    baseUnseed: (ver) => request('/base/unseed', { method: 'POST', body: { ver: String(ver == null ? '' : ver) }, headers: { 'x-review-key': getSettings().reviewKey || '' } }),
-    /* ★★W17-B2（2026-09-25 · 台账 §GL-3 / §GM）**基准库管理**两条 —— 与上面 baseUnseed 同一套前置（x-review-key）：
-         · POST /base/seed  { ver, title, preset, baseFp, cleaned } → 200 {ok,ver,dup,bytes,sha256,why} / 400（形状 / 同版不同内容）
-             —— 与"整份上传"的 baseBits **同一套**（baseBitsOf() 算出来的 baseFp + 清洗版整份），客户端不另算一份；
-         · POST /base/order { vers:[...] } → 按给的顺序重写 base:index（要覆盖库里全部版本；缺项按原顺序接后面）
-             —— ★W17-D 还没落地 ⇒ 老后端 / 没这条接口时回 404，界面给**专属一句**"顺序没动"，不弹红、不猜、不重试。
-       ★baseSeed 的 cleaned:true 与整份上传那一支逐字一致（清洗版才有基准意义）。 */
-    baseSeed: (b) => request('/base/seed', { method: 'POST', body: Object.assign({ cleaned: true }, b || {}), headers: { 'x-review-key': getSettings().reviewKey || '' } }),
-    baseOrder: (vers) => request('/base/order', { method: 'POST', body: { vers: (Array.isArray(vers) ? vers : []).map(v => String(v == null ? '' : v)) }, headers: { 'x-review-key': getSettings().reviewKey || '' } }),
-    /* ★★★W15-C（2026-09-24 · 作者第 23 批「管理员能力」· 客户端这一半）**管理员两条写路由** ——
-       后端 = W15-B（已上线 74b28a6e；worker.js 与 fake-store.js 两端逐条同口径）。形状/错误码**一字不改**照它调：
-         · POST /card/del    { id, confirm:id } → 200 {ok,id,removed:true,wasTitle,version,why}
-                                               → 200 {ok,id,removed:false,why}（卡不在 = **幂等**，不是错误！）
-                                               → 400（待审卡 / confirm 不逐字 / id 形状）· 403 · 429
-         · POST /card/rescue { id, confirm:id } → 200 {ok,id,title,editKey,snippet:{creds:[{id,editKey,title}]},once:true,why}
-                                               → 404（卡不在 = "救不了"，**不是**幂等成功）
-       ★两条都要头 x-review-key（与 /pending /approve /base/* 同一把钥匙、同一个写法）；
-         confirm **逐字** = id（服务端强制）—— 写成 confirm: id 就是逐字，**不做 trim、不做大小写变换**。
-       ★界面侧 403 / 老后端 404 / 429 / 400 四档话术见 cardAdmErrText()（与 W11 基准库那三档同一口径）。 */
-    cardDel: (id) => request('/card/del', { method: 'POST', body: { id: String(id == null ? '' : id), confirm: String(id == null ? '' : id) }, headers: { 'x-review-key': getSettings().reviewKey || '' } }),
-    cardRescue: (id) => request('/card/rescue', { method: 'POST', body: { id: String(id == null ? '' : id), confirm: String(id == null ? '' : id) }, headers: { 'x-review-key': getSettings().reviewKey || '' } }),
-    /* ★★W128b（2026-10-09 · 作者拍板「自定义公告横幅」· 客户端半）**公告那一条写路由** ——
-       与 `/card/del` **同一套闸**（同一把钥匙 `x-review-key`；不填 / 不认 ⇒ 服务端 403，界面如实说、不猜、不重试）。
-       形状照后端那一波的报告（worker.js `POST /notice`，两端逐条镜像、契约差分守着）：
-         `{ text }`       → 200 `{ ok:true, notice:{id,text,at}, cleared:false }`（**每次推送换一个新 id**）
-         `{ clear:true }` → 200 `{ ok:true, notice:null, cleared:<原来在推就 true> }`
-       空 / 全空白 / 超长（>500 字）⇒ 服务端 400 人话（客户端**先**给自己那一道，见 `noticePush`）。 */
-    noticePush: (text) => request('/notice', { method: 'POST', body: { text: String(text == null ? '' : text) }, headers: { 'x-review-key': getSettings().reviewKey || '' } }),
-    noticeClear: () => request('/notice', { method: 'POST', body: { clear: true }, headers: { 'x-review-key': getSettings().reviewKey || '' } }),
-    /* ★★W17-B2（作者 2026-09-25 裁定 · A 支后端已上线）**主人侧两条"下架之后"的动作** ——
-       形状 / 错误码逐条照 worker.js 与 e2e/tmp/w17a-probe-shelf.json 的读数：
-         · POST /card/relist { id }            → 200 {relisted:true,version} / 200 {relisted:false}（不在"已下架"里 = 幂等）
-         · POST /card/purge  { id, confirm:id } → 200 {removed:true,cmtRemoved,version} / 409（还在线 ⇒ 先下架）/ 403（不是主人）
-       ★两条都**只带 owner 头**（ownerHeaders()）：relist 认主人或管理员，purge 服务端**只认主人**（x-edit-key 不算数）。
-       ★confirm 逐字 = id（服务端强制，不做 trim、不做大小写变换）—— 与 /card/del 那条同一个写法。 */
-    cardRelist: (id) => request('/card/relist', { method: 'POST', body: { id: String(id == null ? '' : id) }, headers: ownerHeaders() }),
-    cardPurge: (id) => request('/card/purge', { method: 'POST', body: { id: String(id == null ? '' : id), confirm: String(id == null ? '' : id) }, headers: ownerHeaders() }),
-    /** ★点赞 / 取消点赞（幂等：重复点不报错、不累加；`unlike` 减 1）。
-     *  返回 `{ ok, id, likes, mine }` —— `likes` = 这张卡现在的总数、`mine` = 我点没点过。 */
-    like: (id, action) => request('/like', { method: 'POST', body: { id, action, client: clientId() } }),
-    // ★§4.4 的 /mine 鉴权口径 = **editKey 是权威判据**（轮4b；`?author=` 只作兼容/展示）：
-    //   署名是可随时改的自由文本，用它当判据 = 用户改一次署名，自己以前传的卡在「我的」里全部认不出来（审查 #3）。
-    //   客户端把「上传凭证」里的那串 editKey 全带上（头 x-edit-keys），服务端逐条查 edit:<sha256> 映射。
-    /* ★F27（R6-b 后端口径）：`GET /mine?owner=<串>` = **该 owner 的全部卡**（含 status/likes/updatedAt/**rev**）。
-       这是"一个用户一个凭据"的正路：换卡不用换钥匙、改署名也不影响（署名与凭据**解耦**）。
-       ★`author` 只作回显，**不参与过滤**（老口径也是这么定的：署名是可改的自由文本，拿它当判据 = 改一次署名
-        自己以前传的卡全认不出来）。 */
-    /* ★A4/E1（2026-09-22 夜间安全评审）：owner **只走请求头**，不再进查询串。
-       为什么：`?owner=` 会进 Cloudflare 的请求日志 / `wrangler tail` / 浏览器扩展与地址栏那一层能读到的数据 /
-       用户自己贴的网络面板截图 —— 而 owner 是"能改、能撤这个人全部卡 + 能覆盖他颜色档案"的一把钥匙。
-       服务端**两种都收**（头优先，见 worker.js 的 `/mine` 那一段），所以这里删掉查询串：老客户端零影响，
-       这一侧少一个泄漏面。`author` 留着 —— 它不是凭据，只作回显。 */
-    mine: () => request('/mine?author=' + encodeURIComponent(getSettings().author || ''), { headers: ownerHeaders() }),
-    /** 老路（轮6 之前传的卡**没有 ownerHash**，`/mine?owner=` 看不见它们）—— 按 `ids` + `x-edit-keys` 捞一遍。
-     *  只在本地还有 `editKey` 的老凭证时才发这一发（新卡的 editKey 也还在，但 owner 那条已经把它们带回来了）。 */
-    mineByKeys: (ids) => {
-        const s = getSettings();
-        const keys = (s.creds || []).filter(c => (ids || []).includes(c.id) && c.editKey).map(c => c.editKey);
-        if (!keys.length) return Promise.resolve({ items: [] });
-        return request('/mine?ids=' + encodeURIComponent((ids || []).join(',')) + '&author=' + encodeURIComponent(s.author || ''), { headers: { 'x-edit-keys': keys.join(',') } });
-    },
-    // ★P11（审查 #10③ + 后端轮4b）：/pending 现在分页（limit 默认 20 / 上限 50）→ 客户端显式带 limit/offset
-    pending: (offset = 0, limit = PENDING_PAGE) =>
-        request('/pending?limit=' + encodeURIComponent(limit) + '&offset=' + encodeURIComponent(offset), { headers: { 'x-review-key': getSettings().reviewKey || '' } }),
-    approve: (id, official) => request('/approve', { method: 'POST', body: { id, official: !!official }, headers: { 'x-review-key': getSettings().reviewKey || '' } }),
-    reject: (id, reason) => request('/reject', { method: 'POST', body: { id, reason }, headers: { 'x-review-key': getSettings().reviewKey || '' } }),
-    /* ★★W77/W78（2026-09-27 夜；09-28 凌晨改口径 · 作者拍板「免审」· 台账 §HT~§HV）**管理端点两条**
-       （与 /pending /approve 同一把钥匙、同一个写法：`x-review-key` 不填 / 不认 ⇒ 服务端 403，界面如实说、不猜、不重试）：
-         · GET  /review/autoapprove → 200 `{ ok, on, now, pendingTotal }`（**只读**，0 写）
-         · POST /review/autoapprove `{on:true}`（开）/ `{on:false}`（关）→ **同一形状**
-       错误码：403（密钥不对）· 429（试太频繁）· 400（没带 on / 不是布尔）。
-       ★W78：**没有 `until` / `days` 了**（作者原话"不按倒计时了 直接有个按钮开启 有个按钮关闭"）——
-         配置就 `on` 一位；`now` 仍是**服务端**的毫秒数（客户端拿它当"这台机器现在几点"，不吃本机钟的亏）。
-       ★`pendingTotal` = 待审条数（与 `/pending` 的 `pendingTotal` 同一个数）—— 卡片标题上那句「（N待审）」用它。 */
-    reviewAutoGet: () => request('/review/autoapprove', { headers: { 'x-review-key': getSettings().reviewKey || '' } }),
-    reviewAutoSet: (on) => request('/review/autoapprove', {
-        method: 'POST', body: { on: on === true },
-        headers: { 'x-review-key': getSettings().reviewKey || '' },
-    }),
-    sew: (id) => request('/sew', { method: 'POST', body: { id } }),
-    /* ★★AA-2（作者第六批反馈）：**评论区**的四支接口。
-       契约按 worker.js 既有那套写（fake-store.js 与它将逐条一致，差分测试照旧守）：
-         GET    /comment?card=&sort=hot|new&page=&limit=&client=  → { ok, card, total, page, pages, limit, sort, items[] }
-         POST   /comment        { card, text, name }              → { ok, id, comment }   （限流 + 长度上限 + 鉴权 owner）
-         DELETE /comment        { id }                            → { ok, id }            （只能删自己写的）
-         POST   /comment/like   { id, action, client }            → { ok, id, likes, liked }
-       ★鉴权与投稿走的是**同一个 owner**（`ownerHeaders()`）；`name` 只作展示（与卡片署名同口径：可改的自由文本）。 */
-    /* ★AA-2：`GET /comment` **要带 owner 头** —— 列表里每条的 `mine`（"我写的"→ 才显示「删」）靠它判；
-       不带的话自己的评论也认不出来（"删不掉自己的评论"= 死路）。带上头的代价：一个请求头，零额外读写。 */
-    commentList: (card, sort, page) => request('/comment?card=' + encodeURIComponent(String(card || '')) +
-        '&sort=' + encodeURIComponent(String(sort || 'hot')) + '&page=' + encodeURIComponent(String(page || 1)) +
-        '&limit=' + CM_PAGE + '&client=' + encodeURIComponent(clientId()), { headers: ownerHeaders() }),
-    /* ★★U5（盖楼回复）：**取某一楼的回复** —— 不新开路由，还是 GET /comment，只是把 card 换成 parent
-       （契约见 `e2e/ar2-status.md` §1/§6 与 worker.js「★AR」那节）。
-       · `total` = **这一楼的回复数**（顶层那支的 `total` 只数顶层，两回事）；
-       · 楼内**不传 sort**：服务端缺省就是 `old`（时间正序，论坛习惯：先来后到）——客户端别自作主张；
-       · `limit` 与顶层同用 `CM_PAGE`（10 条）。 */
-    commentThread: (parent, page) => request('/comment?parent=' + encodeURIComponent(String(parent || '')) +
-        '&page=' + encodeURIComponent(String(page || 1)) +
-        '&limit=' + CM_PAGE + '&client=' + encodeURIComponent(clientId()), { headers: ownerHeaders() }),
-    /* ★AA-2 / ★U5：POST /comment —— 发评论与**发回复**是同一支（多带一个 parent）：
-       回楼主 ⇒ `parent` = 楼主那条的 id；回楼里某条回复 ⇒ **也传那条回复的 id**（服务端自动折算回同一楼，
-       契约原话见 ar2-status §6）⇒ 客户端**原样把被点的那条 id 传出去**，不做任何"应该传哪一楼"的推断。
-       空串 = 顶层评论（顶层那条路一个字节没变）。 */
-    commentPost: (card, text, name, parent, colors) => request('/comment', { method: 'POST', body: { card, text, name, nameColor: String((colors && colors.nameColor) || ''), avColor: String((colors && colors.avColor) || ''), parent: String(parent || ''), client: clientId(), owner: ownerId() }, headers: ownerHeaders() }),
-    /* ★AA-2：卡片上那句「评论 N 条」的数字——**单独一支只读接口**（`/comment/count?cards=…`）。
-       ★为什么不塞进 `/list`：`/list` 的响应体要和真后端（worker.js）**逐字段一致**（差分测试守着）——
-       往里加字段 = 当场把差分打红。这一支是新增接口，真后端现在也没有：拿到就用、拿不到就安静（数字当 0）。 */
-    commentDel: (id) => request('/comment?id=' + encodeURIComponent(String(id || '')), { method: 'DELETE', body: { id, owner: ownerId() }, headers: ownerHeaders() }),
-    /* ★U5：DELETE 的响应多一个 deleted（boolean）：true = 这条变成了**墓碑**（服务端保留那一行、
-       `text` 清空）；`false` = 整条没了。**客户端一律按它分支**（改前是不看它、一律"移掉 + 计数 -1"，
-       那条墓碑下一次刷新会带着「评论已删除」回来、卡片上的数字也弹回去 —— 本班修掉的就是这处）。 */
-    commentLike: (id, action) => request('/comment/like', { method: 'POST', body: { id, action, client: clientId() } }),
-    /* ★★U15（§BV-2 "改色要不要追溯" = 作者拍板要做 · R5 的后端半）：「我的两个色」在服务端那份**资料**。
-       契约（R5 定的字段名，客户端先按这一版写；它最终实现若与此不符 ⇒ 以它的报告为准回来对齐）：
-         · POST /profile —— 头 x-owner，体 { nameColor, avColor }（形状 #rrggbb，空串 = 没设）；
-         · GET  /profile —— 头 x-owner，回 { ok, nameColor, avColor }（拿不到就按"没有资料"处理）；
-         · GET /comment（两路）与 GET /list **返回时就已经 join 上作者当前的颜色**（字段名 nameColor / avColor，
-           与评论记录里那两把键同名）⇒ **改色之后，旧评论在别人那儿也跟着变**（这就是"追溯"）。
-       ★客户端这一侧只做三件事，且**一律不许因为这两个接口不在就报错/白屏**：
-         ① 改色 → profileSet（失败只 console.warn，本机设置照样生效）；
-         ② 渲染 → **服务端返回的颜色优先**（评论记录上的 nameColor / avColor，见 commentRowHtml / cmInkOfRow）；
-         ③ 首次拉列表成功 → profileGet 把设置**填回来**（拿不到就用本机值）。 */
-    profileSet: (colors) => request('/profile', {
-        method: 'POST',
-        body: {
-            nameColor: String((colors && colors.nameColor) || ''),
-            avColor: String((colors && colors.avColor) || ''),
-        },
-        headers: ownerHeaders(),
-    }),
-    profileGet: () => request('/profile', { headers: ownerHeaders() }),
-    /* ★★W21-C（2026-09-25 夜 · 后端那条路由**已上线** `f4983214`，不再按「待接」写）：
-       **换凭据** —— POST /owner/rotate { old, confirm: old, newOwner }。
-       ★★为什么新凭据必须**由客户端生成**、而且必须**原样带回来**给调用方（这是本波修掉的真 BUG）：
-         服务端只存 `sha256(凭据)`、回执里**永不回显明文**（只给 `from` / `to` 两个 **8 位指纹**）。
-         ⇒ "新凭据是什么"只存在于**发请求的这一刻**。
-         改前这里 `newOwnerId()` 生成完**直接丢掉**、调用方只能去回执里找 `r.owner / r.newOwner /
-         r.credential / r.to`：前三个恒 `undefined`，第四个是 **8 位指纹**（过不了 `OWNER_SAFE`(≥16)）
-         ⇒ 调用方一定落到"形状不对 ⇒ 本地一个字节都不改"那一档 —— 而服务端**已经把名下所有卡
-         改认到那把被丢掉的凭据**上了 ⇒ 用户手里一把空凭据、卡**谁也管不了**（不可逆）。
-       ⇒ 现在把"我们刚发出去的那把"用 `nextCred` 一并带回（**回执里原有的字段一个都不动**）。
-       ★凭据只走 body / 请求头（不进 URL、不进日志 —— 与 §S3-6 同一条）。 */
-    ownerRotate: async (old) => {
-        const nextCred = newOwnerId();
-        const r = await request('/owner/rotate', { method: 'POST', body: { old: String(old || ''), confirm: String(old || ''), newOwner: nextCred }, headers: ownerHeaders() });
-        return Object.assign({}, (r && typeof r === 'object') ? r : {}, { nextCred: nextCred });
-    },
-};
+
+
+
 
 // ---------------------------------------------------------------- 数据加载
 /** ★F7：把最近一次**成功**拉到的列表写进本地缓存（离线时还能"看"）。
@@ -1960,162 +1124,12 @@ const api = {
  *  **三处**口径必须看同一份：`saveCache()` 在这里 `slice`、展开态 `cardBodyHtml()` 写"离线：只留了前 N 字"、
  *  页面顶部那条离线横幅也报这个 N。⇒ 想调这个数只改这一行（三处自动跟着走，
  *  绝不会出现"切成 3000、提示还写 2000"）。 */
-const PLAY_CACHE_MAX = 2000;
-function saveCache(items) {
-    try {
-        const brief = (items || []).slice(0, 400).map(c => ({
-            id: c.id, title: c.title, why: c.why, author: c.author, kind: c.kind, scope: c.scope,
-            count: c.count, entryNames: c.entryNames, official: !!c.official, sews: Number(c.sews) || 0,
-            /* ★★W216（作者 2026-10-28）：混装包的**正则条数**放行进缓存 —— 少放一个字段 = 离线/重启后
-               那张卡又只报条目数（E1 的 `baseVersion`、W21B 的 `playText` 都栽在同一个坑上）。 */
-            rxCount: Number(c.rxCount) || 0,
-            likes: Number(c.likes) || 0, liked: !!c.liked, updatedAt: c.updatedAt, createdAt: c.createdAt,
-            fp: c.fp, rev: c.rev, srcPresetName: c.srcPresetName, baseName: c.baseName,
-            /* ★★E1（plan §6.3 第③处 / 【查漏(补充) 2-3】）：**卡片是显式白名单** —— 少点一个字段，
-               商店路就永远拿不到 `declaredVer`（"带锁"在商店路等于没生效）。这里放行 `baseVersion`
-               （= 这张卡声明"我基于哪一版官方预设"），**既有字段与键序一个字都没动**。 */
-            baseVersion: c.baseVersion,
-            /* ★★★Wave I₂（方案-公告开关与基底入口 §A.3 那张表最后一行）：列表缓存**只多这一个键** ——
-               卡片视图上那个只读回显 `announce`（"上传者勾没勾提醒"）照原样进缓存，**既有字段与键序一个字不动**。
-               老缓存/老后端读回来这一位是 `undefined` ⇒ 按默认（提醒），与后端 `announce !== false` 同口径。
-               ★今天没有任何代码读缓存里的这一位（零行为变化）；放行它只是"别把服务端给的东西裁掉"
-               —— 少点一个字段就是**永久拿不到**（E1 踩过同一个坑：`baseVersion` 当初就是这么丢的）。 */
-            announce: c.announce,
-            /* ★W21B：**小剧场正文**放行进缓存 —— 少放一个字段 = 离线时永久拿不到（E1 踩过同一个坑）。
-               ★★但缓存里**只留前 2000 字**：作者拍板 /list 带全文，而这张白名单是**前 400 张** ⇒
-                 几十张满长度剧场（20000 字/张）会把 localStorage（约 5MB）顶爆，setItem 抛错被下面的
-                 try/catch 兜住 = **离线缓存静默失守**（不白屏，但"上次那份列表"没了）。
-                 在线时逐字全文**不受影响**（那是 /list 给的），只有离线预览降级 —— 这是有意的取舍。 */
-            playText: String(c.playText || '').slice(0, PLAY_CACHE_MAX),
-            /* ★★W48-B5（评审 R4 · 该修）：这一位 = "上面那份正文**真的被截过**"（只有超长时才写，见下）。
-               给**展开态那张卡自己**用（`cardBodyHtml`）—— 改前卡片一个字都不说：离线展开一张 5000 字的剧场卡，
-               看到的是 2000 字戛然而止，而"缓存里只留了前 2000 字"这句只在**页面顶部那条离线横幅**里
-               （入口挡住了、展示位还漏着）。
-               ★为什么用标记而不是"长度恰好 2000 就报"：正文本来就写 2000 字的人会被**冤枉**
-                 （那种卡一个字都没丢，不该说它残）；`1` 只在 `slice` 真的切掉了东西时写。
-               ★不截断的卡**不写这一位**（`undefined` ⇒ JSON.stringify 直接不落这个键）
-                 ⇒ 未截断的老缓存/新缓存**逐字节同形状**（老缓存读回来也是 undefined ⇒ 按没截处理）。 */
-            playCut: (String(c.playText || '').length > PLAY_CACHE_MAX) ? 1 : undefined,
-        }));
-        const base = apiScope().base;
-        const pack = { at: Date.now(), backend: base, version: S.version, items: brief };
-        // Independent fallbacks: quota failure must not skip the settings copy.
-        try { localStorage.setItem(CACHE_KEY + ':' + encodeURIComponent(base), JSON.stringify(pack)); }
-        catch (e) { warn('列表本机缓存写不进去（尝试设置缓存）', e); }
-        const s = getSettings(); s.cache = pack; saveSettings();
-    } catch (e) { warn('列表缓存写不进去（不影响在线使用）', e); }
-}
+
+
 /** ★F7：读回缓存（localStorage 优先，settings 兜底 —— ST 会把 extension_settings 落盘，所以两边都有） */
-function loadCache() {
-    const base = apiScope().base;
-    let disk = null;
-    try { disk = JSON.parse(localStorage.getItem(CACHE_KEY + ':' + encodeURIComponent(base)) || 'null'); } catch (e) { }
-    const fallback = getSettings().cache;
-    // Legacy unbound caches are intentionally not assigned to an arbitrary backend.
-    const valid = [fallback, disk].filter(o => o && o.backend === base && Array.isArray(o.items));
-    valid.sort((a, b) => Number(b.at) - Number(a.at));
-    return valid[0] || null;
-}
-const CACHE_KEY = 'yw_store_cache';
-async function refresh(silent) {
-    const backendScope = apiScope();
-    if (S.busy) return;
-    S.busy = true;
-    try {
-        const r = await api.list(0);
-        if (!apiScopeCurrent(backendScope)) return;
-        S.version = Number(r.version || 0);
-        /* ★★feedback11：只信**列表回执**里的版本号（`/stats` 不返回列表，见 S.listVersion 的注释）。 */
-        S.listVersion = S.version;
-        S.cards = Array.isArray(r.items) ? r.items : [];
-        S.lastErr = '';
-        S.lastErrStatus = 0;
-        S.loaded = true;                   // ★S1-6：真的拉到过列表了 → 从此才允许画空态
-        S.cardsStale = false;              // ★P11：这次真的拉到了 → "这是上次的数据"那句撤掉
-        S.cached = false;                  // ★F7：这次是**真拉到的** → "这是上次缓存的"那句撤掉
-        saveCache(S.cards);                // ★F7：成功一次就刷新本地缓存
-        /* ★★W128b：公告**只**从这一支（真拉成功）里取 —— 见 `S.notice` 的注释（★★那条"只从最近一次
-           成功拉取渲染、绝不从缓存复活"的纪律，落点就是这一行）。
-           ★`saveCache(S.cards)` 那本缓存**不收**公告（它的白名单里没有、也不许有）⇒ 摆缓存时一个字节都拿不到。
-           ★随后就地画一次：横幅挂在挂载点**外面**（不归 renderAll 管），与 `bannerTick()` 同一套。 */
-        setStoreBroadcast(noticeOfList(r));
-        /* ★★U15（§BV-2 追溯色）：**首次真拉到列表**（= 服务端活着）时，问一次我那份「名字颜色 / 头像底色」——
-           换设备/清了 localStorage 时颜色自己回来（拿不到就用本机值，见 pullMyProfile）。
-           fire-and-forget + 只发一次（S.profTried）：**不拖慢刷新、失败也不弹任何东西**。 */
-        void pullMyProfile();
-        recomputeStitched();               // ★A6：先按新列表算一次"有更新的"（下面 stats 失败也不影响它）
-        try {
-            const st = await api.stats(getSettings().readVersion);
-            if (!apiScopeCurrent(backendScope)) return;
-            /* ★AU-①：服务端的 `unreadOfficial` / `unreadUser`（AQ1 首选路那两个数）**必须原样带进来** ——
-               原来这里只挑 5 个字段拼一个新对象，新字段会被**当场丢掉**（客户端明明拿到了、却当没有）。
-               口径：**只在服务端真给了数字时才写这两个键**（不是数字 = 键不存在）⇒ bannerNums() 能分清
-               "老服务端没给" 与 "服务端说 0"，不会拿脏数据当真。 */
-            S.stats = Object.assign(
-                { total: st.total || 0, official: st.official || 0, mine: st.mine || 0, unread: st.unread || 0, version: st.version || S.version },
-                statsNewFields(st));
-            S.version = st.version || S.version;
-            /* ★★W34-①（作者 2026-09-26 反馈）：**列表 + 服务端两个数都拿到之后**，把"用户条目 / 小剧场"
-               那两本本机水位线账**第一次**建起来（幂等：`settings.secSeenInit` 记过就不再走）。
-               ★为什么必须在这里：它要用 `S.cards`（哪些卡、哪个 kind、updatedAt）与服务端 `unreadUser`
-                 （多少张没看过）**一起**算出起点 —— 放在首帧渲染之前、又晚于这两样到手，正是这一处。
-               ★拿不到 stats（离线）⇒ 账照旧不建（`secNewCards()` 在没建账时返回空 ⇒ 角标先不出现，
-                 绝不给用户看一批"其实早看过"的假角标）。 */
-            try { secSeenInit(); offiSyncSeen(); } catch (e) { warn('建"看过了"的本机账没成（角标先不显示，下次刷新再来）', e); }
-            /* ★★W52-N2：myRead（"我自己那几张卡看到哪一版"）也在这里做一次性补齐 —— 判据同源（真拉到过列表） */
-            try { myReadInit(); } catch (e) { warn('建"我自己的卡看到哪一版"的账没成（先不报自己那条提醒，下次刷新再来）', e); }
-            bannerTick();
-        } catch (e) { if (!apiScopeCurrent(backendScope)) return; /* stats 失败不影响列表 */ }
-        /* ★★feedback11：**列表成功 = 官方更新提醒的一次可信数据源**（stats 失败也照发 —— 判据只用 S.cards）。
-           事件只广播、不发查询；首页收到只重画 ⇒ 不会形成"事件→再来一次列表"的死循环。 */
-        emitOfficialUpdate(true);
-        if (!silent) toast('success', '刷新好了：共 ' + S.cards.length + ' 条');
-        /* ★★§BJ-E15/16：**手动刷新 / 进面板**也顺手问一遍"有没有人回我"（节流 60 秒，同一分钟内不重复问）。
-           fire-and-forget：不拖慢这一发刷新，也不弹任何错（拉不到时那一页自己会写人话）。 */
-        void repScan({});
-        /* ★★W77（2026-09-27 夜 · 作者拍板「免审窗口」）：**进面板 / 手动刷新这一发里顺带问一次窗口状态**
-           （fire-and-forget：不拖慢刷新、失败静默；**没填审核密钥时它第一句就返回** ⇒ 普通人零额外请求）。
-           拿到之后 `loadAwin()` 自己会把卡片标题上那个「（N待审）」重算一遍。 */
-        void loadAwin(true);
-        /* ★★W48-B7（评审 R4 · 记账 · 过期注释）：这里原来那段注释写着"★AA-2：顺手问一句'这些卡各有几条评论'
-           （只读、失败就安静…）"，但**它下面没有任何调用**（全文 `grep /comment/counts` = 0 命中）——
-           下一任会照着它去找一条根本不存在的请求。改成写明**事实**：
-           · 每张卡的评论数**随 `/list` 一起来**（`items[].comments`，服务端那一半见 `/list` 的拼装），
-             所以**不需要**、也**不新造**第二个请求（少一条请求 = 少一份限流风险与 KV 读，见 R4 §4-4 的算术）；
-           · 拿不到（老后端没给这个字段 / 离线）⇒ 数字按 0 显示，卡片上那颗按钮退化成「评论」，
-             绝不因为"评论数没有"就把整个列表搞成出错态（这条口径本身没变，只是它不靠任何请求兜底）。 */
-    } catch (e) { if (!apiScopeCurrent(backendScope)) return;
-        // ★★P11（审查 D1 · P1）：**列表拉取失败 ≠ 条目被撤回**。
-        //   以前这里 `S.cards = []`，而 online 仍是 true（HTTP 4xx/5xx 不标离线）→ checkStitched 拿空列表判定
-        //   → 顶部宣布"你缝过的条目全下架了"（Cloudflare 的 502/522/500 都走这条路，用户会以为自己缝的东西被人撤了）。
-        //   现在：**保留上一份已知数据** + 标 `cardsStale`（界面如实写"这是上次的数据"）+ 只在成功拉到列表时才做"已下架"判定（★W21-C：界面词统一成「已下架」）。
-        S.lastErr = (e && e.message) || String(e);
-        S.lastErrStatus = Number((e && e.status) || 0);
-        if (S.cards.length) S.cardsStale = true;
-        /* ★F7（离线缓存列表）：这一发没拉到、手上又是空的 → 把**上次成功拉到的列表**摆出来，
-           并**如实标注**"这是上次的数据 + 离线，不能缝"。只在"真的连不上"（超时/断网）时才走这条路，
-           4xx/5xx（服务端有回应）不摆缓存 —— 那种时候服务端是活的，摆旧数据更容易误导。 */
-        if (!S.cards.length && (e && (e.timedOut || S.online === false))) {
-            const c = loadCache();
-            if (c && c.items.length) {
-                S.cards = c.items; S.cached = true;
-                warn('离线：列表用本地缓存（' + c.items.length + ' 条，' + new Date(c.at).toLocaleString() + '）顶上');
-            }
-        }
-        warn('拉列表失败（保留上一份数据，不判定"已下架"）：' + S.lastErr, e);
-    } finally { if (!apiScopeCurrent(backendScope)) return;
-        S.busy = false;
-        checkStitched();                 // ★§9 边界：列表回来后比一次"你缝过的那些"（更新了/被撤回了）
-        /* ★★W6-A3/A5：**这里原来那一行被删掉了**（改前：
-             `if (!S.lastErr && !S.cached) S.offiOpen = offiNewCards(…).length ? true : false;`）——
-           它每次列表回来都**无条件**把开合改成自动值，上面那句"用户手动切过就尊重用户"成了空话
-           （用户的手动压根没进状态，见 `setOffiOpen()` 那段注释）。
-           现在开合只有两个来源：① 用户明确设过的（`S.offiOpen !== null`，已落盘 = A5 的记忆）；
-           ② 没设过 ⇒ `offiOpenNow()` 按"还有没有未阅的官方更新"自动定 —— 所以这一行不需要存在。 */
-        renderAll();
-        updateCardTitle();
-    }
-}
+
+
+
 /** ★★W86（2026-10-04 · 作者原话："工具箱里显示 连接失败的提示 —— 这个提示横幅**应该自带一个刷新重连的按钮**"）
  *  「刷新重连」这颗按钮的**唯一动作口**（`data-act="reconnect"`，四档提示共用一个 case，不新造第二条链路）：
  *   · 借**既有**的 `refresh(true)`（所有刷新路径的现成实现，一个字没改）—— 断网夹具下"点它到底发没发新请求"
@@ -2135,14 +1149,7 @@ function reconnect() {
 }
 /** ★A6：把"我缝过、作者又更新过"的卡 id 算出来放 S.upToDate（渲染时 O(1) 取用，别每条卡都重算一遍）。
  *  只在**成功拉到列表**时算（离线/失败时列表是旧的或缓存的，标记会误导 —— 同 P11 的 D1 口径）。 */
-function recomputeStitched() {
-    S.upToDate = {};
-    if (S.lastErr || S.cached) return;
-    for (const c of (S.cards || [])) if (cardHasUpdate(c)) S.upToDate[String(c.id)] = true;
-    /* ★★W37-E：同一次成功拉取里顺手给"头一次见到的卡"建账（红点那一本，见 updSeenSeed）——
-       同一份列表、同一个"成功才认"的纪律（离线/缓存时一个字节都不写）。 */
-    try { updSeenSeed(); } catch (e) { warn('建"更新红点"那本账没成（红点下次刷新再来）', e); }
-}
+
 
 /** ★§9 边界（2026-09-20 补）：审核通过后被改/被撤 → **已缝入的用户要能知道**。
  *  比对口径 = 服务端 `/list` 给的**内容指纹** `fp`（P4 的 Worker 必须给，已登记进 §4.4）：
@@ -2161,37 +1168,8 @@ function recomputeStitched() {
  * ★兼容/兜底（老记账没有标题、卡已不在列表、卡没填标题）——**一级一级退，绝不出现空书名号或 undefined**：
  *   `title` 缺 → 拿预设名顶；预设名也缺 → 拿 id 顶；两样都缺时仍是 id（`Object.entries` 的键不会是空串）。
  *   只给"顶部这条提示"用；「更新记录」浮层 / 卡片徽标 / 缝入记录页的措辞**不归它管**（作者只点了这一条）。 */
-function stitchNoteNames(c, rec, id) {
-    const title = String((c && c.title) || '').trim();        // ① 条目名（卡片标题；只有卡还在列表里才拿得到）
-    const preset = String((rec && rec.name) || '').trim();    // ② 上次缝进的那份预设（本地记账）
-    const key = String(id || '').trim();                      // ③ 最后一道：卡片 id
-    return { title: title || preset || key, preset: preset || title || key };
-}
-function checkStitched() {
-    if (S.online !== true) return;
-    if (S.lastErr) return;               // ★P11：这次列表没拉到（或报错）→ 没有资格判定"已下架"
-    if (S.cached) return;                // ★F7：摆的是本地缓存 → 更没有资格判定（同一条铁律）
-    if (!S.cards.length) return;         // ★P11：空列表也不判定（商店本来就空 / 数据还没回来）
-    recomputeStitched();                 // ★A6：顺手把"有更新"那张表重算（同一份列表、同一个口径）
-    const st = getSettings().stitched || {};
-    const seen = getSettings().stitchSeen || (getSettings().stitchSeen = {});
-    const notes = [];
-    for (const [id, rec] of Object.entries(st)) {
-        if (!rec) continue;
-        const c = S.cards.find(x => String(x.id) === String(id));
-        /* ★A6：判定键从"内容指纹 fp"升级成**后端 `rev`**（每次"编辑并更新" +1）—— 官方卡与用户卡同口径。
-           fp 仍然留着当**老记账的兜底**（R6 之前缝的记录没有 rev）。 */
-        const key = c ? ('r:' + revOf(c) + '|' + String(c.fp || '')) : 'gone';
-        if (key === 'r:1|' && !c) continue;                                  // 占位（不会发生，留着防呆）
-        if ((seen[id] || '') === key) continue;                              // 这条已经提示过 → 不烦人
-        /* ★AN2：点名口径见 `stitchNoteNames()` —— 提示里写的是**条目名**（卡片标题）+ **缝进的那份预设名**。
-           两句话都过它：撤回了的那条卡已不在列表里（拿不到标题）→ 自动退回"预设名 / id"，不留空书名号。 */
-        const nm = stitchNoteNames(c, rec, id);
-        if (!c) notes.push({ id, key, txt: '你缝过的条目「' + nm.title + '」已经下架了（商店里没有了）' });
-        else if (cardHasUpdate(c)) notes.push({ id, key, txt: '你缝过的条目「' + nm.title + '」更新了 —— 上次你把它缝进了「' + nm.preset + '」，要不要重新缝一次？' });
-    }
-    S.stitchNotes = notes;
-}
+
+
 /** 商店页顶部那条"你缝过的条目变了"的提示（可关闭；关掉 = 这一版不再提示） */
 function stitchNoteHtml() {
     const list = S.stitchNotes || [];
@@ -2222,32 +1200,10 @@ function stitchNoteDone() {
  *   这套口径本来就在（横幅在用）⇒ 这里只是让标题那个数**与横幅说同一件事**，不新造第二套口径。
  *   ★老后端（没给那两个字段）⇒ **原样退回版本号差**（`legacy` 那一档，与改前逐字节相同）。
  *   ★许愿自己那套一个字节不受影响：许愿区头上的「N New」走本机账 `wishRead`（`secNewCards('wish')`）。 */
-function unreadInfo() {
-    const s = getSettings();
-    const st = S.stats || {};
-    const nums = bannerNums(st, S.cards, s);
-    if (!nums.legacy) {
-        const unread = Math.max(0, Number(nums.official) || 0) + Math.max(0, Number(nums.user) || 0);
-        return { unread, version: S.version, legacy: false };
-    }
-    // ★服务端给的数字也要夹一道：脏数据不能顺着 innerHTML 变成 HTML（numOf 只对数字负责）
-    const unread = Number(st.unread) || Math.max(0, S.version - (s.readVersion || 0));
-    return { unread, version: S.version, legacy: true };
-}
+
 /** ★AU-①：从 `/stats` 的回包里挑出"服务端给的那两个新数"（没给 = **不写这两个键**，绝不用 0 顶替）。
  *  两处都要用（`refresh` 与 `checkStats`），写两遍必然分叉 ⇒ 抽一个函数。 */
-function statsNewFields(st) {
-    const out = {};
-    if (st && typeof st.unreadOfficial === 'number') out.unreadOfficial = Math.max(0, Number(st.unreadOfficial) || 0);
-    if (st && typeof st.unreadUser === 'number') out.unreadUser = Math.max(0, Number(st.unreadUser) || 0);
-    /* ★Wave I：**能力位** `announceOk` —— 这台后端认不认包里的 `announce` 字段（`/stats` 末尾追加的那一个）。
-       只认明确的 `true`：老后端没有这个键 ⇒ 键不存在 ⇒ `announceOk()` 为 false ⇒ 上传时**一律不带**新字段。
-       ★为什么必须门禁（与 `baseVersion` 那条一模一样的坑）：`/submit` 的请求体**就是包本身**，后端是严格白名单
-         ⇒ 老后端收到 `announce` 会 **400「包里有个我不认识的字段」= 那次上传必失败**。
-         宁可"这次勾选不生效"，也绝不能让上传失败（`preset-store.js` 里 `baseVerOk()` 的注释逐字写过这个坑）。 */
-    if (st && st.announceOk === true) out.announceOk = true;
-    return out;
-}
+
 /** ★Wave I：这台后端支不支持"更新时提醒大家"这个开关（拿不到 ⇒ **保守不带**，上传照常成功）。
  *  与 `baseVerOk()` 同一档纪律：**只有服务端明确说认**才算。
  *  ★为什么可以读 `S.stats`：`refresh()` 每次都会调 `/stats`，而 `statsNewFields()` 把这个键原样带进 `S.stats`
@@ -2262,70 +1218,13 @@ function announceOn(w) { return !(w && w.draft && w.draft.announce === false); }
    "（已勾「更新时提醒大家」：过审上线后，别人打开商店会看到横幅提醒 —— 你自己这台不会弹，服务端按凭据把你自己传的排除掉了）"）
    **整块删除** —— 提交成功那条现在只说「提交成功 + 过审后就上架」（免审窗口里说"已经上架"），
    见 uploadSubmit() 里那一行 toast。行为口径（服务端按 ownerHash 排除自己传的）一个字节没动、只是不再说给用户听。 */
-function markRead() {
-    const s = getSettings();
-    if (S.version > (s.readVersion || 0)) { s.readVersion = S.version; }
-    /* ★★W37-I（作者 2026-09-26 反馈 · 第 9 条）：顺手记下"我看到哪儿了"的**本机时刻** ——
-       它是 `myNewEntries()` 唯一的判据（"我上传的、在这之后又动过的"才算一条提醒）。
-       ★只读本地、只写本地设置，服务端一个字节都不动。 */
-    /* ★★★W52-N2（评审 R6 · 该修）：这里原来写的是**本机时刻**（s.readAt = Date.now()），
-       而判据那边拿它与**服务端**写的 updatedAt 相减 —— 两口钟相减：本机钟慢就永久虚报、快就永久漏报。
-       现在改记账本（cardId -> rev，rev 是服务端给的版本号）⇒ 与另三本本机账同一把尺、只有一口钟。
-       ★只读本地、只写本地设置，服务端一个字节都不动（W37-I 的老纪律一个字没变）。 */
-    s.myRead = (s.myRead && typeof s.myRead === 'object' && !Array.isArray(s.myRead)) ? s.myRead : {};
-    {
-        const mine = myCardIds();
-        for (const c of (S.cards || [])) if (c && mine.has(String(c.id))) s.myRead[String(c.id)] = revOf(c);
-    }
-    // ★修 ⑤（2026-09-20 复查）：服务端的未读数要**就地清零** —— 以前只写 readVersion，
-    //   而 unreadInfo() 优先读 S.stats.unread → 点过「去看看」后卡片标题仍是「（新 N）」、
-    //   状态行仍显「新 N 条」，非得等下一次 /stats 往返（刷新 / 15 分钟轮询 / 缝完 refresh）✗
-    //   ——跟本函数的注释（"点过/关过都算看过了"）和 §11 的计数口径都是矛盾的。
-    if (!S.stats) S.stats = { total: 0, official: 0, mine: 0, unread: 0 };
-    S.stats.unread = 0;
-    /* ★AU-①：服务端给的那两个数（AQ1 首选路）也在这一并就地清零 —— 与上面那条"点过就清干净"同一个口径：
-       否则点过「去看看」之后，横幅的数还停在旧值（只要下一次 /stats 回来才更新）。
-       ★**不动 `offiRead`**：官方更新区"看没看过"是 A8 那套独立语义（★W10-② 起由 offiAutoRead 写）。
-       ★markRead() 自己**照旧不碰 offiRead**（两条路各记各的账）—— 这一点一个字没动。 */
-    if (typeof S.stats.unreadOfficial === 'number') S.stats.unreadOfficial = 0;
-    if (typeof S.stats.unreadUser === 'number') S.stats.unreadUser = 0;
-    saveSettings();
-    updateCardTitle();
-    paintStatusLine();          // 状态行**就地**重画（不整页重绘：不跳滚动）
-}
+
 
 // ---------------------------------------------------------------- 卡片标题（带未读数）
-function cardHost() {
-    for (const m of S.mounts) if (m.el && m.el.isConnected && m.kind === 'card') return m.el;
-    return null;
-}
-function updateCardTitle() {
-    const host = cardHost();
-    if (!host) return;
-    const card = host.closest('details.kimi-card');
-    if (!card) return;
-    const el = card.querySelector('#kimi_presetstore_title');
-    if (!el) return;
-    const { unread } = unreadInfo();
-    /* ★★W77（2026-09-27 夜 · 作者拍板「免审窗口」· 台账 §HT ④）：标题上**多一个括注** ——
-       作者原话："待审是显示在**条目商店 旁边** 比如 **条目商店（1待审）** —— **但是只有我能看到**"。
-       ⇒ 文案 = `🛒 条目商店` +（有未读时的「（新 N）」照旧不动）+（**填过密钥且有数时**的「（N待审）」）。
-       ★两个数**不许混**：`unread`（= 商店里有没有你还没看过的新东西，走 `/stats` 的版本差）
-         与 `pendN`（= 有几个人等你点通过，走 `/review/autoapprove` 的 `pendingTotal`）是两件事，
-         所以括注里的字也**不一样**（「新 N」vs「N待审」）—— 任务书点名的一条口径。
-       ★**只有填过审核密钥的人看得到**：没填 ⇒ `pendNavN()` 恒 0 ⇒ 一个括号都不画；
-         而且没填时**根本不会发那一发请求**（见 `loadAwin()` 的第一句）。
-       ★N=0 时**不显示括号**（比「（0待审）」安静 —— 任务书让实现者二选一，这里选"不显示"，理由写在报告里）。 */
-    el.textContent = TITLE + (unread > 0 ? '（新 ' + unread + '）' : '') + (pendNavN() > 0 ? awinT().pend(pendNavN()) : '');
-    card.dataset.ywsUnread = String(unread);
-    card.dataset.ywsPend = String(pendNavN());     // ★W77：给探针/量具一个读数位（不参与渲染）
-}
+
+
 // ---------------------------------------------------------------- 横幅（只在"有未看过的新条目"时出一次）
-function bannerHost() {
-    const host = cardHost();
-    if (!host) return null;
-    return host.closest('details.kimi-card');
-}
+
 /** ★★W37-I（作者 2026-09-26 反馈 · 第 9 条）：**我自己传的那些还没看过的**（本机补上服务端故意扣掉的那一份）。
  *  背景（口径变了，作者原话）："**不管是哪个用户上传 只要勾选这个 自己不被那个提醒排除在外**…
  *   那个提醒是对所有用户一个即时性的提醒 只要有人上传勾了 上面那个提示框就会有"。
@@ -2342,25 +1241,7 @@ function bannerHost() {
  *    现在：settings.myRead（cardId -> 我看过的那一版 rev）—— 与另三本本机账（offiRead / userRead / playRead）
  *    **逐字同一把尺**（revOf(c) > bag[id]），而 rev 是**服务端给的**版本号 ⇒ 一本账只有一口钟，本机钟怎么拨都不影响
  *    （探针 e2e/tmp/w52-r2.js 的三档对照钉着它）。★settings.readAt 从此**不再写也不再读**。 */
-function myNewEntries() {
-    const s = getSettings();
-    /* ★★W52-N2：判据是**本机那本账**（不是我上次看过的"时刻"）——
-       账还没建过 ⇒ 一个都不算（与改前 if (!readAt) return 0 同一条纪律：宁可先不报，绝不虚报）。 */
-    const bag = s.myRead;
-    if (!bag || typeof bag !== 'object' || Array.isArray(bag)) return 0;
-    const mine = myCardIds();
-    if (!mine.size) return 0;
-    return (S.cards || []).filter(c => {
-        if (!c || !mine.has(String(c.id))) return false;
-        if (c.official) return false;
-        if (c.announce === false) return false;
-        /* ★★W87（作者 2026-10-04 · 派单⑤）：许愿不参与"提醒大家"（与服务端 /stats 那道 kind 闸同口径 ——
-           见 worker.js 的 wishSilentOf）：就算某张许愿卡带着"提醒"标记，也**按"不提醒"处理**（横幅不为它亮）。 */
-        if (isWishCard(c)) return false;
-        /* ★★W52-N2：只比**服务端给的版本号**（rev）—— 与另三本本机账同一个判据，不碰任何时间 */
-        return revOf(c) > (Number(bag[String(c.id)]) || 0);
-    }).length;
-}
+
 /** ★★W52-N2：把"我名下这几张卡，我看到的版本"写进 settings.myRead（**一次性补齐**老机器上还不存在的那本账）。
  *  为什么需要它：markRead() 只在几个时刻跑（点横幅「去看看/✕」、三档全清）—— 老用户升级上来、在他按下
  *  其中任何一个之前，这本账是空的 ⇒ 那条判据会**一个都不报**（宁可先不报也别虚报）。
@@ -2368,17 +1249,7 @@ function myNewEntries() {
  *  ② 只记**我名下**那几张（creds 里的 id）；③ 建过就不再动它（此后只由 markRead() 推进）；
  *  ④ 只写本机设置，服务端一个字节都不动。
  *  @returns {boolean} 这一趟真的建了账（探针据此断言） */
-function myReadInit() {
-    const s = getSettings();
-    const b = s.myRead;
-    if (b && typeof b === 'object' && !Array.isArray(b)) return false;      // 已经有账
-    if (!S.loaded || S.cached || S.cardsStale) return false;               // 列表不可信 ⇒ 不建账
-    const mine = myCardIds();
-    s.myRead = {};
-    for (const c of (S.cards || [])) if (c && mine.has(String(c.id))) s.myRead[String(c.id)] = revOf(c);
-    saveSettings();
-    return true;
-}
+
 /** ★AU-①（作者第九批 §AQ1 定稿 · **R 支评审判定后的口径**）：横幅要的**两个数**
  *  —— `官方更新数` / `用户新条目数`（**排除自己上传的**，由服务端按 `owner` 排）。
  *  依据（台账 §AQ1 + `e2e/ar-review.md` §3.1 洞1，**以评审后的口径为准**）：
@@ -2413,125 +1284,17 @@ function myReadInit() {
      ③ 本机官方账里还有没记满的卡 —— 那就是真没看过。
    ★官方卡一张都没有时 `every()` 为真 ⇒ 判"看过了"（列表为空的这一档：服务端那个数来自
      "有过官方变化"的历史，而店里现在没有任何官方卡可看 —— 一直挂一颗角标反而是假提醒）。 */
-function offiBookDone(cards, settings) {
-    if (!S.loaded || S.cached || S.cardsStale) return false;
-    const s = settings || getSettings();
-    const b = s.offiRead;
-    const bag = (b && typeof b === 'object' && !Array.isArray(b)) ? b : {};
-    /* ★★W52-N1：名单走 `offiLit()`（official 且非小剧场）—— 与"官方区画哪些卡"同一把尺子 */
-    const list = offiLit(cards);
-    return list.every(c => revOf(c) <= (Number(bag[String(c.id)]) || 0));
-}
-function bannerNums(st, cards, settings) {
-    const stt = st || {};
-    /* 认"是不是数字"，不认字符串 —— 脏数据不许冒充数字；只回其中一个也算有（另一个当 0） */
-    const hasSrvField = typeof stt.unreadOfficial === 'number' || typeof stt.unreadUser === 'number';
-    if (hasSrvField) {
-        return {
-            /* ★★W48-B3（评审 R4 · 该修）：官方这一档 = **本机账优先**（`offiBookDone`）。
-               为什么：服务端那个数要推水位线才归零，而水位线是**三档共用的一条** —— 官方区看到即清
-               **不许**再借它清零（那会把用户条目/小剧场的提醒一起抹掉，见 `offiAutoRead` 的 B3 段）。
-               于是"这一份列表里的官方卡我都看过了"由本机账说了算 —— **角标与横幅同一处取值**（不再各说各的：
-               改前会出现"官方区角标已经清了、横幅还说有官方更新"这种同屏两套话）。
-               ★只在"真的拉到过一份列表"时不压制（见 offiBookDone 的三条 return false）——
-                 拿不到列表（离线 / 首帧）时一个字节都不动，照旧信服务端。 */
-            /* ★★W52-N1（评审 R6 · 该修）：服务端 `unreadOfficial` 把**官方小剧场**也算进去了（那一半是对的 ——
-               worker/fake-store 都按 `r.official` 数），可那张卡**画在「小剧场」区**（W49-M1 的分区归属）
-               ⇒ 直接拿它当官方区角标就会出现"角标说 2、这一区只有 1 张卡"（R6 的真界面读数）。
-               口径：**官方那一档 = min(服务端给的数, 官方区里真没看过的那几张)** ——
-                 取 min 而不是直接换成本机数，是因为本机官方账没有"基准"（老官方卡没记过 ⇒ 会虚报），
-                 服务端那个数是"这一版变了多少张"的**上界**，两者取小才既不虚报、又指得到卡。
-               ★列表不可信（`offiUnseenN() === null`）⇒ 一个字节都不动，照旧信服务端。 */
-            official: offiBookDone(cards, settings) ? 0 : (function () {
-                const srv = Math.max(0, Number(stt.unreadOfficial) || 0);
-                const loc = offiUnseenN();
-                return (loc === null) ? srv : Math.min(srv, loc);
-            })(),
-            /* ★★W37-I：**加上我自己传的那些**（服务端按 owner 扣掉了自己 —— 作者口径改成"谁上传都算，
-               自己也不被排除"，见 myNewEntries）。文案一个字没改（仍旧归在"用户新条目"那一档里）。 */
-            user: (Math.max(0, Number(stt.unreadUser) || 0) || 0) + myNewEntries(),
-            fromServer: true,
-            legacy: false,
-        };
-    }
-    return { official: 0, user: 0, fromServer: false, legacy: true };
-}
+
+
 /** ★AU-①：三条文案 —— **逐字照《台账 §AQ1》那张表**（"官方优先、一条带上用户数"，手机上不拆两条）。
  *  `nums.legacy`（服务端没给那两个字段）时**原样回到旧文案**（`unread` 那一档，一个字没改）。
  *  @param nums    bannerNums() 的返回值
  *  @param unread  legacy 档要用的旧口径未读数（`unreadInfo().unread`） */
-function bannerText(nums, unread) {
-    const o = Number(nums && nums.official) || 0;
-    const u = Number(nums && nums.user) || 0;
-    if (!nums || nums.legacy) return '🛒 商店里有 ' + numOf(unread) + ' 个新包，确定不来看一下吗';
-    if (o > 0 && u > 0) return '🛒 商店里有官方更新，另有 ' + numOf(u) + ' 个用户新条目，确定不来看一下吗';
-    if (o > 0) return '🛒 商店里有官方更新，确定不来看一下吗';
-    return '🛒 商店里有 ' + numOf(u) + ' 个用户上传/更新的新条目，确定不来看一下吗';
-}
+
 /** ★AU-①：横幅的类名（颜色档）—— 抽成纯函数是为了**能被断到**（探针直接调它，不用去 DOM 里扒 class）。
  *  有官方 → 加 `yws-banner-offi`（金色，见 CSS 那条注释）；只有用户条目 / legacy 档 → 只用基础类。 */
-function bannerClass(nums) {
-    return 'yws-banner' + (Number(nums && nums.official) > 0 ? ' yws-banner-offi' : '');
-}
-function bannerTick() {
-    const card = bannerHost();
-    if (!card || !card.parentNode) return;
-    const s = getSettings();
-    const { unread, version } = unreadInfo();
-    let el = $('#yws-banner');
-    const nums = bannerNums(S.stats, S.cards, s);
-    /* ★触发口径（作者第九批要求"保持现在的口径"，R 支也钉住了这条）：
-         · `version > 0` + `bannerVersion !== version`（**同一版只弹一次**）—— 两档都一样、逐字没动；
-         · 旧档（服务端没给新字段）：`unread > 0` —— **与改动前逐字相同**；
-         · 新档（服务端给了那两个数）：改用 `官方 + 用户 > 0`（服务端说没有值得看的就不弹；
-           这一档下"我这段时间只动过自己的卡"由**服务端按 owner 排除**，不用客户端瞎猜）。 */
-    const need = version > 0 && s.bannerVersion !== version &&
-        (nums.legacy ? unread > 0 : (nums.official + nums.user) > 0);
-    if (!need) { if (el) el.remove(); return; }
-    /* ★★W53-①：**一模一样就一个字节都不重写**（重画必须"就地"、也必须廉价）——
-       清账那条路（看到即清 / 点角标 / 看满 dwell）现在会调到本函数，而多数时候口径没变
-       ⇒ 命中这道闸直接返回：DOM / 事件 / 焦点 / 滚动一个都不动（★项目铁律）。
-       判据 = 文案（`.yws-banner-txt` 的文字）+ 类名 + 四个 `data-*`，**逐字比**（少比一个就可能漏画）。 */
-    const _cls = bannerClass(nums);
-    const _txt = bannerText(nums, unread);
-    if (el) {
-        const _t = el.querySelector('.yws-banner-txt');
-        if (_t && _t.textContent === _txt && el.className === _cls &&
-            el.dataset.version === String(version) && el.dataset.ywsOffi === String(nums.official) &&
-            el.dataset.ywsUser === String(nums.user) && el.dataset.ywsLegacy === (nums.legacy ? '1' : '0')) return;
-    }
-    if (!el) {
-        el = document.createElement('div');
-        el.id = 'yws-banner';
-        el.className = 'yws-banner';
-        el.setAttribute('role', 'status');
-        card.parentNode.insertBefore(el, card);      // 就贴在商店卡片上面（正好是卡片列表最前）
-    }
-    /* ★颜色（AQ1 表的"颜色"那一栏）：**有官方 → 金色**（官方优先）；只有用户条目 → 普通（沿用现在的样式）。
-       `yws-banner-offi` 这个类只管颜色，全部走既有令牌（`--yws-gold-line/-bg/-ink`）——**一个色值都不硬编码**，
-       而且 `--yws-gold-ink` 本来就在 `_INK_TOKENS` 里 ⇒ paint() 里那层"自动取色 + 对比兜底"会给它
-       按当前主题的底做 ≥4.5 的兜底（浅色主题也读得清）。 */
-    el.className = _cls;
-    el.innerHTML =
-        '<span class="yws-banner-txt">' + _txt + '</span>' +
-        '<button class="yws-btn yws-primary yws-mini" data-act="banner-go" data-mount="banner">去看看</button>' +
-        '<button class="yws-btn yws-mini" data-act="banner-close" data-mount="banner" title="不再提示（本地记住）">✕</button>';
-    // ★横幅挂在卡片外面（不在任何挂载点里）→ 它得有自己的事件（挂载点的 onClick 收不到）
-    el.onclick = (ev) => {
-        const t = ev.target.closest('[data-act]');
-        if (!t) return;
-        const a = t.getAttribute('data-act');
-        if (a === 'banner-go') bannerDone(true);
-        else if (a === 'banner-close') bannerDone(false);
-    };
-    /* ★三个数据属性（R 支的验收清单 A1/A2 直接读它们断言"这一格是哪一档"）：
-       `data-version`（老探针在用）+ `data-yws-offi` / `data-yws-user`（这次新增的两个数）。
-       legacy 档（服务端没给字段）下两个数都是 0、文案回到"N 个新包"。 */
-    el.dataset.version = String(version);
-    el.dataset.ywsOffi = String(nums.official);
-    el.dataset.ywsUser = String(nums.user);
-    el.dataset.ywsLegacy = nums.legacy ? '1' : '0';
-}
+
+
 /** ★★W53-①（R5 报告 §4-1 · 产品级低危）：**"清账那一刻"补画一次横幅**的唯一出口。
  *  为什么必须有它：`bannerTick()` 原来只有两个调用点（`refresh()` / `checkStats()`）—— 而
  *  "看到即清 / 点角标 / 看满 dwell"这三条**清账**的路都不经过它们 ⇒ 角标已经摘了、横幅还写着
@@ -2544,45 +1307,7 @@ function bannerTick() {
 function bannerSync() {
     try { bannerTick(); } catch (e) { warn('横幅没重画成（只是那条提示条旧了一拍，不影响别的）', e); }
 }
-function bannerDone(open) {
-    const s = getSettings();
-    s.bannerVersion = S.version;                 // 这一版弹过了，不再烦
-    markRead();                                  // 点过/关过都算"看过了"→ 卡片上的未读数清零
-    saveSettings();
-    const el = $('#yws-banner'); if (el) el.remove();
-    updateCardTitle();
-    if (open) {
-        const host = cardHost();
-        const card = host && host.closest('details.kimi-card');
-        if (card) { card.open = true; card.scrollIntoView({ block: 'nearest' }); }
-        /* ★AU-①（AQ1 的"点击行为"）：**有官方更新 → 打开商店并展开官方更新区**
-           （★W10-② 起：那一区展开且被看到就自己静默记为已读，不再有那颗按钮）；
-           只有用户条目 → 就走上面那条"定位到列表"（一个字没改）。
-           `S.offiOpen` 是 A8 那套官方区的开合状态（`officialSecHtml` 读它），这里置 true = 展开。 */
-        /* ★★W37-E（作者 2026-09-26 反馈 · 第 5 条）：**点击优先级 = 官方 > 用户 > 小剧场**。
-           作者原话："如果官方和用户以及小剧场都有人更新 那点进去跳到哪里？优先官方；没有官方只有用户和
-           小剧场 ⇒ 用户；只有小剧场 ⇒ 小剧场"。落地 = 按这个优先级**展开 + 滚到**那一区
-           （三区在一页里，"跳到哪儿"就是"把哪一区展开并滚到眼前"）。 */
-        const nums2 = bannerNums(S.stats, S.cards, s);
-        const target = (Number(nums2.official) > 0) ? 'official' : ((Number(nums2.user) > 0) ? 'user' : 'play');
-        if (target === 'official') setOffiOpen(true, true);
-        else if (target === 'user') setUserOpen(true, true);   // ★用户那一档：展开它（小剧场本来就恒展开）
-        S.view = 'main';
-        /* ★★W34-⑦（作者 2026-09-26 反馈）：**这一次**把新出的排到最上面（一次性标记，见它在 S 里的注释）——
-           作者原话："如果说是从横幅点进来的…这时候显示的话就是这一次会把那个新出的那个放在最上面…
-           但是下一次的话就是还是按照那个用户点击的那个最热还是最新的那个来"。
-           ★用户自己改排序/筛选/搜索、或点顶栏「🛒 商店」时清掉它（那才是"下一次"）。 */
-        S.newFirst = true;
-        renderAll();
-        /* ★★W37-E：**滚到那一区**（这就是作者说的"跳进去"）—— 拿不到那一区就退回"卡片本身"
-           （上面那句 scrollIntoView 已经干过，不重复）。★这是**用户点出来的导航**，不是重绘副作用。 */
-        try {
-            const me = cardHost();
-            const sec = me ? $('.yws-sec[data-sec="' + target + '"]', me) : null;
-            if (sec && sec.scrollIntoView) sec.scrollIntoView({ block: 'nearest' });
-        } catch (e) { warn('（横幅点进来想滚到那一区没成，不影响别的）', e); }
-    }
-}
+
 
 // ---------------------------------------------------------------- ★★W128b 公告横幅（作者推的"自定义横幅"）
 /*  作者原话（2026-10-09）："每次有更新或者有新的条目的时候 不是会有一个顶上的横幅通知吗 我想做另外一个横幅
@@ -2607,42 +1332,20 @@ function bannerDone(open) {
  *  `null` / 形状不对（不是对象 / 没 id / 正文去空白后是空）⇒ **一律当作"没在推"**。
  *  ★铁律 27 的同一族纪律（服务端那一侧 `noticeCurrent()` 也是这么办的）：宁可少显示一条，
  *    绝不把坏形状拼进 innerHTML、也绝不打崩整个商店。 */
-function noticeShape(v) {
-    if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
-    const id = String(v.id || '');
-    const text = String(v.text == null ? '' : v.text);
-    if (!id || !text.trim()) return null;
-    return { id: id, at: String(v.at || ''), text: text };
-}
+
 /** 从 `/list` 那一发回包里取公告（唯一取数口；`refresh()` 与作者侧 `loadNotice()` 都走它） */
-const noticeOfList = (r) => noticeShape(r && r.notice);
+
 /** 这一条的 id 在本机"已阅"账里吗（**唯一**的抑制判据） */
-function noticeSeenOk(id) {
-    const b = getSettings().noticeSeen;
-    return !!(isObjShape(b) && b[String(id || '')]);
-}
+
 /** 这一刻该不该显示公告：**只有** `S.notice` 非空、且它的 id 没被已阅过 ⇒ 返回那一条（否则 null）。
  *  ★这个函数是"显示什么"的唯一判据 —— 它**只读** `S.notice`（最近一次成功拉取）与本机已阅账，
  *    不碰 F7 缓存、不碰任何本地存下来的正文（"只能抑制、不能注入"）。 */
-function noticeVisible() {
-    const n = S.notice;
-    if (!n || !n.id) return null;
-    return noticeSeenOk(n.id) ? null : n;
-}
+
 /** ★W128b：**「已阅」那颗按钮的唯一动作口**（横幅自己的 onclick 调它；探针也直接调它）。
  *  写一笔本机账（`noticeSeen[id] = 现在`）→ 落盘 → 重画（这一刻判据立刻变假 ⇒ 横幅当场摘掉）。
  *  ★为什么账里要存**时刻**而不是 `true`：这本账与 `cardSeen` / `offiRead` 那几家同一族（记"什么时候"），
  *    值本身不参与判断（判断只看"键在不在"），留着是为了将来要清旧账时有据可依。 */
-function noticeAck() {
-    const n = S.notice;
-    if (!n || !n.id) { noticeTick(); return false; }
-    const s = getSettings();
-    if (!isObjShape(s.noticeSeen)) s.noticeSeen = {};
-    s.noticeSeen[String(n.id)] = Date.now();
-    saveSettings();
-    noticeTick();                                   // 判据当场变假 ⇒ 横幅就地摘掉（不整页重绘）
-    return true;
-}
+
 /** ★W128b：画 / 更新 / 摘掉顶上那条公告横幅 —— 与 `bannerTick()` / `repBannerTick()` 同一套写法：
  *   · 位置：插在 `#yws-banner`（更新横幅）**前面**（它不在时插在商店卡片前面）⇒ 三条横幅排成一列、
  *     公告在最上（作者："另一个横幅"+"各自独立；公告在上"）；
@@ -2650,90 +1353,25 @@ function noticeAck() {
  *   · 横幅挂在挂载点**外面** ⇒ 事件得自己挂（`el.onclick`），并单独过一次 `applyAutoInk`
  *     （浅色主题下那句公告也要 ≥4.5，与另两条横幅同一条纪律）；
  *   · 出错只影响这一条横幅（warn 留痕），不影响别的任何东西。 */
-let broadcastCheckedAt = 0;
-let broadcastRevision = 0;
-let broadcastRequest = null;
-let visibleBroadcastKey = '';
 
-export function getStoreBroadcast() {
-    const notice = noticeVisible();
-    return notice ? { id: notice.id, text: notice.text } : null;
-}
 
-export function ackStoreBroadcast(id) {
-    return !!id && noticeVisible()?.id === id && noticeAck();
-}
 
-function setStoreBroadcast(notice, checkedAt = Date.now()) {
-    S.notice = notice;
-    broadcastCheckedAt = checkedAt;
-    broadcastRevision++;
-    noticeTick();
-}
 
-export async function syncStoreBroadcast() {
-    if (S.busy || Date.now() - broadcastCheckedAt < 60000) return;
-    const scope = apiScope();
-    if (broadcastRequest?.epoch === scope.epoch) return;
-    broadcastRequest = scope;
-    const revision = broadcastRevision;
-    broadcastCheckedAt = Date.now();
-    try {
-        const result = await request('/list');
-        if (!S.busy && apiScopeCurrent(scope) && revision === broadcastRevision &&
-            result && Object.hasOwn(result, 'notice')) {
-            setStoreBroadcast(noticeOfList(result), broadcastCheckedAt);
-        }
-    } catch {
-        // 离线保留最近拉到的公告，下次打开首页或定时检查时重试。
-    } finally {
-        if (broadcastRequest === scope) broadcastRequest = null;
-    }
-}
 
-function noticeTick() {
-    try {
-        const n = noticeVisible();
-        const key = n ? JSON.stringify([n.id, n.text]) : '';
-        if (key !== visibleBroadcastKey) {
-            visibleBroadcastKey = key;
-            window.dispatchEvent(new Event('yw-store-broadcast'));
-        }
-        const card = bannerHost();
-        if (!card || !card.parentNode) return;
-        let el = $('#yws-noticebanner');
-        if (!n) { if (el) el.remove(); return; }
-        if (!el) {
-            el = document.createElement('div');
-            el.id = 'yws-noticebanner';
-            el.className = 'yws-banner yws-banner-notice';
-            el.setAttribute('role', 'status');
-            /* ★插在更新横幅**前面**（它还没画出来时插在卡片前面）——公告永远在最上。 */
-            const next = $('#yws-banner');
-            if (next && next.parentNode === card.parentNode) card.parentNode.insertBefore(el, next);
-            else card.parentNode.insertBefore(el, card);
-            /* 横幅挂在卡片外面（不在任何挂载点里）⇒ 它得有自己的事件（与另两条横幅同一招） */
-            el.onclick = (ev) => {
-                const t = ev.target.closest('[data-act]');
-                if (!t) return;
-                if (t.getAttribute('data-act') === 'notice-ack') noticeAck();
-            };
-        }
-        const txt = n.text;
-        const tEl = el.querySelector('.yws-banner-txt');
-        if (tEl && tEl.textContent === txt && el.dataset.ywsNoticeId === String(n.id)) return;
-        /* ★正文：`esc()` 之后整串直出（空格/换行靠 CSS 的 `white-space: pre-wrap` 原样呈现）——
-           `esc` 是铁律（服务端 KV 万一被人手改成 `<img onerror>`，也进不来）。 */
-        el.innerHTML =
-            '<span class="yws-banner-txt">' + esc(txt) + '</span>' +
-            '<button class="yws-btn yws-mini yws-notice-ack" data-act="notice-ack" title="不再显示这一条（本机记住；作者下次推新公告还会提醒）">已阅</button>';
-        el.dataset.ywsNoticeId = String(n.id);        // 探针/量具的读数位（不参与渲染）
-        applyAutoInk(el);
-    } catch (e) { warn('公告横幅画不出来（不影响别的）', e); }
-}
+
+
+
+
+
+
+
+
+
 
 // ---------------------------------------------------------------- 挂载（卡片 + 更新器窗口第三标签）
-export function mountPresetStore(container) {
+let loadUpdater;
+export function mountPresetStore(container, getUpdater) {
+    loadUpdater = getUpdater;
     if (!container || container.dataset.ywsMounted) return;
     container.dataset.ywsMounted = '1';
     container.classList.add('yws-host');
@@ -2747,66 +1385,24 @@ export function mountPresetStore(container) {
     // 首次进入：问一下后端在不在 + 拉列表（失败就显示离线，不打扰）
     /* ★★§BJ-E15/16：这一发里**顺带**会扫一遍"有没有人回我"（见 「refresh()」 末尾那一句 「repScan({})」）——
        所以这里不再单独调一次（同一分钟内本来也会被节流挡掉，多一行只是噪音）。 */
-    refresh(true);
-    // G5 后台只问"有没有新的"：60 秒后问一次，之后每 15 分钟一次（不导入任何东西）
-    if (!mountPresetStore._timer) {
-        mountPresetStore._timer = setInterval(() => { if (!document.hidden) checkStats(); }, 15 * 60 * 1000);
-        setTimeout(() => checkStats(), 60000);
-    }
+    if (!S.loaded && !S.busy) refresh(true);
     console.log('[条目商店] ' + BUILD + ' 已挂载（' + (kind === 'card' ? '工具箱卡片' : '更新器窗口标签') + '）');
+    return () => {
+        S.mounts.delete(m);
+        if (loadUpdater === getUpdater) loadUpdater = null;
+    };
 }
-function checkStats() {
-    const backendScope = apiScope();
-    /* ★★feedback11：`/stats` **不返回卡片列表** —— 作者传了新 rev 时 `unreadOfficial` 可能已经是 0
-       （本机已读水位线追平），只看它就会漏掉新 rev。⇒ 记下"上一次成功列表的版本号"，
-       服务端版本真的前进时才**借现有 refresh() 拉一次列表**（复用 S.busy 防并发；失败不推进
-       S.listVersion，下一次 15 分钟轮询会再试 —— 不新造第二个定时器）。 */
-    const listVersion = Number(S.listVersion) || 0;
-    api.stats(getSettings().readVersion).then(st => { if (!apiScopeCurrent(backendScope)) return;
-    /* ★AU-①：后台轮询这条路也要把服务端那两个新数带进来（与 refresh() 用同一个 statsNewFields，
-       否则"15 分钟轮询回来"与"手动刷新"两条路的横幅数字会不一样）。 */
-    S.stats = Object.assign({ total: st.total || 0, official: st.official || 0, mine: st.mine || 0, unread: st.unread || 0 }, statsNewFields(st));
-    const serverVersion = Number(st.version) || 0;
-    S.version = serverVersion || S.version;
-    if (listVersion > 0 && serverVersion > listVersion && !S.busy) {
-        void refresh(true);          // 只借现有那一发；refresh 成功后自己 emit + render
-        return;
-    }
-    /* ★★W34-①：后台轮询这条路也补一次"建账"（幂等）—— 若第一次进商店时列表/统计没拉成，
-       15 分钟这一次成功之后就**不该**再让"看过了"那两本账缺着（缺着 = 角标一直不出现）。 */
-    try { secSeenInit(); offiSyncSeen(); } catch (e) { warn('建"看过了"的本机账没成（角标先不显示，下次刷新再来）', e); }
-    try { myReadInit(); } catch (e) { /* ★W52-N2：与上一行同一条纪律（建账失败只影响"自己那条提醒"） */ }
-    /* ★★W77：后台轮询（15 分钟一次）也顺手问一次免审窗口 + 待审数 —— 免得"面板开着不管"时
-       标题上那个「（N待审）」永远停在打开面板那一刻（**只有填了密钥才会真发**，见 loadAwin 第一句）。 */
-    void loadAwin(true);
-    bannerTick(); updateCardTitle(); renderAll();
-    /* ★★W128b：15 分钟轮询那一支也顺手把公告横幅对齐一次 —— 它**不改任何状态**（`/stats` 里没有公告），
-       只是把"该显示/该摘掉"重判一遍（`noticeTick()` 自带"一模一样就不重写"的闸 ⇒ 平时零开销；
-       公告本身仍**只**由 `refresh()`（真拉列表）那一支更新）。 */
-    noticeTick();
-}).catch(() => { /* 离线静默 */ }); }
+
 
 // ---------------------------------------------------------------- ★P2-8 卡片标题色的"亮度兜底"
 /** 颜色解析：CSS 会给我们的就这几种 —— `rgb()/rgba()`、`color(srgb r g b / a)`、`#rgb/#rrggbb`。
  *  解析不出来返回 null（调用方退回"什么都不改"）。 */
-function parseColor(s) {
-    const t = String(s == null ? '' : s).trim();
-    if (!t) return null;
-    let m = t.match(/^rgba?\(([^)]+)\)$/i);
-    /* ★★F6：分隔符从"只认逗号/斜杠"放宽到**空白也算**（「rgb(157 137 255)」这种 CSS Color 4 写法；
-       与下面 `color(srgb …)` 同一族的空格写法）。逗号那些老写法一个字节都没变（计算样式给的就是那种）。 */
-    if (m) { const p = m[1].split(/[,\/\s]+/).filter(x => x !== '').map(x => parseFloat(x)); return (p.length >= 3 && p.slice(0, 3).every(Number.isFinite)) ? { r: p[0], g: p[1], b: p[2], a: (p.length > 3 && Number.isFinite(p[3])) ? p[3] : 1 } : null; }
-    m = t.match(/^color\(srgb\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)(?:\s*\/\s*([\d.]+))?\)$/i);
-    if (m) return { r: +m[1] * 255, g: +m[2] * 255, b: +m[3] * 255, a: m[4] === undefined ? 1 : +m[4] };
-    m = t.match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i);
-    if (m) { const h = m[1].length === 3 ? m[1].replace(/./g, c => c + c) : m[1]; return { r: parseInt(h.slice(0, 2), 16), g: parseInt(h.slice(2, 4), 16), b: parseInt(h.slice(4, 6), 16), a: 1 }; }
-    return null;
-}
-const _over = (fg, bg) => ({ r: fg.r * fg.a + bg.r * (1 - fg.a), g: fg.g * fg.a + bg.g * (1 - fg.a), b: fg.b * fg.a + bg.b * (1 - fg.a), a: 1 });
-const _lum = (c) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }; return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b); };
-const _ratio = (a, b) => { const L1 = _lum(a), L2 = _lum(b); return (Math.max(L1, L2) + 0.05) / (Math.min(L1, L2) + 0.05); };
-const _mix = (a, b, t) => ({ r: a.r + (b.r - a.r) * t, g: a.g + (b.g - a.g) * t, b: a.b + (b.b - a.b) * t, a: 1 });
-const _css = (c) => 'rgb(' + Math.round(c.r) + ',' + Math.round(c.g) + ',' + Math.round(c.b) + ')';
+
+
+
+
+
+
 /** 逐层合成这个元素**真实的**底色（半透明一层层叠上去）
  *  ★兜底用**白**（不是黑）—— 这一点是**量出来的**，别改：某些主题（实测 Azure）的
  *  `--SmartThemeBlurTintColor` 是**半透明**的（`rgba(23,30,33,.61)`），一路往上都碰不到不透明层，
@@ -2824,48 +1420,12 @@ function effBgOf(el) {
     }
     let out = FB; for (const l of stack.reverse()) out = _over(l, out); return out;
 }
-const _surfaceThemes = new WeakMap();
-let _themeColorContext = null;
 
-function readThemeColor(value) {
-    const usual = value.includes('%') ? null : parseColor(value);
-    if (usual || !value || !window.CSS?.supports('color', value)) return usual;
-    // Let the browser convert named colors and modern CSS colors to sRGB.
-    if (!_themeColorContext) {
-        const canvas = document.createElement('canvas');
-        canvas.width = canvas.height = 1;
-        _themeColorContext = canvas.getContext('2d', { willReadFrequently: true });
-    }
-    const ctx = _themeColorContext;
-    if (!ctx) return null;
-    ctx.clearRect(0, 0, 1, 1);
-    ctx.fillStyle = '#000';
-    ctx.fillStyle = value;
-    ctx.fillRect(0, 0, 1, 1);
-    const [r, g, b, a] = ctx.getImageData(0, 0, 1, 1).data;
-    return { r, g, b, a: a / 255 };
-}
 
-function applyReadableSurface(root) {
-    const style = getComputedStyle(root);
-    const tintToken = style.getPropertyValue('--SmartThemeBlurTintColor').trim();
-    const inkToken = style.getPropertyValue('--SmartThemeBodyColor').trim();
-    const key = inkToken + '|' + tintToken;
-    if (_surfaceThemes.get(root) === key) return;
-    const tint = readThemeColor(tintToken);
-    const ink = readThemeColor(inkToken) || { r: 220, g: 220, b: 215, a: 1 };
-    const night = { r: 23, g: 24, b: 28, a: 1 };
-    const day = { r: 246, g: 245, b: 247, a: 1 };
-    const neutral = _ratio(ink, night) >= _ratio(ink, day) ? night : day;
-    const tinted = tint ? _over(tint, neutral) : neutral;
-    // Keep tint where it leaves room for the dimmed text and the card overlay.
-    let surface = tinted;
-    for (let step = 1; step <= 8 && _ratio(_over(ink, surface), surface) < 6; step++) {
-        surface = _mix(tinted, neutral, step / 8);
-    }
-    root.style.setProperty('--yws-readable-surface', _css(surface));
-    _surfaceThemes.set(root, key);
-}
+
+
+
+
 
 let _titleInkKey = '', _titleInkLog = '';
 /** ★P2-8（audit-p12 · P2）：卡片标题色 = `color-mix(引用色 82%, 正文色)`。
@@ -2925,10 +1485,7 @@ function applyTitleInk(m, force) {
       ③ 量完再修、修完只写令牌（整族一起生效）；不是令牌族 / 被 opacity 压着的 → 只给那个元素上内联 color；
       ④ 只在"主题 / 面板宽度 / DOM 换了一批"变了才重量（key + isConnected 缓存），不是每帧算。
     ★阈值取 4.5/5.0 的余量见 applyTitleInk 的注释（合成底是估算的，量具那边可能差一两层半透明）。 */
-const _INK_TOKENS = ['--yws-txt', '--yws-txt-2', '--yws-txt-3', '--yws-txt-seen', '--yws-title-seen',
-    '--yws-seal-ink',   // ★W76：未看 NEW 印章的红色（进这张表 = 自动吃 ≥4.5 兜底，与官方金标同一套纪律）
-    '--yws-accent-ink', '--yws-gold-ink',
-    '--yws-ok-ink', '--yws-warn-ink', '--yws-bad-ink', '--yws-old-ink', '--yws-new-ink', '--yws-dl-old', '--yws-dl-add'];
+
 /* ★★W59（第 1 组）：上面新加的那两个（`--yws-txt-seen` / `--yws-title-seen`）**必须**在这张表里
    （它们不是"多两个色值"，是**多两个令牌族**）：
    不在表里 ⇒ 自动取色层把已看卡的字当"非令牌色" ⇒ 走**元素级**内联 `color` 兜底（逐元素写）⇒
@@ -2941,174 +1498,23 @@ const _INK_TOKENS = ['--yws-txt', '--yws-txt-2', '--yws-txt-3', '--yws-txt-seen'
      专门兜底，两个都写会互相打架）—— `--yws-title-seen` 是**另一个名字**的令牌，所以不冲突。 */
 /** 装饰类（判据 3.0 而不是 4.5）：**故意调暗**的"没被选中的那一组"（它是可选项不是正文，作者要的
  *  "没选中的变暗"就是这个 opacity；硬按 4.5 判会逼着产品把一个设计意图改掉）。其余一律按正文 4.5 判。 */
-const _INK_DECOR = '.ywpu-grp:not(.ywpu-on):not(.ywpu-grp-act)';
-const _inkStates = new WeakMap();      // 宿主 → { key, vars, els }（每个挂载点各一份）
-let _inkLog = '';
-const _cssa = (c, a) => 'rgba(' + Math.round(c.r) + ',' + Math.round(c.g) + ',' + Math.round(c.b) + ',' + (a >= 0.999 ? 1 : Math.round(a * 1000) / 1000) + ')';
+
+      // 宿主 → { key, vars, els }（每个挂载点各一份）
+
+
 /** 把一个颜色修到"在**所有**给定底色上都达标"：
  *  ① 先保色相地抬不透明度（4.5 不够 → .88 → … → 1）② 再朝白/黑推（两个方向都试，谁先够用谁）；
  *  ③ 都不行（例如底是中灰、或者元素被 opacity 压着）→ 返回最接近的那个（纯白/纯黑）。
  *  ★`op` 是元素**自己的 opacity**：写进 `color` 的 alpha 还要乘它才是屏幕上真正的 alpha ——
  *    被 opacity 压着的元素（作者要的"没选中的那组变暗"/"禁用态"）抬 alpha 是**白抬**（乘完还是 .45），
  *    所以判据一律按 `alpha × op` 算，抬不动就只剩"朝白/黑推"这一条路（实测拖动手柄 2.59 → 3.06 过关）。 */
-function _inkSolve(base, alpha, op, pairs, need, safe) {
-    const o = (op > 0 && op < 1.0001) ? op : 1;
-    /* ★safe = 留一点余量（默认 0.15）：我们自己算的合成底和**量具**（e2e 的 __LC）可能差一两个半透明层，
-       刚好卡在阈值上的修正值，量具量出来会差百分之几（实测拖动手柄 2.83 修的，量具读到 2.79）——
-       这跟 applyTitleInk 取 5.0 而不是 4.5 是同一个道理：**宁可多推一点，也不许看起来"改了还是红"**。 */
-    const hit = (c, a) => pairs.every(p => _ratio(_over({ r: c.r, g: c.g, b: c.b, a: Math.min(1, a) * o }, p.bg), p.bg) >= (p.need || need) + (safe == null ? 0.35 : safe));
-    if (hit(base, alpha)) return { c: base, a: alpha, pushed: 0 };
-    for (let a = Math.min(1, alpha + 0.02); a <= 1.0001; a += 0.02) if (hit(base, a)) return { c: base, a: Math.min(1, a), pushed: 0 };
-    for (const target of [{ r: 255, g: 255, b: 255, a: 1 }, { r: 0, g: 0, b: 0, a: 1 }]) {
-        for (let t = 0.04; t <= 1.0001; t += 0.04) {
-            const c = _mix(base, target, Math.min(1, t));
-            if (hit(c, 1)) return { c, a: 1, pushed: Math.min(1, t) };
-        }
-    }
-    const dark = pairs.reduce((s, p) => s + _lum(p.bg), 0) / (pairs.length || 1) < 0.42;
-    return { c: dark ? { r: 255, g: 255, b: 255, a: 1 } : { r: 0, g: 0, b: 0, a: 1 }, a: 1, pushed: 1, failed: true };
-}
+
 /** 量一个宿主 + 按需修正（`skip` = 别去动别人的地盘，例如更新器窗口里的商店页）
  *  ★**最多扫 3 轮**：令牌之间是有耦合的 —— `--yws-txt` 同时是"正文色"和"表面色"的原料
  *    （`--yws-surface: color-mix(txt 6%, transparent)`），把它朝黑推之后**底也跟着变深**，
  *     一轮算出来的修正值可能刚好又不够了。做法：改完再量一遍，还不够就接着修（单调收敛），
  *     量到没有不达标的为止（正常主题第一轮就什么都没发现，等于零开销）。 */
-function applyAutoInk(root, skip, force) {
-    try {
-        if (!root || !root.isConnected) return;
-        applyReadableSurface(root);
-        const st = _inkStates.get(root) || { key: '', vars: [], els: [] };
-        _inkStates.set(root, st);
-        // 缓存：主题/宽度没变、上次修过的元素还在、内联覆盖还在 → 什么都不用做
-        // ★key 里必须有 **视图 + 元素个数**：换一页（商店 → 上传向导 → 我的）、或向导从第①步走到第②步，
-        //   都会长出上一次没扫过的元素；只看主题的话它们永远轮不到（第一版就是这么漏的：
-        //   `.yws-rights`（版权警告）在纯白底上 2.11 一直没人管）。
-        const cs0 = getComputedStyle(root);
-        /* ★★W61（R8 独立评分 §2.1 V1 的必修 · P1）：**"已看"态与"分区开合"也必须进这个键**。
-           这两样都会改"哪些字是什么颜色 / 哪些元素量得到"，却**一个元素都不多不少** ——
-           旧键里只有"元素个数"，于是这种重绘会被下面那行提前 return 挡掉：
-           `--yws-title-seen` 停在 CSS 原值（`--yws-title-ink` 的 84%），深色实测 **4.37 < 4.5**
-           （R8 在升戳那一版上量到 4.39 —— 同一个现象；两条主题的**裸值**都在门槛下，
-           浅色那次只是恰好被这一层的兜底救回来）。读数与假证见 waveW61 报告。
-           进键的东西必须**便宜**（这一段每次绘制都要算）：下面两处 querySelectorAll 都只命中个位数元素。
-             · `seenSig`：哪几张卡是"已看"（挂 `.yws-seen` 的那几张的 id）—— 集合一变就得重量；
-             · `foldSig`：三个分区各自的 open（**收着时里面的卡没有布局盒**，本函数按 `rc` 判据跳过它们；
-               点开分区**不改变元素个数** ⇒ 不进键就永远轮不到它们被量）。 */
-        const seenEls = root.querySelectorAll('.yws-seen');
-        const seenSig = (function () { const ids = []; for (const e of seenEls) ids.push(String(e.getAttribute('data-id') || '?')); return seenEls.length + ':' + ids.join(','); })();
-        const foldSig = (function () { const bits = []; for (const d of root.querySelectorAll('details.yws-secdet')) bits.push(d.open ? '1' : '0'); return bits.join(''); })();
-        const key = [String(S.view), root.clientWidth, root.querySelectorAll('*').length,
-            cs0.getPropertyValue('--SmartThemeBodyColor').trim(),
-            cs0.getPropertyValue('--SmartThemeBlurTintColor').trim(), cs0.getPropertyValue('--SmartThemeQuoteColor').trim(),
-            cs0.getPropertyValue('--yws-txt').trim(), cs0.getPropertyValue('--yws-accent').trim(),
-            cs0.getPropertyValue('--yws-readable-surface').trim(),
-            seenSig, foldSig].join('|');
-        if (!force && key === st.key && st.els.every(e => e.isConnected) && st.vars.every(v => root.style.getPropertyValue(v))) return;
-        st.key = key;
-        for (const v of st.vars) root.style.removeProperty(v);      // 先撤上一次的 → 量到的永远是"主题原样"
-        st.vars = [];
-        for (const e of st.els) if (e.isConnected) e.style.removeProperty('color');
-        st.els = [];
-        const probe = document.createElement('span');
-        probe.style.cssText = 'position:absolute;left:-9999px;top:0;width:0;height:0;pointer-events:none';
-        root.appendChild(probe);
-        const log = [];
-        for (let round = 0; round < 3; round++) {
-            // —— 令牌解析值（探针挂在宿主里 → 跟着主题/用户自选色走；`--yws-title-ink` 不在名单里：
-            //    它有自己那道专门的兜底 applyTitleInk，两个都写会互相打架）
-            const byColor = new Map();
-            for (const t of _INK_TOKENS) {
-                probe.style.color = '';
-                probe.style.color = 'var(' + t + ')';
-                const s = getComputedStyle(probe).color;
-                const c = parseColor(s);
-                if (!c) continue;
-                const row = byColor.get(s) || { list: [], base: c };
-                row.list.push(t);
-                byColor.set(s, row);
-            }
-            // —— 底色逐层合成（O(n)：每个元素只问一次 getComputedStyle，栈在祖先上复用）
-            const stackCache = new WeakMap();
-            const stackOf = (n) => {
-                if (!n || n.nodeType !== 1) return { base: null, list: [] };
-                const hit = stackCache.get(n);
-                if (hit) return hit;
-                const own = parseColor(getComputedStyle(n).backgroundColor);
-                const up = n.parentElement ? stackOf(n.parentElement) : { base: null, list: [] };
-                let out;
-                /* ★祖先已经有实底时，**自己这一层不能丢**——元素自己的半透明底（--yws-raise 那种）也是底的一部分。
-                   丢了它，兜底层算出来的底比量具（e2e 的 __LC.bgOf）偏亮 → 它以为够了、量具量出来差一截。 */
-                if (up.base) out = { base: up.base, list: (own && own.a > 0 ? up.list.concat([own]) : up.list) };                                   // 上面已经有实底了，不用再往上
-                else if (own && own.a >= 0.999) out = { base: own, list: [] };
-                else out = { base: null, list: (own && own.a > 0 ? up.list.concat([own]) : up.list) };
-                stackCache.set(n, out);
-                return out;
-            };
-            const bgOf = (el) => { const s = stackOf(el); let out = s.base || { r: 255, g: 255, b: 255, a: 1 }; for (const l of s.list) out = _over(l, out); return out; };
-            // —— 逐元素量（只量"自己直接带字"的元素）
-            const groups = new Map();      // 计算色@有效alpha → 组
-            for (const el of root.querySelectorAll('*')) {
-                if (el === probe || el.tagName === 'STYLE' || el.tagName === 'SCRIPT') continue;
-                if (skip && el.closest(skip)) continue;
-                let hasText = false;
-                for (const n of el.childNodes) if (n.nodeType === 3 && n.nodeValue && n.nodeValue.trim()) { hasText = true; break; }
-                if (!hasText) continue;
-                const rc = el.getBoundingClientRect();
-                if (rc.height <= 0 || rc.width <= 0) continue;
-                const cs = getComputedStyle(el);
-                if (cs.visibility === 'hidden' || cs.display === 'none') continue;
-                const c = parseColor(cs.color);
-                if (!c) continue;
-                const op = +(parseFloat(cs.opacity) || 1);
-                /* *完全透明的字是**故意**看不见的（向导步骤之间那种占位字形）—— 那不是“对比度不够”，
-                   跳过、别去动它（第一版把它的 color 改成不透明 = 凭空画出一堆不该出现的字形）。 */
-                if (c.a * op < 0.02) continue;
-                const a = Math.max(0.001, c.a * op);
-                const bg = bgOf(el);
-                const need = (el.closest(_INK_DECOR) || el.disabled || (el.getAttribute && el.getAttribute('disabled') != null)) ? 3.0 : 4.5;
-                const ct = _ratio(_over({ r: c.r, g: c.g, b: c.b, a }, bg), bg);
-                const margin = ct - need;
-                const gk = cs.color + '@' + a.toFixed(3) + '#' + op.toFixed(3);   // ★op 也要进键：同一组里混不同 opacity 的元素，hit 只认组里那一个 op，会误判成已达标
-                const g = groups.get(gk) || { color: cs.color, base: { r: c.r, g: c.g, b: c.b, a: 1 }, alpha: c.a, op, n: 0, pairs: [], els: [], margin: 99, worst: null };
-                g.n++;
-                g.els.push(el);
-                // 一个底色只留一条（最多记 6 个）——阈值按**那个元素自己的**算（禁用态 3.0 / 正文 4.5）
-                if (g.pairs.length < 24 && !g.pairs.some(p => Math.round(_lum(p.bg) * 200) === Math.round(_lum(bg) * 200) && p.need === need)) g.pairs.push({ bg, need });
-                // 这一组"最要紧"的元素 = **余量最小**的那个（不是对比度最低的那个：3.0 档的和 4.5 档的不能比 ctt）
-                if (margin < g.margin) { g.margin = margin; g.worst = { bg, ct, el, need, txt: (el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 18) }; }
-                groups.set(gk, g);
-            }
-            // —— 修：能归到令牌的就整族一起修（改一次全族生效）；不是令牌族 / 被 opacity 压着的 → 只修那个元素
-            let touched = 0;
-            for (const g of groups.values()) {
-                const need = g.worst ? g.worst.need : 4.5;
-                const tok = byColor.get(g.color) || null;
-                if (g.margin >= 0) continue;
-                const useTok = tok && (g.op >= 0.999);            // 被 opacity 压着的元素改令牌也救不了它自己
-                const base = useTok ? tok.base : g.base;
-                const alpha = useTok ? (tok.base.a || 1) : g.alpha;
-                const sv = _inkSolve(base, alpha, g.op, g.pairs, need);
-                const css = _cssa(sv.c, sv.a);
-                if (useTok) {
-                    for (const v of tok.list) { root.style.setProperty(v, css); st.vars.push(v); }
-                    log.push(tok.list[0] + ' ' + g.worst.ct.toFixed(2) + '→' + _ratio(_over({ r: sv.c.r, g: sv.c.g, b: sv.c.b, a: Math.min(1, sv.a) * (g.op < 1 ? g.op : 1) }, g.worst.bg), g.worst.bg).toFixed(2) + '（' + g.n + ' 处）');
-                } else {
-                    for (const el of g.els) {
-                        el.style.setProperty('color', css);
-                        if (!st.els.includes(el)) st.els.push(el);
-                    }
-                    log.push('元素级[' + (g.worst && g.worst.el ? String(g.worst.el.className || g.worst.el.tagName).split(' ')[0] : '?') + ']「' + (g.worst ? g.worst.txt : '') + '」' + g.worst.ct.toFixed(2) + '→' + need + (sv.failed ? '（★这一档主题做不到，已推到极限）' : ''));
-                }
-                touched++;
-            }
-            if (!touched) break;                                    // 这一轮没有不达标的 → 收敛，收工
-        }
-        probe.remove();
-        const line = log.length ? '[条目商店] 自动取色（R7）：' + log.join('；') : '';
-        if (line && line !== _inkLog) { _inkLog = line; console.log(line); }
-        if (!line) _inkLog = '';
-    } catch (e) { warn('自动取色算不出来（照主题原色显示，不影响功能）', e); }
-}
+
 
 /* ★（wave6 · 2026-09-22）：**换主题要当场重算** —— 与更新器修好的那条是**同一个洞、同一套做法**
    （`preset-updater.js` 的 `watchThemeChange()`，那边已由独立复验 6 次切换 × 四时刻全 0 条）。
@@ -3306,20 +1712,8 @@ function paint(m) {
    语言从**工具箱自己的设置**里读（`extension_settings['kimi_reasoning_injector'].language`，
    就是同一个插件在设置面板里选的那个 zh/en/ko）—— 读不到 / 读到怪值 / 那个键不存在 ⇒ 一律回中文。
    ★**绝不返回空串**（返回空 = 那颗按钮变成一个没字的方块）。 */
-const STORE_NAV_UI = {
-    /* ★★U12（§BO-6）：「mineUp」 = 「**我的上传**」那一颗（原来跟页面标题一样都叫「我的」，两处重复）——
-       只给**分段按钮**用；顶栏那颗仍是 `mine`（作者只点名改"左边那颗"）。 */
-    zh: { mine: '我的', mineUp: '我的上传', rep: '回复我的' },
-    en: { mine: 'Mine', mineUp: 'My Uploads', rep: 'Replies to Me' },
-    ko: { mine: '내 것', mineUp: '내 업로드', rep: '내게 온 답글' },
-};
-function storeLang() {
-    try {
-        const bag = extension_settings && extension_settings['kimi_reasoning_injector'];
-        const l = String((bag && bag.language) || '');
-        return STORE_NAV_UI[l] ? l : 'zh';
-    } catch (e) { return 'zh'; }
-}
+
+
 /** 那两个名字（三语；任何一环出问题都回中文） */
 const navName = (k) => ((STORE_NAV_UI[storeLang()] || STORE_NAV_UI.zh)[k] || STORE_NAV_UI.zh[k]);
 /* ★★W77/W78（2026-09-27 夜；09-28 凌晨改口径 · 作者拍板「免审」· 台账 §HT~§HV）**这一块的所有文案**（三语）。
@@ -3332,40 +1726,13 @@ const navName = (k) => ((STORE_NAV_UI[storeLang()] || STORE_NAV_UI.zh)[k] || STO
    ★**连 tooltip 都不给**（能删的字就删）：按钮上那四个字已经说清按下去会发生什么，
      当前状态由旁边那句"当前：开着 / 当前：关着"如实说 —— 不再堆第二遍解释。
    另外两句（`old` / `nokey`）是**拿不到状态时**的人话（铁律 27：不静默、不白屏），照旧保留。 */
-const STORE_AWIN_UI = {
-    zh: {
-        t: '免审', pend: (n) => '（' + n + '待审）',
-        off: '当前：关着', on: '当前：开着',
-        onBtn: '开启免审', offBtn: '关闭免审',
-        old: '这台后端还没有「免审」这个功能（先把后台升级到新版）', nokey: '这台后端不认你的审核密钥 ⇒ 免审开不了（密钥在「📤 我的 → 🔌 连接」里）',
-        okOn: '免审开了。', okOff: '免审关了。',
-    },
-    en: {
-        t: 'Auto-approve', pend: (n) => ' (' + n + ' pending)',
-        off: 'Now: off', on: 'Now: on',
-        onBtn: 'Turn on', offBtn: 'Turn off',
-        old: 'This backend does not have auto-approve yet (update the backend first)', nokey: 'This backend does not accept your review key, so auto-approve cannot be used (key lives in “Mine → Connect”)',
-        okOn: 'Auto-approve is on.', okOff: 'Auto-approve is off.',
-    },
-    ko: {
-        t: '자동 승인', pend: (n) => ' (' + n + '건 대기)',
-        off: '현재: 꺼짐', on: '현재: 켜짐',
-        onBtn: '켜기', offBtn: '끄기',
-        old: '이 백엔드에는 아직 자동 승인 기능이 없습니다 (백엔드를 먼저 업데이트하세요)', nokey: '이 백엔드가 검토 키를 인정하지 않아 자동 승인을 쓸 수 없습니다 (키는 “내 것 → 연결”에)',
-        okOn: '자동 승인을 켰습니다.', okOff: '자동 승인을 껐습니다.',
-    },
-};
-const awinT = () => (STORE_AWIN_UI[storeLang()] || STORE_AWIN_UI.zh);
+
+
 /* ★★W78：原来这里还有 `awinRemain()` / `awinRemainText()`（"窗口还剩 N 天 N 小时"）——
    倒计时取消之后**整块删掉**（作者原话"不按倒计时了"）。同理 `S.awin` 上也不再存 `until/days/setAt/remain0`。 */
 /** 卡片标题上那个数的**唯一出口**：只有填过审核密钥、而且真拿到了数才给（否则 0 = 一个括号都不画）。
  *  ★`miss`（老后端 / 离线 / 403）时**给 0**：宁可不显示，也不显示一个猜出来的数（铁律 27 的同一条精神）。 */
-function pendNavN() {
-    if (!String(getSettings().reviewKey || '').trim()) return 0;
-    const a = S.awin;
-    if (!a || a.miss) return 0;
-    return Math.max(0, Number(a.pendN) || 0);
-}
+
 /** ★§21 B5：顶栏 = **4 颗页面切换按钮**（商店 / 上传条目 / 我的 / 待审），
  *  顺序与措辞都是作者定的；★B6：这四颗**同一套视觉**（不再混"发光/无边框"），
  *  当前所在那颗有明显选中态（`.yws-on`）。`🔄 刷新` 与两颗云端按钮按作者要求从这里删掉：
@@ -4650,14 +3017,8 @@ function paintTargetFollow() {
  *    （4 个写入点没一个来自用户操作、全文 0 个 `toggle` 监听）⇒ 用户点分区头**根本不进状态**，
  *    下一次重绘（点卡片/翻页/排序/刷新/轮询都是同一条 `renderAll`）又按旧值把 `open` 重写回去。
  *  `persist` = 要不要落本机设置（用户手动开合 / 横幅「去看看」都落；语义 = "用户意图变了"）。 */
-function setOffiOpen(v, persist) {
-    S.offiOpen = (v === null || v === undefined) ? null : !!v;
-    if (persist) { const s = getSettings(); s.offiFold = S.offiOpen; saveSettings(); }
-}
-function setUserOpen(v, persist) {
-    S.userOpen = (v === null || v === undefined) ? null : !!v;
-    if (persist) { const s = getSettings(); s.userFold = S.userOpen; saveSettings(); }
-}
+
+
 /** 官方区现在该开着吗（`null` 档 = 自动：还有未阅的官方更新就展开） */
 const offiOpenNow = (offiNew) => (S.offiOpen === null ? !!(offiNew && offiNew.length) : !!S.offiOpen);
 /** 用户区现在该开着吗（默认展开；用户折过就按用户记的来） */
@@ -4977,18 +3338,9 @@ function offiAutoRead(m) {
      它**不改**服务端任何一个字节（服务端的 `unreadOfficial/unreadUser` 照旧只服务横幅）。
    ================================================================================================ */
 /** 本机账里"我上传过的那几张卡"（= `settings.creds` 的 id 集合）—— 这一档的提醒不该提醒自己 */
-function myCardIds() {
-    const out = new Set();
-    for (const c of (getSettings().creds || [])) if (c && c.id) out.add(String(c.id));
-    return out;
-}
+
 /** 某一区的本机水位线账（`which` = 'user' | 'play' | 'wish'；脏数据当场换成空对象） */
-function secReadBag(which) {
-    const s = getSettings();
-    const k = (which === 'play') ? 'playRead' : ((which === 'wish') ? 'wishRead' : 'userRead');
-    if (!s[k] || typeof s[k] !== 'object' || Array.isArray(s[k])) s[k] = {};
-    return s[k];
-}
+
 /** 某一区里**该被提醒的**卡：非官方（官方那一档归 offiRead）+ 不是我传的 + **不是上传者勾了静音的**。
  *  只认线上这一份列表（`S.cards`）。
  *  ★★W34-①：最后那一条（`announce === false`）是**与服务端对齐**的一半 —— 服务端 `/stats` 的 `changed`
@@ -5080,37 +3432,7 @@ function maybeMarkAllRead() {
  *  于是"服务端说 0、本机账却没记满"这种组合下：角标不画（用户没有可点的东西）、`offiAutoRead` 也 `did=false`
  *  什么都不写 ⇒ 本机账永远空着 ⇒ `maybeMarkAllRead()` 永远拦着 ⇒ **卡片标题的「（新 N）」永远清不掉**。
  *  ★只认**服务端明确给了数字**（`fromServer`）：老后端没有这个字段 ⇒ 一个字都不动（那条路走本机账，本来就不会死锁）。 */
-function offiSyncSeen() {
-    const nums = bannerNums(S.stats, S.cards, getSettings());
-    if (!nums.fromServer || (Number(nums.official) || 0) > 0) return false;
-    const s = getSettings();
-    s.offiRead = s.offiRead || {};
-    let ch = false;
-    /* ★★W52-N1：官方那一档按 `offiLit()` 记（官方条目）；
-       ★官方小剧场（official 且 kind ywp-play）**画在「小剧场」区** ⇒ 它的基准记在 `playRead` 那本账里 ——
-         不记的话：老用户升级上来、店里那张官方小剧场早就上线了（服务端 unreadOfficial = 0），
-         剧场区却会凭空挂一颗"1 New"（本机账没有基准 ⇒ 每一张都算没看过）。 */
-    for (const c of offiLit()) {
-        const id = String(c.id);
-        if (revOf(c) > (Number(s.offiRead[id]) || 0)) { s.offiRead[id] = revOf(c); ch = true; }
-    }
-    for (const c of (S.cards || []).filter(x => x && x.official && isPlayCard(x))) {
-        const bag = secReadBag('play');
-        const id = String(c.id);
-        if (revOf(c) > (Number(bag[id]) || 0)) { bag[id] = revOf(c); ch = true; }
-    }
-    /* ★★W97（R15a · B2）：官方**许愿**卡同款 —— 它画在「许愿 / 交流」区 ⇒ 基准记进 `wishRead` 那本账。
-       不记的话：老用户升级上来、店里那张官方许愿早就上线了（服务端 unreadOfficial = 0，许愿根本不参与
-       服务端任何未读数），许愿区却会凭空挂一颗"1 New"（本机账没有基准 ⇒ 每一张都算没看过），
-       而且 `maybeMarkAllRead()` 会因为"这一区永远有未阅"而**推不动水位线**（标题的「（新 N）」清不掉）。 */
-    for (const c of (S.cards || []).filter(x => x && x.official && isWishCard(x))) {
-        const bag = secReadBag('wish');
-        const id = String(c.id);
-        if (revOf(c) > (Number(bag[id]) || 0)) { bag[id] = revOf(c); ch = true; }
-    }
-    if (ch) saveSettings();
-    return ch;
-}
+
 /** 就地更新三区角标（只摘 / 只改文字，**不重绘**）：点角标、看满 dwell、刷新回来都会用到。
  *  ★"该出现但还没有"这一档**不在这里插**（要插就得重绘；下一次 `renderAll` 会画上）——
  *    这个函数只为"变少/归零"服务，而它正是"看过了"这条路上的唯一方向。 */
@@ -5147,33 +3469,7 @@ function secPaintBadges(m) {
  *  ★旗的值从 1 抬到 **2**：老机器上那本"缺基准的空账"（被洞①写坏的那批）因此**重建一次**；
  *    建账是"只补记、不清账"（下面的循环只写不改），所以重建不会把用户看过的东西变回"新"。
  *  @returns {boolean} 这一趟真的建了账（探针据此断言） */
-function secSeenInit() {
-    const s = getSettings();
-    if (Number(s.secSeenInit) >= 2) return false;
-    /* ★B2 洞②：列表还没到手 / 手上是缓存或上次那一份 ⇒ **不建账、也不立旗**（下次刷新再来）。
-       ★为什么用 `S.loaded`：它由 refresh() 里**真拉到列表那一行**置 true（见那里的注释）——
-         "有没有一整份列表"这件事只有它说了算。 */
-    if (!S.loaded || S.cached || S.cardsStale) return false;
-    s.secSeenInit = 2;
-    const st = S.stats || {};
-    const nU = Math.max(0, Number(st.unreadUser) || 0);
-    const mine = myCardIds();
-    /* ★★W97（R15a · B3）：这里的"别人的卡"必须与**服务端 `unreadUser` 的同一批** —— 服务端的
-       `changed` 有 `&& announceOf(r) && !wishSilentOf(r)` 两道（勾了"不提醒"的卡、全部许愿都不算），
-       本地不加这两道的话，最新 nU 张里混着静音/许愿卡时，**真正的新卡会被记满** ⇒ 角标比服务端少 1~N。 */
-    const others = (S.cards || []).filter(c => !c.official && !mine.has(String(c.id)) && c.announce !== false && !isWishCard(c))
-        .slice().sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
-    /* `nU > 0` ⇒ 留最新 nU 张不记（与服务端 `unreadUser` 的张数对齐）；`nU === 0` ⇒ **全记满**（基准）。
-       ★两档都写同一本"别人的非官方卡"账；官方那一档不归这里管（见函数头最后一行）。 */
-    for (const c of (nU > 0 ? others.slice(nU) : others)) {
-        /* ★★W86：第四档（许愿）也在这本建账口径里（与剧场同款：kind 决定记哪一本）。 */
-        const kk = String(c.kind);
-        const bag = secReadBag(kk === 'ywp-wish' ? 'wish' : (kk === 'ywp-play' ? 'play' : 'user'));
-        bag[String(c.id)] = revOf(c);
-    }
-    saveSettings();
-    return true;
-}
+
 /** 那两个 dwell 计时（每个区各一份；与 `S.offiSeenAt` / `S.offiDwellTimer` 同一套写法） */
 const _secSeenAt = {};
 const _secTimer = {};
@@ -7563,148 +5859,27 @@ function cmLedgerHarvest(card, rows, floor) {
     return n;
 }
 /** 要问的楼清单：按"我最近发的那条"排序、去重，最多 「REP_FLOORS」 个 —— 「[{card, floor, ids:Set}]」 */
-function repFloors() {
-    const bag = getSettings().cmMine || {};
-    const map = new Map();
-    for (const card of Object.keys(bag)) {
-        const row = bag[card] || {};
-        for (const id of Object.keys(row)) {
-            const it = row[id] || {};
-            const floor = String(it.floor || id);
-            const key = String(card) + '|' + floor;
-            const hit = map.get(key) || { card: String(card), floor, ids: new Set(), at: 0 };
-            hit.ids.add(String(id));
-            hit.at = Math.max(hit.at, Number(it.at) || 0);
-            map.set(key, hit);
-        }
-    }
-    return [...map.values()].sort((a, b) => b.at - a.at).slice(0, REP_FLOORS);
-}
+
 /** 扫一遍"别人回我的"（节流；失败只影响这一页的读数，绝不弹错、绝不动别的状态）
  *  @param opt.force true = 越过节流（手动刷新 / 打开「回复我的」那一页） */
-async function repScan(opt) {
-    const backendScope = apiScope();
-    const o = opt || {};
-    if (S.rep.busy) return false;
-    const floors = repFloors();
-    if (!floors.length) {
-        /* 账本空 = 本机没发过评论（或者发过的那些还没被服务端确认过）：这不是错误，如实收尾 */
-        S.rep.items = []; S.rep.err = ''; S.rep.at = Date.now();
-        repBannerTick();
-        if (S.view === 'mine' && S.mySeg === 'rep') repaintRepList();
-        return true;
-    }
-    if (!o.force && (Date.now() - (Number(S.rep.at) || 0)) < REP_SCAN_MS) return false;
-    /* ★★W86：`o.retry=true`（点了那颗「刷新重连」）= 真发一发试试（与另两条 `retry` 同口径） */
-    if (S.online === false && !(o && o.retry)) { S.rep.err = '离线：连不上商店 —— 「回复我的」这一页暂时拉不到。尝试切换节点。'; repBannerTick(); return false; }
-    S.rep.busy = true;
-    try {
-        const found = [];
-        const seen = new Set();
-        for (const f of floors) {
-            const r = await api.commentThread(f.floor, 1, REP_LIMIT);
-            if (!apiScopeCurrent(backendScope)) return;
-            for (const it of ((r && r.items) || [])) {
-                if (!it || !it.id || it.deleted) continue;
-                const tgt = String(it.replyTo || it.parent || '');
-                if (!tgt || !f.ids.has(tgt)) continue;              // 不是回我的（或回的是别人）
-                if (seen.has(String(it.id))) continue;
-                seen.add(String(it.id));
-                found.push(Object.assign({}, it, { card: String(it.card || f.card), myId: tgt, floor: f.floor }));
-            }
-        }
-        found.sort((a, b) => (Date.parse(b.at) || 0) - (Date.parse(a.at) || 0));
-        S.rep.items = found;
-        S.rep.err = '';
-        S.rep.at = Date.now();
-    } catch (e) { if (!apiScopeCurrent(backendScope)) return;
-        /* 三档说人话（与评论区那套同一口径：404 = 那条/那张不在了；没状态码 = 连不上；别的照原话 + 下一步） */
-        const st = Number(e && e.status) || 0;
-        S.rep.err = st ? ('「回复我的」拉不到：' + String((e && e.message) || e) + ' → ' + nextStepOf(st))
-            : '连不上商店 —— 「回复我的」这一页暂时拉不到，过一会儿点上面的刷新再试。';
-        warn('扫「回复我的」失败', e);
-    } finally { if (!apiScopeCurrent(backendScope)) return; S.rep.busy = false; }
-    repBannerTick();
-    if (S.view === 'mine' && S.mySeg === 'rep') repaintRepList();
-    return true;
-}
+
 /** 已读那本账（「卡片 -> { 回复id: 时间戳 }」）—— 只有点「已读」/点顶部那条通知才写它 */
-const repReadBag = () => {
-    const s = getSettings();
-    return (s.cmRead && typeof s.cmRead === 'object' && !Array.isArray(s.cmRead)) ? s.cmRead : (s.cmRead = {});
-};
-function repIsRead(card, id) {
-    const b = repReadBag()[String(card || '')];
-    return !!(b && b[String(id || '')]);
-}
+
+
 /** 点「已读」：把 (卡片, 评论) 这一条记成已读 —— 作者："**只有点了「已读」才不再提醒**" */
-function repMarkRead(card, id) {
-    const k = String(card || ''), c = String(id || '');
-    if (!k || !c) return false;
-    const bag = repReadBag();
-    const row = bag[k] || (bag[k] = {});
-    row[c] = Date.now();
-    const keys = Object.keys(row);
-    if (keys.length > 200) {                                     // 一本账别无限长（一张卡 200 条足够）
-        keys.sort((a, b) => (Number(row[a]) || 0) - (Number(row[b]) || 0));
-        for (const k2 of keys.slice(200)) delete row[k2];
-    }
-    saveSettings();
-    return true;
-}
-const repUnreadItems = () => (S.rep.items || []).filter(it => it && !repIsRead(it.card, it.id));
-const repUnreadCount = () => repUnreadItems().length;
+
+
+
 /** 顶部那条"你收到 N 条回复，要去看看吗" —— 逐字照作者原话（台账 §BJ-E15）。
  *  「N」 = **未读**回复数（已读那本账说了算）。 */
-const repBannerText = (n) => '💬 你收到 ' + numOf(n) + ' 条回复，要去看看吗';
+
 /** 画/更新/拆掉顶部那条回复通知。★与"你缝过的条目更新了"那条横幅（「.yws-note」 / 「#yws-banner」）
  *  **并存**：两条都在时**排成一列**（回复通知插在那条的**正下方**，都在商店卡片上面）；
  *  样式**同族**（同一个 「.yws-banner」 族 + 一个色档类 「yws-banner-rep」）。 */
-function repBannerTick() {
-    try {
-        const card = bannerHost();
-        if (!card || !card.parentNode) return;
-        let el = $('#yws-repbanner');
-        const n = repUnreadCount();
-        if (!n || S.repLater) { if (el) el.remove(); return; }
-        if (!el) {
-            el = document.createElement('div');
-            el.id = 'yws-repbanner';
-            el.className = 'yws-banner yws-banner-rep';
-            el.setAttribute('role', 'status');
-            const prev = $('#yws-banner');
-            if (prev && prev.parentNode === card.parentNode) prev.parentNode.insertBefore(el, prev.nextSibling);
-            else card.parentNode.insertBefore(el, card);
-            /* 横幅挂在卡片外面（不在任何挂载点里）⇒ 它得有自己的事件（与 #yws-banner 同一招） */
-            el.onclick = (ev) => {
-                const t = ev.target.closest('[data-act]');
-                if (!t) return;
-                const a = t.getAttribute('data-act');
-                if (a === 'rep-banner-go') repBannerGo();
-                else if (a === 'rep-banner-later') { S.repLater = true; repBannerTick(); }
-            };
-        }
-        el.innerHTML =
-            '<span class="yws-banner-txt">' + esc(repBannerText(n)) + '</span>' +
-            '<button class="yws-btn yws-primary yws-mini" data-act="rep-banner-go">去看看</button>' +
-            '<button class="yws-btn yws-mini" data-act="rep-banner-later" title="先不看（下次打开商店还会提醒 —— 只有点了「已读」才真的不再提醒）">稍后</button>';
-        el.dataset.ywsRep = String(n);                 // 探针/验收读"这一条上有几条未读"
-        /* ★与 「#yws-banner」 同一招：横幅挂在挂载点**外面**（不在任何 「paint()」 的 root 里）⇒
-           它也得单独过一次"自动取色 + 对比兜底"（accent 那一族在浅色主题上也要 ≥4.5）。 */
-        applyAutoInk(el);
-    } catch (e) { warn('回复通知画不出来（不影响别的）', e); }
-}
+
 /** 点顶部那条通知 = **直接跳到那条自己的评论处**（作者原话）+ 这一条**当场记成已读**
  *  （作者："点过就不再提示（同一条）"）—— 跳的是"我的评论"那一处：回复就挂在它下面。 */
-function repBannerGo() {
-    const it = repUnreadItems()[0];
-    if (!it) { repBannerTick(); return false; }
-    repMarkRead(it.card, it.id);
-    S.repLater = false;
-    repBannerTick();
-    S.mySeg = 'rep';
-    return repJump('see', it);
-}
+
 /** 一行的头像（小的那号）——**与评论区那套同一个哈希手法**（「.yws-cmwho」 那边是局部闭包、这边是模块级，
  *  两处必须同值：探针拿同一个名字两边比一次；改这里就得一起改，见 commentRowHtml 里那段注释）。 */
 function cmAvHashBg(name) {
@@ -7723,9 +5898,9 @@ function cmAvHashBg(name) {
         哈希色只在"既没设色、又拿不到文本色"时兜底。
    ★色值的形状：一律 `#rrggbb`（`<input type="color">` 给的就是它；服务端 `cleanColor` 也只收这个形状，
      非法值落空串）。所以判据就一句 `hexColorOk()`。 */
-const hexColorOk = (v) => /^#[0-9a-f]{6}$/i.test(String(v == null ? '' : v).trim());
+
 /** ★U12：把 #rrggbb 归一成小写（服务端也做同一件事；两处同值才好比） */
-const hexColorOf = (v) => (hexColorOk(v) ? String(v).trim().toLowerCase() : '');
+
 /** ★U12：头像圈里那个字用什么色 —— **白 / 纯黑**里对比度高的那个（与 commentRowHtml 里那份
  *  `avInkOf` **同一个算式**：那边是局部闭包（探针按函数名抽那一段单跑，不许调模块函数），这边给
  *  设置区那行小样用。★两处必须同值 —— 改这里就得一起改（老口径，见上一条注释）。
@@ -7842,12 +6017,9 @@ function cardByInk(c) {
        这时**一个请求都不发**（与 /stats 那条 hasOwnerId() 同一个口径 —— 顺手逛街的人不该被塞一把钥匙）；
      · 服务端给的颜色**必须过内核那套 hex 校验**才认（脏值一律当"没给"）—— 否则别人的/坏掉的颜色会污染本机设置。 */
 /** 当下本机这两个色（一律 #rrggbb 小写；空串 = 没设）—— push / pull 与设置界面读的是同一份 */
-function myColorsNow() {
-    const s = getSettings() || {};
-    return { nameColor: hexColorOf(s.myNameColor), avColor: hexColorOf(s.avColor) };
-}
+
 /** 上一次成功推上去（或从服务端拉回来）的那一份 —— 同值不重复推（拖取色器时每动一格都会触发 onInput） */
-let _profLast = '';
+
 /* ★★C6（2026-09-22 夜间安全评审 §C6，客户端半）：**取色器防抖** —— 拖动时不许每动一格就 POST 一次。
    评审的账：`<input type="color">` 在 `input` 上连续触发，而原来这一支**每次 input 都 pushMyProfile()**
    ⇒ 拖一次取色器打几十发 `POST /profile`（每发 = 1 次 KV 写）；撞上 `PROFILE_PER_HOUR`（默认 120）之后
@@ -7856,42 +6028,15 @@ let _profLast = '';
    现在：`input` 只**排队**（静默 400ms 后发一次），`change`（取色器关闭/确认那一下）**立刻补发**一次。
    ★服务端一个字没动；★本机设置照旧**即时**生效（颜色本机优先，服务端那份只管"让别人也看到"）；
    ★失败时给一句**看得见**的话（原来只有 console.warn = 静默失败）。 */
-const PROF_PUSH_DEBOUNCE_MS = 400;
-let _profTimer = 0;
+
+
 /** 这次推送是"用户刚亲手改色" ⇒ 失败要报给他看（启动时那条自动回推失败照旧只 warn，不弹跟当前操作无关的错误） */
-let _profUserEdit = false;
-function pushMyProfileSoon() {
-    _profUserEdit = true;
-    if (_profTimer) clearTimeout(_profTimer);
-    _profTimer = setTimeout(() => { _profTimer = 0; void pushMyProfile(); }, PROF_PUSH_DEBOUNCE_MS);
-}
+
+
 /** 取色器**确认/关闭**那一下：把最终值立刻推上去（同值由 `_profLast` 去重，不会多发） */
-function pushMyProfileNow() {
-    if (_profTimer) { clearTimeout(_profTimer); _profTimer = 0; }
-    _profUserEdit = true;
-    return pushMyProfile();
-}
+
 /** ① 改色 → POST /profile（fire-and-forget：不 await、不挡本机设置、失败只 warn） */
-function pushMyProfile() {
-    const c = myColorsNow();
-    const sig = c.nameColor + '|' + c.avColor;
-    if (sig === _profLast) return Promise.resolve();          // 同值不重复推
-    if (!hasOwnerId()) return Promise.resolve();              // ★没有凭据 ⇒ 服务端那边没有我的东西，别造钥匙、别发请求
-    _profLast = sig;                                          // 先记下（失败也不回滚：下一次改色照样会再推一遍新的那对）
-    return api.profileSet(c)
-        .then(() => { _profUserEdit = false; })                // 推成功 ⇒ 这一发不再是"用户正在改色"
-        .catch((e) => {
-            _profLast = '';                                   // 推失败 ⇒ 这一份不算"已同步"，下次改色/下次进来再试
-            warn('把名字颜色/头像底色同步到服务端失败（只影响"别人看到的最新颜色"，你本机照样生效）', e);
-            /* ★C6：失败要**看得见**（原来只有 console.warn ⇒ 撞闸之后是静默失败）。只在这一支里报，
-               因为只有"用户刚拖完取色器"才需要这句话 —— 启动时那条自动回推失败不该弹一个跟眼前操作无关的错。 */
-            if (_profUserEdit) {
-                _profUserEdit = false;
-                toast('warning', '颜色已经存在本机、你自己看到的是对的；但同步到云端失败（' +
-                    String((e && e.message) || '网络错误') + '）—— 别人那边还是旧色，过一会儿再改一次就会补上。');
-            }
-        });
-}
+
 /** ③ 首次拉列表成功 → GET /profile 把设置**填回来**（拿不到就用本机值）。
  *  口径（**只往一个方向改，别猜"谁更新"** —— 这一条是本班定的，理由写在下面）：
  *   · 服务端**那一格有值、本机那一格空着** ⇒ 填回来（换设备/清了 localStorage 时颜色自己回来）；
@@ -7899,40 +6044,7 @@ function pushMyProfile() {
  *   · 两边都有值但**不一样** ⇒ **不动用户的设置**，反过来把**本机这份**推上去。
  *     ★为什么不按"服务端优先"覆盖：用户眼前这份设置是他刚调好的（可能离线改的还没推上去），
  *       拉取回来**悄悄改掉**正是这个项目最恨的那种"界面自己变了"。而推上去不改变任何界面。 */
-function pullMyProfile() {
-    const backendScope = apiScope();
-    if (S.profTried) return Promise.resolve();
-    S.profTried = true;
-    if (!hasOwnerId()) return Promise.resolve();              // 没有凭据 ⇒ 服务端没有我的资料，别发请求、别造钥匙
-    return api.profileGet().then((r) => { if (!apiScopeCurrent(backendScope)) return;
-        const nc = hexColorOf(r && r.nameColor);
-        const av = hexColorOf(r && r.avColor);
-        /* ★★W131（2026-10-09 · 作者原话："大萌1 的颜色怎么在我现在的电脑端看到是正常的黄色 但是我在手机端
-           （没填我电脑的凭证）看到大萌1是白色的 … 应该是要**即时更改**的啊 只要用户进行更改 所有人都要能看到"）：
-           改前这一支是 `if (!nc && !av) return;` —— **服务端没有资料时什么都不做**，而"往服务端推"只有
-           "用户亲手改一次色"（`connSaveNow`）那一条路 ⇒ 本机那些**在机制上线之前设的 / 在别的设备上设的 /
-           离线时设的**颜色，**永远**上不了服务端 ⇒ 别人（别的设备、别的用户）看到的还是默认色。
-           实测（W131 探针 · 改前档）：一整套流程里 POST /profile = **0 条**，服务端空白 ⇒ "别人档"渲染成默认色。
-           ⇒ 补这一步**一次性种子**：服务端**连档案键都没有**（`at` 空）而本机有颜色 ⇒ 把本机这份推上去。
-           ★边界（一个字都不许多）：**只在"服务端没有档案"时种** —— 用户亲手把颜色清空过的人，
-             服务端那把键是**在的**（`at` 非空、两个色是空串）⇒ 这里一个字节都不动（别把人家清掉的颜色种回来）。
-           ★幂等/成本：种成功之后再进来 `at` 就非空了 ⇒ 不再重复推；`pushMyProfile()` 自己还有 `_profLast` 去重。 */
-        const hasRec = !!(r && String(r.at || '').trim());
-        if (!nc && !av) {
-            if (!hasRec) { const mine0 = myColorsNow(); if (mine0.nameColor || mine0.avColor) void pushMyProfile(); }
-            return;                                           // 服务端没有资料 ⇒ 本机值就是权威
-        }
-        const s = getSettings();
-        const mine = myColorsNow();
-        let filled = false;
-        if (nc && !mine.nameColor) { s.myNameColor = nc; filled = true; }
-        if (av && !mine.avColor) { s.avColor = av; filled = true; }
-        if (filled) { saveSettings(); repaintComments(); syncMyColorRow(); renderAll(); }
-        const now = myColorsNow();
-        if (now.nameColor === nc && now.avColor === av) _profLast = now.nameColor + '|' + now.avColor;   // 两边一致 ⇒ 不必推
-        else void pushMyProfile();                            // 本机这份更新（或刚填回来那格对不上）⇒ 推上去
-    }).catch((e) => { warn('读服务端那份"我的颜色"失败（用本机值，界面不受影响）', e); });
-}
+
 /** 「回复我的」列表里的一行（**紧凑、手机优先** —— 与评论区同一套字号/间距台阶） */
 function repRowHtml(it) {
     const rid = String(it.id || '');
@@ -8529,7 +6641,7 @@ function diffPairsHtml(pairs, more) {
     '</div>';
 }
 /** ★★W257/W259：「改名」这枚标签的**唯一构造口**（老名字 → 新名字 + 悬停说明）。
- *  ★必须是模块级：`previewRows()`（三条路径）与 `rowsVsBase()`（跟官方旧版比）都要用它 —— 
+ *  ★必须是模块级：`previewRows()`（三条路径）与 `rowsVsBase()`（跟官方旧版比）都要用它 ——
  *    作者的要求是"这里看到的标识就应该是点击缝入后看到的"，那就只能有一枚「改名」。 */
 function T_RENAMED(wasName, nm) {
     return { t: '改名', cls: 'yws-tag-renamed', note: '原名「' + wasName + '」→ 现在叫「' + nm + '」' };
@@ -9272,6 +7384,11 @@ function protectedPreviewRows(plan, previous) {
 function computeRows() {
     const cv = S.cardView;
     if (!cv || !cv.pack) return;
+    if (!window.__ywUpdaterCloud && loadUpdater) {
+        loadUpdater().then(ready => {
+            if (ready && window.__ywUpdaterCloud && S.cardView === cv) { computeRows(); renderAll(); }
+        });
+    }
     const mine = mineIndex();
     cv.mineName = mine ? mine.name : '';
     try {
@@ -9332,6 +7449,11 @@ function openInUpdater(id) {
        而商店里那条缓存横幅明明写着"离线时不能缝入"（承诺了却没在按钮上兑现）。
        现在四处用**同一句话**（与 resew/updateAllEntry 一字不差）；离线就**不开空更新器**。 */
     if (staleData()) { toast('warning', '离线：全文拉不到，缝不了。联网后刷新一次再来。'); return; }
+    if (!window.__ywUpdaterCloud && loadUpdater) {
+        const cv = S.cardView;
+        return loadUpdater().then(ok => { if (!ok) toast('warning','更新器加载失败，请再点一次重试。');
+            else if (window.__ywUpdaterCloud && S.cardView === cv && apiScopeCurrent(backendScope)) openInUpdater(cid); });
+    }
     const upd = (typeof window !== 'undefined') ? window.__ywUpdaterCloud : null;
     if (!upd || typeof upd.openStore !== 'function') {     // 更新器模块没加载：说人话 + 指路（不静默）
         toast('warning', '更新器模块没加载起来（刷新一下页面再点）。商店只负责挑包，"缝"那套界面在更新器里。');
@@ -9411,6 +7533,7 @@ async function updateAllEntry() {
     const list = updAllCards();
     if (!list.length) { toast('info', '现在没有"有更新"的卡。'); return; }
     if (staleData()) { toast('warning', '离线：全文拉不到，缝不了。联网后点右边那颗刷新再试。'); return; }
+    if (!window.__ywUpdaterCloud && loadUpdater) await loadUpdater();
     const upd = (typeof window !== 'undefined') ? window.__ywUpdaterCloud : null;
     if (!upd || typeof upd.openStoreBatch !== 'function') {
         toast('warning', '更新器这一版还没接上"一起挑"的入口（' + numOf(list.length) + ' 条有更新）—— 先在卡片上逐张点「缝入」；下一版更新器会把它们一次带过去。');
@@ -9567,48 +7690,7 @@ function resew(id) {
  *    "我哪几次缝过、当时是第几版"（只有本地记账知道这件事，后端不存中间版本）。
  *  ★T3 兜底：卡片不在本次列表里（`S.cards` 里找不到）时**不许把 rev 写成 1** —— 那会让
  *    `card.rev(3) > 记账 rev(1)` 永远成立 = 红点再也消不掉。这种情况**沿用上一次记的 rev**（拿不到就不动它）。 */
-function afterStitched(cardId, name, snap) {
-    try {
-        const id = String(cardId || '');
-        if (!id) return false;
-        const card = S.cards.find(c => String(c.id) === id) || null;
-        const st = getSettings().stitched || (getSettings().stitched = {});
-        const prev = st[id] || null;
-        /* ★★feedback11：**第三参 = 打开对比页那一刻的不可变 rev/fp 快照**（更新器在 `openStorePack()`
-           建会话时捕获，写盘成功后原样回传）。有它 ⇒ 记的是"这次真缝进去的那一版"，不是刷新后的最新 rev。
-           没它（老更新器 / 别的调用者）⇒ 沿用老口径记 rev，但打 `verified:false`：官方提醒**不认它**，
-           宁可继续 pending，也不把半路那版误当完成。 */
-        const snapRev = Math.max(0, Number(snap && snap.rev) || 0);
-        const snapFp = String((snap && snap.fp) || '');
-        const verified = snapRev > 0;
-        const revNow = verified ? snapRev : (card ? revOf(card) : (Number(prev && prev.rev) > 0 ? Number(prev.rev) : 0));
-        const fpNow = verified ? snapFp : (card && card.fp ? String(card.fp) : String((prev && prev.fp) || ''));
-        const hist = Array.isArray(prev && prev.hist) ? prev.hist.slice(-19) : [];
-        hist.push({ at: Date.now(), rev: revNow, name: String(name || '') });
-        st[id] = {
-            at: Date.now(), name: String(name || ''), fp: fpNow,
-            rev: revNow,                       // ★T3：红点只比这一个数（revNow < 卡片现在的 rev = 有更新）
-            verified: verified,                // ★feedback11：true 才代表"有打开对比时的快照"（官方提醒认它）
-            hist: hist.slice(-20),             // ★T2：缝入流水（「更新记录」面板用它）
-            kept: Math.max(0, Number(snap?.kept) || 0),
-        };
-        saveSettings();
-        /* ★feedback11：成功记账当场广播一次（首页把"官方更新"换成 done，不必等下一次 15 分钟轮询）。 */
-        emitOfficialUpdate(true);
-        S.notes = [st[id].kept ? '已处理：' + String(name || '') + '（保留或跳过 ' + st[id].kept + ' 项）' : '已缝入：' + String(name || '')];
-        S.lastSaved = String(name || '');        // 写盘在更新器里做，商店只记账（e2e 读它）
-        api.sew(id).then(() => { if (card) card.sews = (card.sews || 0) + 1; }).catch(() => { /* 计数失败不重要 */ });
-        S.view = 'main';
-        S.openId = '';                           // ★缝完把展开的那张收起来（回主列表时不该还摊着）
-        S.cardView = null;
-        S.openRows = {};
-        markRead();
-        renderAll();
-        refresh(true);
-        console.log('[条目商店] 已缝入「' + name + '」（卡片 ' + id + '）——预设是更新器写的，这里只记账');
-        return true;
-    } catch (e) { warn('缝入记账失败（预设已经写好了，不影响）', e); return false; }
-}
+
 // ---------------------------------------------------------------- 上传向导（三步）
 /* ================================================================ ★★W126-b（作者 2026-10-08 转来的用户报告 · 真 BUG）
    **「没取名就点上传 ⇒ 卡住」的修复：一条收口 + 三段引导**
@@ -10683,6 +8765,13 @@ function previewSrcOptionsHtml(p) {
 function openPseudoDetail() {
     const w = S.wiz;
     if (!w || !S.prev) return;
+    if (!window.__ywUpdaterCloud && loadUpdater) {
+        const prev = S.prev;
+        return loadUpdater().then(ok => {
+            if (!ok) toast('warning','更新器加载失败，请再点一次重试。');
+            else if (window.__ywUpdaterCloud && w === S.wiz && prev === S.prev) openPseudoDetail();
+        });
+    }
     const upd = (typeof window !== 'undefined') ? window.__ywUpdaterCloud : null;
     let pack = null;
     try { pack = buildPayload(); } catch (e) { toast('error', '还不能预览：' + e.message); return; }
@@ -13357,7 +11446,7 @@ async function credsRotate() {
             void loadMine().then(renderAll);
         } else {
             const s2 = getSettings();
-            s2.owner = next; _owner = next;
+            s2.owner = next; changeOwner(next);
             try { localStorage.setItem(OWNER_KEY, next); } catch (e) { }
             saveSettings();
             /* ★★W27-B4②：「下面这句只在 `moved>0` 时才会走到」（改前它在 `moved:0` 那一支里也说
@@ -13970,7 +12059,7 @@ function credImport(text, strict) {
         const v0 = cleanOwner(raw);
         if (!ownerOk(v0) || !OWNER_SAFE.test(v0)) { toast('warning', '这串看着不像凭据（长度或字符不对）—— 本地一个字节都没改，你原来那把照旧有效。'); return false; }
         if (cleanOwner(s.owner || '') === v0) { toast('info', '这串就是本机现在用的那把凭据 —— 不用再认领一次。'); return true; }
-        s.owner = v0; _owner = v0;
+        s.owner = v0; changeOwner(v0);
         try { localStorage.setItem(OWNER_KEY, v0); } catch (e) { }
         saveSettings();
         loadMine().then(() => renderAll());
@@ -14003,7 +12092,7 @@ function credImport(text, strict) {
     let gotOwner = false, gotSewn = 0;
     const owIn = cleanOwner(obj.owner || '');
     if (ownerOk(owIn) && cleanOwner(s.owner || '') !== owIn) {
-        s.owner = owIn; _owner = owIn; try { localStorage.setItem(OWNER_KEY, owIn); } catch (e) { } gotOwner = true;
+        s.owner = owIn; changeOwner(owIn); try { localStorage.setItem(OWNER_KEY, owIn); } catch (e) { } gotOwner = true;
     }
     if (obj.stitched && typeof obj.stitched === 'object' && !Array.isArray(obj.stitched)) {
         s.stitched = s.stitched || {};
@@ -14071,29 +12160,7 @@ async function loadPending(offset) {
 /** 问一次"开关开着没 + 待审几条"（**只有填了审核密钥才会发**）。
  *  ★失败**一律不弹窗**（它只是后台的一件事），但**不许假装"关着"**：标 `miss` + 记住状态码，
  *    界面上那一行如实说"这台后端还没有这个功能"/"密钥不认"（铁律 27：给人话，不静默、不白屏）。 */
-async function loadAwin(silent) {
-    const backendScope = apiScope();
-    if (!String(getSettings().reviewKey || '').trim()) { S.awin = null; updateCardTitle(); return null; }
-    try {
-        const r = await api.reviewAutoGet();
-        if (!apiScopeCurrent(backendScope)) return;
-        S.awin = {
-            on: r.on === true,                       // ★W78：只有这一位（"开着没"）；不再有 until/days/remain0
-            pendN: Math.max(0, Number(r.pendingTotal) || 0),
-            gotAt: Date.now(), miss: false, err: 0,
-        };
-    } catch (e) { if (!apiScopeCurrent(backendScope)) return;
-        const st = Number((e && e.status) || 0);
-        S.awin = {
-            on: false, gotAt: Date.now(), miss: true, err: st,
-            // 待审数**保留上一份**（拿不到开关 ≠ 待审队列没了；与 S.cards 那条"拉不到不许说没了"同一条纪律）
-            pendN: (S.awin && Number(S.awin.pendN)) || 0,
-        };
-        if (!silent && st && st !== 403 && st !== 404 && st !== 405) warn('问免审开关没成功（' + st + '）', e);
-    }
-    updateCardTitle();
-    return S.awin;
-}
+
 /** 开（`on === true`）/ 关（`on === false`）—— **只有他手点**才会走到这里；回执直接覆盖本地状态（不猜、不重算） */
 async function awinSet(on) {
     if (!String(getSettings().reviewKey || '').trim()) { toast('warning', '先填审核密钥 —— 免审只有余温本人能用（「📤 我的 → 🔌 连接」里那一格）'); return; }
@@ -15909,74 +13976,26 @@ function newestOfficialFull() {
      而作者要的提醒对"从来没缝过官方预设的人"也必须出现。
    ★为什么用 `rec.verified === false` 挡一道：旧版更新器回调没有第三参（没有"打开对比时那一刻的 rev/fp 快照"），
      那种记账**不能当作"缝到了当前 rev"**（可能缝的是半路那版）⇒ 继续 pending，等下一次带快照的成功缝入。 */
-function officialListReady() {
-    return !!(S.loaded && !S.cached && !S.cardsStale && !S.lastErr && S.online !== false);
-}
+
 /** 最新官方整份预设，我是否已经**成功缝到它当前这一版**（保守：旧回调/证据不足一律 false） */
-function officialStitchedDone(c) {
-    const rec = stitchedRec(c && c.id);
-    if (!rec) return false;
-    if (rec.verified === false) return false;          // ★旧回调（没有快照）不许当完成
-    const cardRev = revOf(c);
-    const recRev = Number(rec.rev) || 0;
-    if (recRev > 0) return recRev >= cardRev;           // 旧记录也按"当前卡身份 + rev"识别 done
-    /* 更老的记录连 rev 都没有：退回内容指纹（与 `cardHasUpdate()` 的老记账兜底同一口径）。 */
-    const recFp = String(rec.fp || '');
-    const cardFp = String((c && c.fp) || '');
-    if (recFp && cardFp) return recFp === cardFp;
-    /* hist 里若有 rev（T2 之后的流水），拿最后一条当证据 */
-    const hist = Array.isArray(rec.hist) ? rec.hist : [];
-    for (let i = hist.length - 1; i >= 0; i--) {
-        const r = Number(hist[i] && hist[i].rev) || 0;
-        if (r > 0) return r >= cardRev;
-    }
-    return false;
-}
+
 /** ★★feedback12（2026-11-13 · 作者最新纠正）：**官方更新补丁包** = 官方非整份预设的条目/补丁包。
  *  真实 `/list` 已证：官方补丁包的 kind 是 **`ywp-entry`**（partial / scope multi），
  *  另有一张 `ywp-preset` 是整份预设（可能长期不变，**不算更新提醒**）。
  *  口径（**不按标题字符串 / id 写死**）：`official && kind in ['ywp-entry','ywp-patch']`；
  *  剧场（ywp-play）/ 许愿（ywp-wish）/ 整份（ywp-preset）/ 用户上传（非 official）一律不算。 */
-function officialPatchCards() {
-    return (S.cards || []).filter(c => c && c.official
-        && (String(c.kind) === 'ywp-entry' || String(c.kind) === 'ywp-patch'));
-}
-function computeOfficialNotice(pending, ready) {
-    if (!pending.length) return { pending: false, ready, pendingCount: 0 };
-    const c = pending[0];
-    const notes = pending.map(card => [mdPlain(card.title), mdPlain(card.why)]
-        .map(text => text.replace(/\s+/g, ' ').trim()).filter(Boolean).join(' · ')).filter(Boolean);
-    return { pending: true, ready, cardId: String(c.id), rev: revOf(c), pendingCount: pending.length, notes };
-}
+
+
 /** ★★feedback11：**首页官方更新提醒的唯一出口**（主 index 的桥直接调它）。
  *  @returns {{pending:boolean, ready:boolean, cardId?:string, rev?:number, pendingCount?:number}}
  *    · `ready:false` = 这一刻的列表**不可信**（没拉到过 / 离线缓存 / 上次的旧列表 / 还在出错）——
  *      这时返回的是**上一次已知结果**（pending 原样保留），调用方据此决定"先别改显示 / 标一下"；
  *    · `ready:true` + `pending:false` = 可信地确认"最新官方预设已经缝到当前 rev"（或商店里没有官方整份预设）。 */
-export function getOfficialUpdateNotice() {
-    const ready = officialListReady();
-    if (ready) S.officialNotice = officialPatchCards()
-        .sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
-    // 云端失败时保留可信清单，仍承认刚刚成功存下的本机缝入记录。
-    const pending = (S.officialNotice || []).filter(card => !officialStitchedDone(card));
-    return computeOfficialNotice(pending, ready);
-}
+
 /** ★★feedback11：列表成功 / 成功缝入后广播（首页只重画，不再发查询 ⇒ 不会形成刷新死循环）。
  *  `force=true` = 这一次是"数据源真的变了"（列表成功 / afterStitched），必发一次；
  *  force=false 时同一个签名不重复打扰。 */
-function emitOfficialUpdate(force) {
-    const n = getOfficialUpdateNotice();
-    const sig = JSON.stringify([!!n.pending, !!n.ready, String(n.cardId || ''), Number(n.rev) || 0]);
-    if (!force && sig === S.officialNoticeSig) return n;
-    S.officialNoticeSig = sig;
-    try {
-        if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
-            const CE = (typeof CustomEvent !== 'undefined') ? CustomEvent : (window.CustomEvent || null);
-            if (CE) window.dispatchEvent(new CE('yw-store-official-update', { detail: n }));
-        }
-    } catch (e) { warn('广播官方更新提醒失败（不影响商店）', e); }
-    return n;
-}
+
 /** ★★feedback11：深链落到「官方条目」那一区 —— 用既有 `nearestScroller` 手工算 `scrollTop`
  *  （本文件明令不用 `scrollIntoView`：那会把整页甩到底部）。DOM 还没画出来时补一次 0ms 重试。 */
 function scrollToOfficialSection() {
@@ -16196,11 +14215,7 @@ async function downloadPresetOfCard(c, header) {
     const sel = await selectPresetNow(final);
     toast('success', sel.ok ? ('已导入并切到「' + final + '」，现在就能用') : ('已导入「' + final + '」——到酒馆的预设下拉里选它就能用'));
 }
-async function readFullPack(id) {
-    const r = await api.pack(id);           // ★轮5：带 client → 回来的 `liked` 也对
-    if (!r || !r.pack) throw new Error('服务端没给全文');
-    return r.pack;
-}
+
 
 // ---------------------------------------------------------------- ★P6「云端自动取回整份」：商店这一侧（功能已下线 · 2026-09-23 台账 §CY）
 // 原来这里还有一条链：商店页顶栏那颗「⬇ 检查更新（云端）」→ data-act="check-cloud" → cloudUpdateEntry()
@@ -16209,23 +14224,7 @@ async function readFullPack(id) {
 // ★保留下来的 registerStoreApiPortal()（紧跟在本段之后）：更新器**还在用**它 —— 缝完写盘成功后回商店记账
 //   走它的 `stitched`（preset-updater.js 的 notifyStoreStitched）；只读的 `list` / `pack` 也留着（e2e 在用）。
 /** 商店 → 更新器：把云端数据入口交出去（更新器不给它 HTTP 逻辑重复一遍） */
-function registerStoreApiPortal() {
-    try {
-        window.__ywStoreApi = {
-            base: STORE_API,
-            apiBase: apiBaseOf, apiEpoch: () => Number(S.apiEpoch) || 0,
-            list: () => api.list(0),                                  // 已上线卡片（含 official/kind/updatedAt/fp）
-            pack: (id) => readFullPack(id),                            // 某一张卡的全文（官方整份预设走它）
-            // ★P7（§15）：更新器把商店的包"缝"完（另存新名写盘成功）后回调这里——
-            //   商店只记账：已缝入标记 + 服务端 sews 计数 + 回主列表（§9 的"你缝过的这条变了"靠 stitched[].fp）
-            stitched: (cardId, name, snap) => afterStitched(cardId, name, snap),
-            /* ★★E1（plan §5.3【修正-附加①】）：portal 现有四个成员（list/pack/stitched/base）**一个都没动**，
-               这里只**追加**两个只读方法给更新器用（Wave E2 的"取用与缓存"靠它，商店这一侧不许再被改）。 */
-            bases: () => api.bases(),
-            basePack: (ver) => api.basePack(ver),
-        };
-    } catch (e) { warn('注册云端数据入口失败', e); }
-}
+
 
 // ---------------------------------------------------------------- 调试出口（e2e 全靠它，别删）
 /** ★W21B：**给工具箱用的一个窄出口** —— 「小剧场收藏」那颗按钮（index.js）只调它，别的什么都不碰。
@@ -16344,7 +14343,7 @@ export function initStoreDebug() {
              所以这几个函数原样出口，探针只负责把 fetch 桩换成一个记账的假后端。 */
         buildWizardEntries, pickerHideDisabled, myColorsNow, pushMyProfile, pullMyProfile,
         // ★轮5 点赞：e2e 要能读"我是谁"、要能模拟"换一个 client"（同一个浏览器换身份 → liked 归零）
-        clientId, setClient: (v) => { _client = String(v || ''); try { localStorage.setItem(CLIENT_KEY, _client); } catch (e) { } },
+        clientId, setClient: (v) => { changeClient(String(v || '')); try { localStorage.setItem(CLIENT_KEY, _client); } catch (e) { } },
         likeCard, syncLikeUi, likeButtons: () => [...document.querySelectorAll('#kimi_presetstore_body [data-act="like"]')],
         newestOfficialFull, selectPresetNow,            // P5：给 e2e 读"挑的是哪张卡 / 有没有切成当前预设"
         /* ★★W59（第 1 组）：**"看过 ⇒ 变暗"那一条链的同一份口径出口** ——
@@ -16559,3 +14558,5 @@ export function bindStoreEvents(m) {
     bindPaint();
     bindThemeFollow();     // ★P2-8：换主题 → 重算标题色兜底（只挂一次，document 级）
 }
+
+attachStore({ renderAll, paintStatusLine, repaintComments, repaintRepList, repJump, syncMyColorRow });

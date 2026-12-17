@@ -55,7 +55,7 @@
  *  旧版逐帧 PNG / WebM 素材不再由本运行时加载；清单缺失时只显示 CSS 火种占位，不混用旧人物。
  */
 
-export const COMPANION_VERSION = '1.3.4';
+export const COMPANION_VERSION = '1.3.5';
 
 export const COMPANION_DEFAULTS = Object.freeze({
     enabled: true,
@@ -1387,8 +1387,24 @@ export function createCompanion(options = {}) {
         state.nextBlinkAt = now() + (min + Math.random() * (max - min)) * 1000;
     }
 
+    // Do not fetch an atlas for a disabled companion. Start once on first enable.
+    let requested = false;
+    function ensureClassic() {
+        if (requested || !state.enabled || state.disposed) return;
+        requested = true;
+        loadManifest().then(manifest => {
+            if (state.disposed) return;
+            if (!state.enabled || !manifest) requested = false;
+            if (state.enabled) onManifestReady(manifest);
+        }).catch(() => {
+            requested = false;
+            if (!state.disposed && state.enabled) onManifestReady(null);
+        });
+    }
+
     function playRest() {
         if (!state.started || state.disposed || !state.enabled) return;
+        ensureClassic();
         state.sequence = null;
         const kind = restKind();
         state.restKind = kind;
@@ -2395,7 +2411,6 @@ export function createCompanion(options = {}) {
             if (state.enabled) playRest();
             else { stopRaf(); state.phase = 'disabled'; setRootAttrs(); }
             notify('start');
-            loadManifest().then(onManifestReady).catch(() => onManifestReady(null));
         } catch (e) {
             mediaError('伴侣启动失败: ' + (e && e.message ? e.message : e));
         }
@@ -2437,9 +2452,7 @@ export function createCompanion(options = {}) {
         }
         applySettingsChange(prev, next);
         syncSettingsPanel();
-        if (state.manifestFailed && state.enabled) {
-            loadManifest().then(onManifestReady).catch(() => onManifestReady(null));
-        }
+        if (state.manifestFailed && state.enabled) ensureClassic();
         return state.api;
     }
 

@@ -154,24 +154,7 @@ const PROMPT_CONTENT_DRAFT_LIMIT = 24;
 const THEATER_CHILD_SET = new Set(THEATER_CHILDREN);
 const FIXED_SET = new Set(FIXED_SHORTCUT_IDS);
 const KNOWN_ID_SET = new Set(ALL_KNOWN_IDS);
-const reservedAliasIds = new Map(STORE_PROMPT_ALIASES.map(alias => [alias.actual, alias.canonical]));
-function comparablePromptName(name) {
-  const trimmed = name.trim();
-  return trimmed.slice(emojiPrefix(trimmed).length).replace(/\s+/gu, '');
-}
-const canonicalByExactName = new Map();
-const canonicalByPlainName = new Map();
-function indexPromptName(index, key, id) {
-  if (key && (!index.has(key) || index.get(key) !== id)) index.set(key, index.has(key) ? null : id);
-}
-for (const id of ALL_KNOWN_IDS) {
-  const names = [PROMPT_NAMES[id], OFFICIAL_NAME_VARIANTS[id]].map(name => name?.trim());
-  for (const name of new Set(names)) {
-    if (!name) continue;
-    indexPromptName(canonicalByExactName, name, id);
-    indexPromptName(canonicalByPlainName, comparablePromptName(name), id);
-  }
-}
+import { createOrderReader } from './panel-loader.js?b=1.46.606';
 const NON_TOGGLE_ID_SET = new Set(['main','nsfw','jailbreak','chatHistory','worldInfoBefore','worldInfoAfter','personaDescription','charDescription','charPersonality','scenario','dialogueExamples','enhanceDefinitions']);
 /* 工具箱 flag 控件：只认显式白名单；它们不是预设条目，不进入 prompt_order。 */
 const TOOLBOX_FLAG_SET = new Set(TOOLBOX_FLAG_KEYS);
@@ -2455,96 +2438,9 @@ export function createPresetControls(deps = {}) {
     return { ...saved, sections: outSections, removedControls: [...removedRefs] };
   }
 
-  const bodyIdCache = new WeakMap();
-  function officialBodyId(prompt) {
-    const content = prompt.content;
-    if (typeof content !== 'string' || !content || typeof deps.sha256 !== 'function') return null;
-    const cached = bodyIdCache.get(prompt);
-    if (cached && cached.content === content) return cached.id;
-    const digest = deps.sha256(content.replace(/\r\n?/g, '\n').trim());
-    const id = OFFICIAL_BODY_IDS[digest] || null;
-    bodyIdCache.set(prompt, { content, id });
-    return id;
-  }
-
+  const readOrder = createOrderReader(deps);
   function buildModel() {
-    const oai = safeCall(deps.getOaiSettings, null);
-    const scenario = findScenario(oai);
-    const orderMap = scenarioOrderMap(scenario);
-    const rawToggles = safeCall(deps.readToggles, null);
-    const settings = readSettings();
-    const name = text(safeCall(deps.getCurrentPresetName, '') || '').trim();
-    const toggles = Object.create(null);
-
-    if (isPlainObject(rawToggles)) {
-      for (const id of Object.keys(rawToggles)) {
-        if (!hasOwn(orderMap, id)) continue;          // 只认 100001 这一组里的条目
-        if (typeof rawToggles[id] === 'boolean') toggles[id] = rawToggles[id];
-      }
-    }
-    for (const id of Object.keys(orderMap)) {
-      if (!hasOwn(toggles, id)) toggles[id] = orderMap[id];
-    }
-
-    let prompts = null;
-    try {
-      prompts = oai && Array.isArray(oai.prompts) ? oai.prompts : null;
-    } catch (e) { prompts = null; }
-    const promptById = new Map();
-    if (prompts) {
-      for (const prompt of prompts) {
-        if (prompt && typeof prompt.identifier === 'string') promptById.set(prompt.identifier, prompt);
-      }
-    }
-
-    const actualIds = Object.create(null);
-    const promptIdCounts = new Map(), orderIdCounts = new Map(), namedMatches = new Map();
-    for (const prompt of prompts || []) {
-      if (!prompt || typeof prompt.identifier !== 'string') continue;
-      promptIdCounts.set(prompt.identifier, (promptIdCounts.get(prompt.identifier) || 0) + 1);
-      const exactName = typeof prompt.name === 'string' ? prompt.name.trim() : '';
-      const plainName = comparablePromptName(exactName);
-      const nameIndex = canonicalByExactName.has(exactName) ? canonicalByExactName : canonicalByPlainName;
-      const key = nameIndex === canonicalByExactName ? exactName : plainName;
-      const nameId = nameIndex.get(key);
-      const bodyId = KNOWN_ID_SET.has(prompt.identifier) ? null : officialBodyId(prompt);
-      // 名称与正文指向不同条目，或名称自身有歧义：两边都不按弱线索绑定。
-      if (bodyId && nameIndex.has(key) && bodyId !== nameId) {
-        if (nameId) namedMatches.set(nameId, null);
-        namedMatches.set(bodyId, null);
-        continue;
-      }
-      const canonical = nameId || bodyId;
-      if (canonical) namedMatches.set(canonical, namedMatches.has(canonical) ? null : prompt);
-    }
-    for (const row of Array.isArray(scenario?.order) ? scenario.order : []) {
-      if (row && typeof row.identifier === 'string') orderIdCounts.set(row.identifier, (orderIdCounts.get(row.identifier) || 0) + 1);
-    }
-    const claimed = new Set();
-    function bindFallback(canonical, prompt) {
-      if (promptById.has(canonical) || orderIdCounts.has(canonical)) return false;
-      if (!prompt || !isOrdinaryPrompt(prompt)) return false;
-      const actual = prompt.identifier;
-      const aliasOwner = reservedAliasIds.get(actual);
-      if (aliasOwner && aliasOwner !== canonical) return false;
-      if (KNOWN_ID_SET.has(actual) || claimed.has(actual) || promptIdCounts.get(actual) !== 1
-        || orderIdCounts.get(actual) !== 1 || !hasOwn(orderMap, actual)) return false;
-      actualIds[canonical] = actual;
-      claimed.add(actual);
-      promptById.set(canonical, prompt);
-      orderMap[canonical] = orderMap[actual];
-      toggles[canonical] = toggles[actual];
-      return true;
-    }
-    // 已核别名仍按编号优先；同名副本不遮住这条已经确认的身份。
-    for (const alias of STORE_PROMPT_ALIASES) {
-      const prompt = promptById.get(alias.actual);
-      if (prompt && String(prompt.name || '').trim() === alias.name.trim()) bindFallback(alias.canonical, prompt);
-    }
-    // 对唯一且有效的候选绑定当前编号；重复、冲突或缺少顺序时不猜。
-    for (const [canonical, prompt] of namedMatches) {
-      if (prompt) bindFallback(canonical, prompt);
-    }
+    const {oai,scenario,orderMap,rawToggles,settings,name,toggles,promptById,actualIds} = readOrder();
     const wordPrompt = promptById.get(LENGTH_PROMPT_ID) || null;
     let wordState = 'missing';
     let wordValue = null;
