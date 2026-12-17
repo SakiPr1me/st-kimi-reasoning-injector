@@ -188,7 +188,7 @@ function ywEnsureSwipesFallback(message) {
 
 import { setTranslator } from "./locale-bridge.js?b=1.46.601";
 setTranslator(t);
-const PLUGIN_VERSION = '1.46.604';
+const PLUGIN_VERSION = '1.46.605';
 const { RegexProvider, runRegexScript } = ST_Regex;
 console.log("[余温工具箱] v" + PLUGIN_VERSION + " 已加载（中/英/韩；兼容 ST 1.13 起（1.13.0 / 1.13.5 / 1.14.0 / …/ 1.19 逐档实证可加载，见 W142）× 旧WebView；标签修复拆分 tag-fixer.js）");
 const extensionName = "kimi_reasoning_injector";
@@ -4765,95 +4765,173 @@ function glideChapterSwitch(bar, applyBarState) {
     }
 }
 
-let activeChapterSpace = null;
+// Only a bar inside the viewport may keep its existing chapter frames laid out.
+// Reuse the original browsing context. The helper alone measures the inner page.
+const ywPageBars = new WeakMap();
+const ywVisibleBooks = new Set();
+const ywFrameSizes = new WeakMap();
+let ywWarmBook = null;
+const ywPageObserver = typeof IntersectionObserver === 'function' &&
+    globalThis.CSS?.supports?.('selector(details::details-content)') ? new IntersectionObserver(entries => {
+        for (const {target,isIntersecting,intersectionRect} of entries) {
+            const book = ywPageBars.get(target);
+            if (!book) continue;
+            if (isIntersecting && target.isConnected && intersectionRect.height > 0) ywVisibleBooks.add(book);
+            else ywVisibleBooks.delete(book);
+        }
+        if (!ywVisibleBooks.has(ywWarmBook)) ywChooseBook(ywVisibleBooks.values().next().value);
+    },{threshold:[0,0.01]}) : null;
+function ywChooseBook(book) {
+    if (book === ywWarmBook) return;
+    ywWarmBook?.cool();
+    ywWarmBook = book || null;
+    ywWarmBook?.schedule();
+}
+function mountPageCache(view) {
+    if (!ywPageObserver || ywPageBars.has(view.bar)) return;
+    const panels = view.folioNodes.filter(panel=>view.panelSet.has(panel));
+    if (!panels.length) return;
+    let task = 0;
+    const lifetime = new AbortController(), signal = lifetime.signal;
+    const book = {
+        disconnect() { lifetime.abort(); },
+        schedule() {
+            if (task || ywWarmBook !== book || signal.aborted) return;
+            task = requestAnimationFrame(() => {
+                task = 0;
+                if (signal.aborted || ywWarmBook !== book || !view.bar.isConnected) return;
+                // One existing frame per paint, at most four panels. The helper can
+                // measure its own body once, even before the first tab selection.
+                let count = panels.filter(p=>p.hasAttribute('data-yw-warm')).length;
+                if (count >= 4) return;
+                for (const panel of panels) {
+                    if (panel.hasAttribute('data-yw-warm') || !panel.isConnected) continue;
+                    const frame = panel.querySelector('iframe');
+                    if (!frame || !frame.contentWindow) continue;
+                    panel.setAttribute('data-yw-warm','');
+                    if (++count < 4) book.schedule();
+                    break;
+                }
+            });
+        },
+        cool() {
+            cancelAnimationFrame(task);
+            task = 0;
+            for (const panel of panels) panel.removeAttribute('data-yw-warm');
+        }
+    };
+    ywPageBars.set(view.bar,book);
+    ywPageObserver.observe(view.bar);
+    // Host frames may arrive after the markdown render pass.
+    for (const panel of panels) panel.addEventListener('load',event=>{
+        if (event.target.tagName === 'IFRAME') {
+            ywFrameSizes.delete(event.target);
+            book.schedule();
+        }
+    },{capture:true,signal});
+    signal.addEventListener('abort',()=>{
+        ywPageObserver.unobserve(view.bar);
+        ywPageBars.delete(view.bar);
+        ywVisibleBooks.delete(book);
+        if (ywWarmBook === book) ywChooseBook(ywVisibleBooks.values().next().value);
+        for (const panel of panels) {
+            for (const frame of panel.querySelectorAll('iframe')) ywFrameSizes.delete(frame);
+        }
+    },{once:true});
+}
+
+// Snapshot only pixel heights already supplied by the host. On a transient
+// reset the last height can reserve space until the helper writes a new size.
+function ywPageHeightHints(body, width) {
+    const hints = [];
+    for (const frame of body.querySelectorAll('details[data-yw-leaf]:is(.yw-end,.custom-yw-end) iframe')) {
+        const h = frame.style.height;
+        if (/^\d+(?:\.\d+)?px$/.test(h) && parseFloat(h)>0) {
+            ywFrameSizes.set(frame,{width,height:h});
+        } else if (!h || h === '0px') {
+            const last = ywFrameSizes.get(frame);
+            if (last?.width === width && !frame.style.minHeight) hints.push([frame,last.height]);
+        }
+    }
+    return hints;
+}
+function ywReserveFrame(frame,height,signal) {
+    if (!frame.closest('details[open]') || signal.aborted) return;
+    frame.style.minHeight = height;
+    let timer;
+    function clear() {
+        clearTimeout(timer);
+        signal.removeEventListener('abort',clear);
+        if (frame.style.minHeight === height) frame.style.removeProperty('min-height');
+    }
+    signal.addEventListener('abort',clear,{once:true});
+    timer = setTimeout(clear,180);
+}
+
+// Before closing a large panel, reserve only enough of the message to keep
+// the scroll range valid. One read phase, no post-toggle geometry queries.
+let ywChapterLock = null;
 function switchChapterPage(bar, update, signal) {
     const chat = bar.closest('#chat');
     const body = bar.closest('.mes_text');
-    const top = bar.getBoundingClientRect().top;
-    // Reuse existing space node on the SAME body to avoid remove+append scrollbar flicker & MutationObserver churn!
-    let reusedSpace = null;
-    if (activeChapterSpace && activeChapterSpace.body === body && activeChapterSpace.el?.isConnected) {
-        reusedSpace = activeChapterSpace.el;
-        activeChapterSpace.keep = true;
-    }
-    releaseChapterPosition?.();
-    if (!chat || !chat.clientHeight || chat.scrollHeight <= chat.clientHeight) {
-        reusedSpace?.remove();
-        return update();
-    }
-    const events = new AbortController();
-    let holding = true;
-    let space = reusedSpace;
-    let adjustRaf = 0;
-    const spaceHandle = { body, el: space, keep: false };
-    activeChapterSpace = spaceHandle;
-    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(scheduleAdjust) : {observe(){},disconnect(){}};
-    const timer = setTimeout(release, 1000);
-    function stop() {
-        clearTimeout(timer);
-        if (adjustRaf) { cancelAnimationFrame(adjustRaf); adjustRaf = 0; }
-        observer.disconnect();
-        events.abort();
-        signal.removeEventListener('abort', stop);
-        if (!spaceHandle.keep) space?.remove();
-        if (activeChapterSpace === spaceHandle) activeChapterSpace = null;
-        releaseChapterPosition = null;
-    }
-    function release() {
-        holding = false;
-        if (!space) stop();
-    }
-    function scheduleAdjust() {
-        if (adjustRaf) return;
-        adjustRaf = requestAnimationFrame(() => {
-            adjustRaf = 0;
-            adjust();
-        });
-    }
-    function adjust() {
-        if (!bar.isConnected || !chat.contains(bar)) return stop();
-        const curTop = holding ? bar.getBoundingClientRect().top : top;
-        const drift = holding ? curTop - top : 0;
-        const target = chat.scrollTop + drift;
-        const spaceH = space?.offsetHeight || 0;
-        const limit = chat.scrollHeight - chat.clientHeight - spaceH;
-        const needed = Math.ceil(target - limit);
-        let spaceMutated = false;
-        if (needed > 0) {
-            if (!space) {
-                space = document.createElement('div');
-                space.setAttribute('aria-hidden', 'true');
-                body.append(space);
-                spaceHandle.el = space;
-                spaceMutated = true;
-            }
-            if (spaceH !== needed) {
-                space.style.height = needed + 'px';
-                spaceMutated = true;
-            }
-        } else if (space) {
-            space.remove();
-            space = null;
-            spaceHandle.el = null;
-            spaceMutated = true;
-            if (!holding) return stop();
-        }
-        const finalDrift = spaceMutated && holding ? bar.getBoundingClientRect().top - top : drift;
-        if (holding && Math.abs(finalDrift) > .5) {
-            chat.scrollTo({ top: target, behavior: 'instant' });
-        }
-    }
-    releaseChapterPosition = stop;
-    signal.addEventListener('abort', stop, { once: true });
-    for (const event of ['wheel', 'touchstart', 'pointerdown', 'keydown']) {
-        document.addEventListener(event, release, { capture: true, passive: true, once: true, signal: events.signal });
-    }
-    chat.addEventListener('scroll', scheduleAdjust, { passive: true, signal: events.signal });
+    if (!chat || !body || signal.aborted) return update();
+    const box = body.getBoundingClientRect();
+    const top = chat.scrollTop;
+    const slack = Math.max(0,chat.scrollHeight-chat.clientHeight-top);
+    const style = getComputedStyle(body);
+    const boxExtras = style.boxSizing === 'border-box' ? 0 :
+        ['paddingTop','paddingBottom','borderTopWidth','borderBottomWidth'].reduce((sum,p)=>sum+(parseFloat(style[p])||0),0);
+    // A trailing margin or SVG overflow can disappear on close. Do not count
+    // those pixels as reliable scroll range at the end of the chat.
+    const edge = chat.getBoundingClientRect().top + chat.clientTop + chat.clientHeight;
+    const lastRow = body.closest('.mes')?.nextElementSibling == null;
+    const available = lastRow ? Math.max(0,box.bottom-edge) : slack;
+    const height = Math.ceil(box.height - boxExtras - available);
+    const min = parseFloat(style.minHeight) || 0;
+    const book = ywPageBars.get(bar);
+    const hints = bar.matches('.yw-folio') ? ywPageHeightHints(body,box.width) : [];
+    const prior = ywChapterLock;
+    // Preserve the drawing's complete transition and its return animation.
     update();
-    // Run initial adjust SYNCHRONOUSLY before first paint (now < 1ms with On-Demand CSS) so scrollbar NEVER flashes on Frame 0!
-    adjust();
-    if (!events.signal.aborted) observer.observe(body);
+    if (book && ywVisibleBooks.has(book)) ywChooseBook(book);
+    for (const [frame,h] of hints) ywReserveFrame(frame,h,signal);
+    if (prior?.body !== body) prior?.stop();
+    if (top <= 0 || height <= 0) { releaseChapterPosition?.(); return; }
+    if (ywChapterLock?.body === body) { ywChapterLock.set(height,top); return; }
+    const original = body.style.getPropertyValue('min-height');
+    const priority = body.style.getPropertyPriority('min-height');
+    let lastTop = top, reserved = 0, applied = '';
+    const events = new AbortController();
+    const opts = {passive:true,signal:events.signal};
+    function stop() {
+        events.abort();
+        signal.removeEventListener('abort',stop);
+        if (applied && body.style.minHeight===applied) {
+            if (original) body.style.setProperty('min-height',original,priority);
+            else body.style.removeProperty('min-height');
+        }
+        if (ywChapterLock?.body===body) { ywChapterLock=null; releaseChapterPosition=null; }
+    }
+    function set(h,y) {
+        if (h<=min || y<=0 || !body.isConnected) return stop();
+        lastTop=y;
+        reserved=h;
+        const px=h+'px';
+        if (px!==applied) { applied=px; body.style.setProperty('min-height',px,priority); }
+    }
+    ywChapterLock = {body,set,stop};
+    releaseChapterPosition = stop;
+    signal.addEventListener('abort',stop,{once:true});
+    window.addEventListener('resize',stop,opts);
+    chat.addEventListener('scroll',()=>{
+        const y=chat.scrollTop;
+        if (y < lastTop) set(Math.ceil(reserved-(lastTop-y)),y);
+        else if (y>lastTop+1) stop();
+    },opts);
+    set(height,top);
 }
+
+
 const playHeaders = { extra: 2958753588, theater: 3114580899 };
 // Match only the V1210 wrappers. Keep the HTML in its original renderer's code fence.
 function formatChapterPlays(text) {
@@ -5239,7 +5317,10 @@ function paintChapter(body, finished = false) {
             });
         });
         for (const [key, group] of groups) {
-            for (const panel of group) panel.open = key === view.selected;
+            for (const panel of group) {
+                const selected = key === view.selected;
+                if (panel.open !== selected) panel.open = selected;
+            }
         }
         for (const reflect of reflectButtons) reflect();
     }
@@ -5294,7 +5375,7 @@ function paintChapter(body, finished = false) {
         
         function reflect() {
             const active = items.some(panel => panel.open);
-            button.setAttribute('aria-expanded', String(active));
+            if (button.getAttribute('aria-expanded') !== String(active)) button.setAttribute('aria-expanded', String(active));
             bar.querySelector('.spot.s' + slot)?.classList.toggle('on', active);
         }
         for (const panel of items) {
@@ -5348,6 +5429,8 @@ function paintChapter(body, finished = false) {
     };
     function suspend() {
         inRange = false; stamp = '';
+        ywPageBars.get(bar)?.disconnect();
+        if (ywChapterLock?.body===body) ywChapterLock.stop();
         ywRelease(view);
         view.paint?.abort();
         if (!painted) return;
@@ -5357,10 +5440,10 @@ function paintChapter(body, finished = false) {
     }
     view.syncArt();
     view.visibility = {
-        disconnect() { ywNearFloors?.unobserve(body); },
+        disconnect() { ywNearFloors?.unobserve(body); ywPageBars.get(bar)?.disconnect(); },
         change(near) {
             if (controller.signal.aborted) return;
-            if (near && !inRange) { inRange=true; view.syncArt(); }
+            if (near && !inRange) { inRange=true; mountPageCache(view); view.syncArt(); }
             else if (!near && inRange) suspend();
         }
     };
@@ -14459,10 +14542,10 @@ const KIMI_SETTINGS_CSS = `
     pointer-events:none;
 }
 #chat .mes_text .yw-folio .yw-sail {transition:transform .85s cubic-bezier(.3,0,.25,1)}
-#chat .mes_text .yw-folio[data-active="0"] {--port:49px;--height:var(--y0)}
-#chat .mes_text .yw-folio[data-active="1"] {--port:149px;--height:var(--y1)}
-#chat .mes_text .yw-folio[data-active="2"] {--port:249px;--height:var(--y2)}
-#chat .mes_text .yw-folio[data-active="3"] {--port:349px;--height:var(--y3)}
+#chat .mes_text .yw-folio[data-active="0"] .yw-roamer {--port:49px;--height:var(--y0)}
+#chat .mes_text .yw-folio[data-active="1"] .yw-roamer {--port:149px;--height:var(--y1)}
+#chat .mes_text .yw-folio[data-active="2"] .yw-roamer {--port:249px;--height:var(--y2)}
+#chat .mes_text .yw-folio[data-active="3"] .yw-roamer {--port:349px;--height:var(--y3)}
 #chat .mes_text .yw-folio[data-active="-1"] .yw-roamer {opacity:0}
 #chat .mes_text .yw-folio:is([data-active="0"],[data-active="2"]) .yw-sail{transform:rotate(-9deg)}
 #chat .mes_text .yw-folio:is([data-active="1"],[data-active="3"]) .yw-sail{transform:rotate(12deg)}
@@ -16064,6 +16147,19 @@ const KIMI_SETTINGS_CSS = `
 #chat#chat .mes_text :is(.yw-front-darkroom,.custom-yw-front-darkroom) :is(.yw-sc-art,.custom-yw-sc-art) .yw-mini-plate{left:auto!important;right:6px!important;top:1px!important;width:66px!important;height:34px!important}
 #chat .mes[data-yw-fold^="darkroom"] .mes_text details:is(.ywcot,.custom-ywcot)>summary.yw-has-symbol .yw-mini-symbol{order:1;margin-inline-start:4px}
 @keyframes ywLeafOpen {from{opacity:.38}}
+/* Keep the existing browsing context at its real width. Closed panels remain
+   clipped, unfocusable and outside hit testing. The host still owns iframe height. */
+@supports selector(details::details-content) {
+    #chat .mes_text details[data-yw-leaf][data-yw-warm]:not([open]) {
+        display:block!important;height:0!important;min-height:0!important;
+        overflow:clip!important;visibility:hidden!important;pointer-events:none!important;
+        border:0!important;padding:0!important;animation:none!important;
+    }
+    #chat .mes_text details[data-yw-leaf][data-yw-warm]:not([open])::details-content {
+        content-visibility:visible!important;visibility:hidden!important;
+    }
+}
+
 @keyframes ywSerpent{0%{opacity:.4;stroke-dashoffset:100}65%{opacity:1}100%{opacity:.68;stroke-dashoffset:0}}
 @keyframes yw-petal-fall{0%{opacity:0;transform:translate(-20px,-14px)}30%{opacity:1}100%{transform:translate(23px,18px) rotate(130deg);opacity:.25}}
 @keyframes yw-arrive {0%{opacity:0;transform:translateY(3px) scale(.76)}70%{transform:translateY(-1px) scale(1.08)}100%{opacity:1;transform:none}}
