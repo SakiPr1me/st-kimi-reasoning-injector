@@ -188,7 +188,7 @@ function ywEnsureSwipesFallback(message) {
 
 import { setTranslator } from "./locale-bridge.js?b=1.46.601";
 setTranslator(t);
-const PLUGIN_VERSION = '1.46.603';
+const PLUGIN_VERSION = '1.46.604';
 const { RegexProvider, runRegexScript } = ST_Regex;
 console.log("[余温工具箱] v" + PLUGIN_VERSION + " 已加载（中/英/韩；兼容 ST 1.13 起（1.13.0 / 1.13.5 / 1.14.0 / …/ 1.19 逐档实证可加载，见 W142）× 旧WebView；标签修复拆分 tag-fixer.js）");
 const extensionName = "kimi_reasoning_injector";
@@ -3959,24 +3959,31 @@ const ywCompactDanmaku = `
     overflow:hidden; text-indent:-100vw; white-space:nowrap;
 }
 @media (max-width: 540px), (pointer: coarse) {
-    body .dmk-wrap { font-size:clamp(11.5px,.79em,15px); line-height:1.72 }
-    .pv-panel .pv-dmk { font-size:.95em; line-height:1.72 }
-    .dmk-wrap .dmk-inner, .pv-panel .pv-dmk { display:block }
-    .dmk-wrap .dmk-line, .pv-dmk .pv-dmk-line {
-        display:block; text-align:center; text-wrap:pretty; text-indent:0; padding-inline:0;
-        overflow-wrap:anywhere; white-space:normal;
+    body .dmk-wrap {font-size:clamp(11.5px,.79em,15px);padding:3px 4px 7px}
+    .pv-panel .pv-dmk {font-size:.95em}
+    .dmk-wrap .dmk-inner, .pv-panel .pv-dmk {
+        display:block; text-align:start; line-height:1.7;
+        --dmk-name:color-mix(in srgb,var(--accent,var(--SmartThemeQuoteColor,currentColor)) 55%,currentColor);
     }
-    .pv-dmk .pv-dmk-line + .pv-dmk-line { margin-top:.45em }
-    .dmk-line .dmk-user, .pv-dmk-line .pv-dmk-u {
-        display:inline; white-space:normal; font-size:.91em; letter-spacing:.025em;
+    .dmk-wrap .dmk-inner .dmk-line, .pv-panel .pv-dmk .pv-dmk-line {
+        display:block; padding:7px 0; margin:0; border:0;
+        text-align:start; text-indent:0; white-space:normal;
+        overflow-wrap:anywhere; text-wrap:pretty; line-break:strict;
+    }
+    .dmk-wrap .dmk-line + .dmk-line, .pv-dmk .pv-dmk-line + .pv-dmk-line {
+        border-top:1px solid color-mix(in srgb,currentColor 9%,transparent);
+    }
+    .dmk-wrap .dmk-line .dmk-user, .pv-panel .pv-dmk-line .pv-dmk-u {
+        display:inline; white-space:normal; color:var(--dmk-name);
+        font:500 .92em/1.5 system-ui,sans-serif; letter-spacing:.015em;
     }
     .dmk-line .dmk-star, .pv-dmk-line .pv-dmk-s {
         display:inline-block; position:static; translate:none; vertical-align:middle;
-        margin:0 6px; font-size:0; text-indent:0;
+        margin:0 6px; font-size:0; text-indent:0; opacity:.65;
         width:3px; height:3px; border:0; border-radius:50%; transform:none;
-        outline:none; box-shadow:none; clip-path:none; background:var(--bronze,currentColor);
+        outline:none; box-shadow:none; clip-path:none; background:var(--dmk-name);
     }
-    .dmk-line .dmk-text { display:inline }
+    .dmk-line .dmk-text {display:inline}
 }
 `;
 const chapterCss = `<style>
