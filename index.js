@@ -22,7 +22,7 @@ import { nsfwInit, buildInjection as nsfwBuildInjection, nsfwParse, nsfwApply, n
 import { oai_settings } from "../../../openai.js";  
 import { createCustomModelManager } from './custom-models.js?b=v1.0.9';
 import { createSchemeSwitcher } from './scheme-api.js?b=v1.0.0';
-import { createSelfUpdater } from './self-update.js?b=v1.0.0';
+import { createSelfUpdater } from './self-update.js?b=v1.0.1';
 import { createControlCenter } from './control-center.js?b=v1.3.41';
 import { createHistoryAccess, createHistoryEditor, historyMarkdown } from './history-editor.js?b=v1.0.6';
 import { createPresetControls, deferCard } from './panel-loader.js?b=1.46.606';
@@ -189,7 +189,7 @@ function ywEnsureSwipesFallback(message) {
 
 import { setTranslator } from "./locale-bridge.js?b=1.46.601";
 setTranslator(t);
-const PLUGIN_VERSION = '1.46.608';
+const PLUGIN_VERSION = '1.46.609';
 const { RegexProvider, runRegexScript } = ST_Regex;
 console.log("[余温工具箱] v" + PLUGIN_VERSION + " 已加载（中/英/韩；兼容 ST 1.13 起（1.13.0 / 1.13.5 / 1.14.0 / …/ 1.19 逐档实证可加载，见 W142）× 旧WebView；标签修复拆分 tag-fixer.js）");
 const extensionName = "kimi_reasoning_injector";
@@ -3893,7 +3893,7 @@ function markContentParagraphs(html, context) {
     const message = ST_Script.chat?.[context.messageId];
     if (message?.is_system || message?.is_user || message?.extra?.type === 'narrator') return html;
     const marker = '<span class="yw-indent" aria-hidden="true"></span>';
-    const blocks = /^(?:blockquote|pre|code|table|ul|ol|h[1-6]|details|div|aside|section|figure|style|script|textarea|button|summary|svg|iframe|think|thinking|thought|reasoning|ywcot)$/;
+    const blocks = /^(?:blockquote|pre|code|table|ul|ol|h[1-6]|details|div|center|aside|section|figure|style|script|textarea|button|summary|svg|iframe|think|thinking|thought|reasoning|ywcot)$/;
     const cotCodeBlocks = /^(?:details|pre|code|textarea|style|script|think|thinking|thought|reasoning|ywcot)$/;
     const tokens = /<!--[\s\S]*?-->|<(\/?)([a-z][\w:-]*)(?:[^<>"']|"[^"]*"|'[^']*')*>|[^<]+|</gi;
     const excluded = [];
@@ -3908,6 +3908,7 @@ function markContentParagraphs(html, context) {
             if (!closing && name === 'code' && !excluded.length) atStart = false;
             if (closing) {
                 if (excluded.at(-1) === name) excluded.pop();
+                if (!excluded.length && inStory && name !== 'code') atStart = true;
             } else if (!token.endsWith('/>')) excluded.push(name);
             return token;
         }
@@ -3921,15 +3922,18 @@ function markContentParagraphs(html, context) {
         }
         if (excluded.length) return token;
         if (!inStory) return token;
-        if (name === 'p' || name === 'br') {
-            atStart = !closing;
+        if (name === 'p' || name === 'br' || name === 'hr') {
+            atStart = true;
             return token;
         }
         if (!atStart || closing || !token.trim()) return token;
+        if (name) {
+            if (/^(?:img|video|audio|canvas|object|embed|input)$/.test(name)) { atStart = false; return token; }
+            if (!/^(?:q|strong|b|em|i|a|span|ruby|del|s|u|mark|font|small|big)$/.test(name)) return token;
+        }
         atStart = false;
-        if (name && !/^(?:q|strong|b|em|i|a|span|ruby|del|s|u|mark)$/.test(name)) return token;
-        if (html.startsWith(marker, offset) || /^(?:[ \t\r\n]|<(?:q|strong|b|em|i|span)\b[^>]*>)*(?:　|&nbsp;|\u00a0|阿七[：:])/i.test(html.slice(offset, offset + 256))) return token;
-        return marker + token;
+        if (html.startsWith(marker, offset) || /^(?:[ \t\r\n]|<(?:q|strong|b|em|i|span|font|small|big)\b[^>]*>)*(?:　|&nbsp;|\u00a0|阿七[：:])/i.test(html.slice(offset, offset + 256))) return token;
+        return name ? marker + token : token.replace(/^([ \t\r\n]*)/, '$1' + marker);
     });
 }
 function syncContentIndent() {
