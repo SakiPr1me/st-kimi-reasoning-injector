@@ -188,7 +188,7 @@ function ywEnsureSwipesFallback(message) {
 
 import { setTranslator } from "./locale-bridge.js?b=1.46.601";
 setTranslator(t);
-const PLUGIN_VERSION = '1.46.602';  
+const PLUGIN_VERSION = '1.46.603';
 const { RegexProvider, runRegexScript } = ST_Regex;
 console.log("[余温工具箱] v" + PLUGIN_VERSION + " 已加载（中/英/韩；兼容 ST 1.13 起（1.13.0 / 1.13.5 / 1.14.0 / …/ 1.19 逐档实证可加载，见 W142）× 旧WebView；标签修复拆分 tag-fixer.js）");
 const extensionName = "kimi_reasoning_injector";
@@ -3950,6 +3950,35 @@ function chapterStamp(template) {
 }
 const chapterTemplates = new Set([3647314155, 2058011477, 1026704257, 1832599603, 2150600099]);
 const chapterPattern = /<style>\s*details > summary::-webkit-details-marker [^<]*<\/style>\s*<details id="(danmaku|advance|events|summary)-details"( open)? style="[^>]+">\s*<summary [^>]*>[\s\S]*?<\/summary>\s*(```\s*<!DOCTYPE html>[\s\S]*?<textarea id="raw-data" style="display:none;">([\s\S]*?)<\/textarea>[\s\S]*?<\/html>\s*```)\s*<\/details>/g;
+// 弹幕在独立文档内渲染，媒体查询以实际可用宽度为准。整楼示例共用此规则。
+const ywCompactDanmaku = `
+/* 分栏时沿首行定位，保留主题自带的分隔符形状。 */
+.dmk-line .dmk-star {
+    align-self:start; margin:0 auto; position:relative; top:.915em; top:.5lh;
+    translate:0 -50%; font-size:inherit; line-height:inherit;
+    overflow:hidden; text-indent:-100vw; white-space:nowrap;
+}
+@media (max-width: 540px), (pointer: coarse) {
+    body .dmk-wrap { font-size:clamp(11.5px,.79em,15px); line-height:1.72 }
+    .pv-panel .pv-dmk { font-size:.95em; line-height:1.72 }
+    .dmk-wrap .dmk-inner, .pv-panel .pv-dmk { display:block }
+    .dmk-wrap .dmk-line, .pv-dmk .pv-dmk-line {
+        display:block; text-align:center; text-wrap:pretty; text-indent:0; padding-inline:0;
+        overflow-wrap:anywhere; white-space:normal;
+    }
+    .pv-dmk .pv-dmk-line + .pv-dmk-line { margin-top:.45em }
+    .dmk-line .dmk-user, .pv-dmk-line .pv-dmk-u {
+        display:inline; white-space:normal; font-size:.91em; letter-spacing:.025em;
+    }
+    .dmk-line .dmk-star, .pv-dmk-line .pv-dmk-s {
+        display:inline-block; position:static; translate:none; vertical-align:middle;
+        margin:0 6px; font-size:0; text-indent:0;
+        width:3px; height:3px; border:0; border-radius:50%; transform:none;
+        outline:none; box-shadow:none; clip-path:none; background:var(--bronze,currentColor);
+    }
+    .dmk-line .dmk-text { display:inline }
+}
+`;
 const chapterCss = `<style>
 body { overflow-wrap:anywhere; --ink-soft:color-mix(in srgb,currentColor 15%,transparent); --bronze:color-mix(in srgb,#a47c4e 52%,currentColor) }
 body .dmk-wrap,body .options-bg,body .memo-wrap {
@@ -5579,7 +5608,7 @@ function formatChapterIndex(text, context) {
         const [title, subtitle, count] = label;
         const note = count ? '<sup>' + count + '</sup>' : '';
         const clues = chapterClues(kind, raw, count);
-        const style = chapterCss.replace('</style>', () => chapterTheme(msg).page + '\n</style>');
+        const style = chapterCss.replace('</style>', () => chapterTheme(msg).page + (kind === 'danmaku' ? ywCompactDanmaku : '') + '\n</style>');
         let displayPage = page;
         if (kind === 'advance') {
             displayPage = displayPage.replace(/(<textarea id="raw-data"[^>]*>)([\s\S]*?)(<\/textarea>)/i, (_, a, bodyText, c) =>
@@ -6860,6 +6889,7 @@ function mountEditionPicker(root) {
                 + '.pv-dmk{display:grid;grid-template-columns:max-content auto 1fr;gap:3px 8px;align-items:baseline}'
                 + '.pv-dmk-u{text-align:right;color:' + theme.gold + ';font-size:11.5px;white-space:nowrap}'
                 + '.pv-dmk-s{color:' + theme.line + ';opacity:.7;font-size:10.5px}'
+                + '.pv-dmk-line{display:contents}' + ywCompactDanmaku
                 + '.pv-adv{display:grid;grid-template-columns:max-content 1fr;gap:5px 9px;align-items:baseline}'
                 + '.pv-adv-t{color:' + theme.gold + ';font-size:11.5px;padding-right:8px;border-right:1px dashed color-mix(in srgb,' + theme.line + ' 45%,transparent);white-space:nowrap}'
                 + '.pv-play-body{margin-top:6px;padding:7px 9px;border-radius:8px;border:1px solid color-mix(in srgb,' + theme.line + ' 24%,transparent);background:color-mix(in srgb,' + theme.line + ' 5%,transparent);font-size:12px;line-height:1.6}'
@@ -6879,9 +6909,9 @@ function mountEditionPicker(root) {
                 + '<button type="button" data-slot="3" aria-expanded="false" style="grid-column:4"><span>摘要</span><i>Summary</i></button>'
                 + '</div>'
                 + '<div class="pv-panel" data-pv-slot="0"><div class="pv-dmk">'
-                + '<span class="pv-dmk-u">阿七</span><span class="pv-dmk-s">✦</span><span>雨夜旧书店氛围拉满了，好喜欢这句台词！</span>'
-                + '<span class="pv-dmk-u">深夜路过小猫</span><span class="pv-dmk-s">✦</span><span>夹在扉页里的未寄信件，里面到底写了什么呀？</span>'
-                + '<span class="pv-dmk-u">看戏群众</span><span class="pv-dmk-s">✦</span><span>点上面四个页签，能直接看画卷动态联动～</span>'
+                + '<span class="pv-dmk-line"><span class="pv-dmk-u">阿七</span><span class="pv-dmk-s">✦</span><span>雨夜旧书店氛围拉满了，好喜欢这句台词！</span></span>'
+                + '<span class="pv-dmk-line"><span class="pv-dmk-u">深夜路过小猫</span><span class="pv-dmk-s">✦</span><span>夹在扉页里的未寄信件，里面到底写了什么呀？</span></span>'
+                + '<span class="pv-dmk-line"><span class="pv-dmk-u">看戏群众</span><span class="pv-dmk-s">✦</span><span>点上面四个页签，能直接看画卷动态联动～</span></span>'
                 + '</div></div>'
                 + '<div class="pv-panel" data-pv-slot="1" hidden><div class="pv-adv">'
                 + '<span class="pv-adv-t">继续推进</span><span>伸手拆开那封微微发皱的旧信封，看看落款日期。</span>'
