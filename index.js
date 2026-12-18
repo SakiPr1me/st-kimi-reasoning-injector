@@ -1,5 +1,5 @@
-import { recoverOfficial, installDisplayPass, directDisplay, extraPage, bindExtraPages } from './presentation.js?b=1.46.619';
-import { preparePanelStyles, decodeNativePayload, refreshPanelTypography, buildNativeMountHtml, formatPanelBlocks, createPanelHost, mountNativePanels, releaseClosedPanels } from './native-panels.js?b=1.46.619';
+import { recoverOfficial, installDisplayPass, directDisplay, extraPage, bindExtraPages } from './presentation.js?b=1.46.620';
+import { preparePanelStyles, decodeNativePayload, refreshPanelTypography, buildNativeMountHtml, formatPanelBlocks, createPanelHost, mountNativePanels, releaseClosedPanels } from './native-panels.js?b=1.46.620';
 import { extension_settings } from "../../../extensions.js";
 import { canUseVertexSupportRequest, vertexSupportHealth, vertexSupportGenerate, loadVertexInstallers } from "./yuwen-vertex-ui.js?b=v1.46.598";
 import { saveSettings, saveSettingsDebounced, substituteParams, eventSource, event_types, messageFormatting, stopGeneration, Generate, getRequestHeaders, is_send_press, saveChatConditional, appendMediaToMessage, addCopyToCodeBlocks, extractMessageBias, removeMacros, showSwipeButtons } from "../../../../script.js";
@@ -200,7 +200,7 @@ function ywEnsureSwipesFallback(message) {
 
 import { setTranslator } from "./locale-bridge.js?b=1.46.601";
 setTranslator(t);
-const PLUGIN_VERSION = '1.46.619';
+const PLUGIN_VERSION = '1.46.620';
 const { RegexProvider, runRegexScript } = ST_Regex;
 console.log("[余温工具箱] v" + PLUGIN_VERSION + " 已加载（中/英/韩；兼容 ST 1.13 起（1.13.0 / 1.13.5 / 1.14.0 / …/ 1.19 逐档实证可加载，见 W142）× 旧WebView；标签修复拆分 tag-fixer.js）");
 const extensionName = "kimi_reasoning_injector";
@@ -3461,7 +3461,7 @@ function chapterStamp(template) {
     return hash >>> 0;
 }
 const chapterTemplates = new Set([3647314155, 2058011477, 1026704257, 1832599603, 2150600099]);
-const chapterPattern = /<style>\s*details > summary::-webkit-details-marker [^<]*<\/style>\s*<details id="(danmaku|advance|events|summary)-details"( open)? style="[^>]+">\s*<summary [^>]*>[\s\S]*?<\/summary>\s*(```\s*<!DOCTYPE html>[\s\S]*?<textarea id="raw-data" style="display:none;">([\s\S]*?)<\/textarea>[\s\S]*?<\/html>\s*```)\s*<\/details>/g;
+const chapterPattern = /<style>[^<]*details\s*>\s*summary::-webkit-details-marker[^<]*<\/style>\s*<details id="(danmaku|advance|events|summary)-details"( open)? style="[^>]+">\s*<summary [^>]*>[\s\S]*?<\/summary>\s*(```\s*<!DOCTYPE html>[\s\S]*?<textarea id="raw-data" style="display:none;">([\s\S]*?)<\/textarea>[\s\S]*?<\/html>\s*```)\s*<\/details>/g;
 // 弹幕在独立文档内渲染，媒体查询以实际可用宽度为准。整楼示例共用此规则。
 const ywCompactDanmaku = `
 /* 分栏时沿首行定位，保留主题自带的分隔符形状。 */
@@ -4252,12 +4252,13 @@ function chapterLabel(kind, raw) {
     if (kind === 'events') {
         const entries = text.matchAll(/<I>\s*<S>[01]<\/S>\s*<H>[\s\S]*?<\/H>\s*<B>([\s\S]*?)<\/B>\s*<D>[\s\S]*?<\/D>\s*<\/I>/gi);
         const count = Array.from(entries).filter(match => match[1].trim()).length;
-        return count ? ['世界支线', 'Events', count] : null;
+        if (count) return ['世界支线', 'Events', count];
+        return text.replace(/<[^>]+>/g, '').trim() ? ['世界支线', 'Events'] : null;
     }
-    const choices = text.match(/<choice>([\s\S]*?)<\/choice>/i)?.[1] || '';
-    const todo = text.match(/<todo>([\s\S]*?)<\/todo>/i)?.[1] || '';
-    const reminder = text.match(/<remind>([\s\S]*?)<\/remind>/i)?.[1] || '';
-    const hasChoice = /^\s*-\s*\[[^\]]+\][：:]\s*\S/m.test(choices) || /局势[：:]\s*\S/.test(choices) || choices.trim().length > 0;
+    const choices = text.match(/<choice\b[^>]*>([\s\S]*?)<\/choice\s*>/i)?.[1] || '';
+    const todo = text.match(/<todo\b[^>]*>([\s\S]*?)<\/todo\s*>/i)?.[1] || '';
+    const reminder = text.match(/<remind\b[^>]*>([\s\S]*?)<\/remind\s*>/i)?.[1] || '';
+    const hasChoice = /^\s*(?:[-*•]|\d+[.、)])?\s*[\[\【][^\]\】]+[\]\】]\s*[：:]\s*\S/m.test(choices) || /局势[：:]\s*\S/.test(choices) || choices.trim().length > 0;
     const hasTodo = /<R>\s*<S>[01]<\/S>\s*<B>[\s\S]*?<\/B>\s*<T>\s*[^<\s][\s\S]*?<\/T>\s*<D>[\s\S]*?<\/D>\s*<\/R>/i.test(todo) || todo.replace(/<[^>]+>/g, '').trim().length > 0;
     const hasRemind = /<R>\s*<B>[\s\S]*?<\/B>\s*<T>\s*[^<\s][\s\S]*?<\/T>\s*<D>[\s\S]*?<\/D>\s*<\/R>/i.test(reminder) || reminder.replace(/<[^>]+>/g, '').trim().length > 0;
     if (hasChoice || hasTodo || hasRemind) return ['推进', 'Next'];
@@ -4771,12 +4772,12 @@ function switchChapterPage(bar, update, signal) {
 const playHeaders = { extra: 2958753588, theater: 3114580899 };
 // Match only the V1210 wrappers. Keep the HTML in its original renderer's code fence.
 function formatChapterPlays(text) {
-    const wrapper = /<style>\s*details > summary::-webkit-details-marker [^<]*<\/style>\s*<details id="(extra|theater)-details" [^>]*>\s*<summary [^>]*>[\s\S]*?<\/summary>\r?\n/g;
+    const wrapper = /<style>[^<]*details\s*>\s*summary::-webkit-details-marker[^<]*<\/style>\s*<details id="(extra|theater)-details" style="[^>]+">\s*<summary [^>]*>[\s\S]*?<\/summary>\r?\n/g;
     const piece = /<(small_theater_[12]|mutter)\b[^>]*>([\s\S]*?)<\/\1\s*>/gi;
     const edits = [];
     for (const match of text.matchAll(wrapper)) {
         const [header, kind] = match;
-        if (chapterStamp(header) !== playHeaders[kind]) continue;
+        if (chapterStamp(header) !== playHeaders[kind] && settings.nativePanels === false) continue;
         const prefix = text.slice(0, match.index);
         if ((prefix.match(/^\s*(?:```|~~~)/gm) || []).length % 2) continue;
         const start = match.index + header.length;
@@ -5163,6 +5164,30 @@ function paintChapter(body, finished = false) {
     const panels = Array.from(body.querySelectorAll(chapterSelector)).filter(d => !d.closest(STORY_CONTENT_EXCLUDE));
     const stream = ST_Script.streamingProcessor;
     const isStreamingMsg = !finished && stream?.isFinished === false && Number(id) === Number(stream.messageId);
+    if (!scenePrintInstalled && !isStreamingMsg && !panels.length && settings.nativePanels !== false && typeof Element.prototype.attachShadow === 'function') {
+        const legacyRaw = message.extra?.display_text ?? message.mes ?? '';
+        const legacyPanels = [];
+        formatPanelBlocks(legacyRaw, {
+            native: true, official: true, streaming: false, template: ywTemplateAt,
+            known: sample => chapterTemplates.has(chapterStamp(sample)) || /<textarea id="raw-data" style="display:none;"><\/textarea>/i.test(sample),
+            render: (kind, raw, page) => {
+                const mk = ywPanelMarkup(kind, raw, message, page);
+                if (mk) legacyPanels.push(mk);
+                return mk;
+            }
+        });
+        if (legacyPanels.length) {
+            body.querySelectorAll('details[id="danmaku-details"],details[id="advance-details"],details[id="events-details"],details[id="summary-details"]').forEach(d => {
+                if (!d.classList.contains('yw-end') && !d.closest(STORY_CONTENT_EXCLUDE)) d.remove();
+            });
+            const tmp = document.createElement('div');
+            tmp.innerHTML = legacyPanels.join('\n');
+            for (const el of Array.from(tmp.querySelectorAll(chapterSelector))) {
+                body.append(el);
+                panels.push(el);
+            }
+        }
+    }
     // Native pages are committed as a group. Building an interactive shell
     // while ST is replacing .mes_text would discard it on the next chunk.
     if (isStreamingMsg && settings.nativePanels!==false && !prior?.bar?.isConnected &&
@@ -5852,11 +5877,10 @@ function formatChapterIndex(text, context) {
     const stream = ST_Script.streamingProcessor;
     const streaming = stream?.isFinished === false && Number(stream.messageId) === Number(context.messageId);
     if (!text.includes('-details"') && !(native && ((streaming && /<[a-z]{1,7}$/i.test(text)) || /<(?:Danmaku|choice|todo|remind|Events|zy)\b/i.test(text)))) return text;
-    const official = native && (String(oai_settings?.preset_settings_openai || getCurrentPresetName() || '').includes('余温') ||
-        oai_settings?.extensions?.regex_scripts?.some?.(r => ['开幕场记美化','思维链隔离美化','弹幕美化','推进+备忘录美化','世界支线美化','摘要美化','文字小剧场美化'].includes(r?.scriptName)));
+    const official = native && ywOfficialPreset();
     return formatPanelBlocks(text, {
         native, official, streaming, template: ywTemplateAt,
-        known: sample => chapterTemplates.has(chapterStamp(sample)),
+        known: sample => chapterTemplates.has(chapterStamp(sample)) || (native && /<textarea id="raw-data" style="display:none;"><\/textarea>/i.test(sample)),
         render: (kind, raw, page) => ywPanelMarkup(kind, raw, msg, page)
     });
 }
@@ -6166,23 +6190,29 @@ function ywDirectEnabled(context) {
     const message=ST_Script.chat?.[context.messageId];
     return !(message?.is_user || message?.is_system || isYwNonStoryMessage(message));
 }
+const YW_OFFICIAL_REGEX_NAMES = ['开幕场记美化','思维链隔离美化','弹幕美化','弹幕美化（折叠往期）','弹幕美化（展开）','推进+备忘录美化','选项+备忘录美化','世界支线美化','布告栏美化','摘要美化','文字小剧场美化','番外美化','HTML番外美化'];
 function ywOfficialPreset() {
     return String(oai_settings?.preset_settings_openai || getCurrentPresetName() || '').includes('余温') ||
-        !!oai_settings?.extensions?.regex_scripts?.some?.(r=>['开幕场记美化','思维链隔离美化'].includes(r?.scriptName));
+        !!oai_settings?.extensions?.regex_scripts?.some?.(r=>YW_OFFICIAL_REGEX_NAMES.includes(r?.scriptName)) ||
+        !!ywSourceRules().some(r=>YW_OFFICIAL_REGEX_NAMES.includes(r?.scriptName));
 }
 function ywSourceRules() {
     if (extension_settings.disabledExtensions?.includes('regex')) return [];
-    const type=ST_Regex.SCRIPT_TYPES?.PRESET;
-    if (type==null) return [];
-    return ST_Regex.getScriptsByType?.(type,{allowedOnly:true}) || [];
+    const out = [];
+    for (const key of ['PRESET', 'GLOBAL']) {
+        const type = ST_Regex.SCRIPT_TYPES?.[key];
+        if (type == null) continue;
+        const list = ST_Regex.getScriptsByType?.(type, { allowedOnly: true });
+        if (Array.isArray(list)) for (const r of list) if (r && !out.includes(r)) out.push(r);
+    }
+    return out;
 }
 function ywRawPresentation(text,context) {
     if (!ywDirectEnabled(context)) return text;
     if (text.includes('<style>') && (text.includes('ywcot') || text.includes('阿七')) && !readSceneBoundaryConfig()?.enabled)
         text=recoverOfficial(text,ywSourceRules(),tavernLib.sha256);
     if (!/<(?:scene|critique|small_theater_[12]|extra|think|thinking|reasoning|yuwen|mutter)\b|阿七[：:]/i.test(text)) return text;
-    if (!ywOfficialPreset() && !ywSourceRules().some(r=>['开幕场记美化','思维链隔离美化'].includes(r?.scriptName)) && !(/<scene>/i.test(text) && /<content>/i.test(text) &&
-        /<(?:Danmaku|zy|small_theater_[12]|critique|choice)>/i.test(text))) return text;
+    if (!ywOfficialPreset() && !/<(?:content|scene)\b/i.test(text) && !/<(?:Danmaku|zy|small_theater_[12]|critique|choice|Events|todo|remind)\b/i.test(text)) return text;
     const message=ST_Script.chat?.[context.messageId];
     const stream=ST_Script.streamingProcessor;
     return directDisplay(text,{

@@ -618,6 +618,26 @@ function renderEvents(root, shadow, rawText, host) {
         optWrapper.appendChild(row);
     }
 
+    if (ordinal === 0) {
+        const plain = raw.replace(/<[^>]+>/g, '').trim();
+        if (plain) {
+            for (const line of plain.split(/\r?\n/)) {
+                const t = line.trim();
+                if (!t) continue;
+                const row = document.createElement('div');
+                row.className = 'bulletin-row';
+                const topLine = document.createElement('div');
+                topLine.className = 'bulletin-top';
+                const textSpan = document.createElement('span');
+                textSpan.className = 'bulletin-text';
+                textSpan.textContent = t;
+                topLine.append(textSpan);
+                row.append(topLine);
+                optWrapper.appendChild(row);
+            }
+        }
+    }
+
     container.appendChild(optWrapper);
     root.appendChild(container);
 }
