@@ -154,7 +154,7 @@ const PROMPT_CONTENT_DRAFT_LIMIT = 24;
 const THEATER_CHILD_SET = new Set(THEATER_CHILDREN);
 const FIXED_SET = new Set(FIXED_SHORTCUT_IDS);
 const KNOWN_ID_SET = new Set(ALL_KNOWN_IDS);
-import { createOrderReader } from './panel-loader.js?b=1.46.606';
+import { createOrderReader } from './panel-loader.js?b=1.46.617';
 const NON_TOGGLE_ID_SET = new Set(['main','nsfw','jailbreak','chatHistory','worldInfoBefore','worldInfoAfter','personaDescription','charDescription','charPersonality','scenario','dialogueExamples','enhanceDefinitions']);
 /* 工具箱 flag 控件：只认显式白名单；它们不是预设条目，不进入 prompt_order。 */
 const TOOLBOX_FLAG_SET = new Set(TOOLBOX_FLAG_KEYS);

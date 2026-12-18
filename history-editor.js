@@ -662,10 +662,12 @@ export function createHistoryEditor({ access, doc = document, events, eventSourc
         measure.remove();
     }
     function create() {
-        const link = element('link');
-        link.rel = 'stylesheet';
-        link.href = new URL('./history-editor.css?v=' + HISTORY_EDITOR_VERSION,import.meta.url).href;
-        doc.head.appendChild(link);
+        if (!doc.getElementById('yw-history-css')) {
+            const link = element('link');    
+            link.rel = 'stylesheet';    
+            link.href = new URL('./history-editor.css?v=' + HISTORY_EDITOR_VERSION,import.meta.url).href;    
+            doc.head.appendChild(link);
+        }
         dialog = element('dialog','yw-history');
         dialog.setAttribute('aria-labelledby','yw-history-title');
         const panel = reader = element('div','ywh-panel');

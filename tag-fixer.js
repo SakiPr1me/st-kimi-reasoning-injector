@@ -1,3 +1,4 @@
+import * as ywHostScript from '../../../../script.js';
 import { extension_settings } from "../../../extensions.js";
 import { saveSettingsDebounced, messageFormatting, eventSource, event_types } from "../../../../script.js";
 import { t } from "./locale-bridge.js?b=1.46.601"; // 三语文案（index.js 导出；函数声明循环引用安全）
@@ -1011,6 +1012,7 @@ async function applyFixedMessage(ctx, messageId, text, recordUndo = true) {
 		batchUndo.push({ chatId: ctx.chatId ?? null, messageId, original: ctx.chat[messageId]?.mes ?? null, fixed: text, applied: true });
 	}
 
+	const owner=ctx.chat?.[messageId], swipe=owner?.swipe_id;
 	let rendered = false;
 	const TH = window.TavernHelper;
 
@@ -1036,9 +1038,21 @@ async function applyFixedMessage(ctx, messageId, text, recordUndo = true) {
 	}
 
 	if (!rendered) {
-		// 最后回退：手动保存数据（可能无法即时刷新显示）
-		if (ctx.chat[messageId]) ctx.chat[messageId].mes = text;
-		if (ctx.saveChat) await ctx.saveChat();
+		// The host already owns Markdown, the display hooks and TT transactions.
+        if (!owner || ctx.chat[messageId]!==owner || owner.swipe_id!==swipe) return false;
+        const previous=owner.mes;
+        owner.mes=text;
+        if (Array.isArray(owner.swipes) && typeof owner.swipes[swipe??0]==='string') owner.swipes[swipe??0]=text;
+        for (const extra of [owner.extra,owner.swipe_info?.[swipe??0]?.extra]) {
+            if (extra && extra.display_text===previous) extra.display_text=text;
+        }
+        if (typeof ctx.saveChat==='function') await ctx.saveChat();
+        else await ywHostScript.saveChatConditional?.();
+        if (ywHostScript.chat?.[messageId]===owner && owner.swipe_id===swipe && owner.mes===text &&
+            typeof ywHostScript.updateMessageBlock==='function') {
+            ywHostScript.updateMessageBlock(messageId,owner);
+            rendered=true;
+        }
 	}
 
 	if (recordUndo) {

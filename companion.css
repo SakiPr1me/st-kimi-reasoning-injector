@@ -1,27 +1,21 @@
-/* 余小温 · 主控伴侣（正式组件 1.3.4）—— 只作用于 .ywc*，不碰宿主样式
- * 运行时只用 canvas 图集：不创建 video、不逐帧拉图。
- * 1.3.4：root/stage/canvas 全 pointer-events:none；唯一可点的是 .ywc-hit 头部圆，
- *        圆外原生透到下层页面，不做事件转发。圆位置由 JS 按 alpha 头区 + canvas 缩放写。
- * 1.3.2：只有扒边 cling 停放形态（图集本身含真实眨眼）；取消额外 CSS sway/press 位移。
- * --ywc-shift-base 由 JS 按 manifest edgeX/anchor 计算；没有有效契约时才回退 50%。
+/* 余小温 · 主控伴侣（V2.0.0 · 2.5D 伪 Live2D 活骨引擎）—— 只作用于 .ywc*，不碰宿主样式
+ * 特性：
+ *  - root/stage/canvas 永远 pointer-events:none；唯一可点的是紧贴实体的 .ywc-hit，外围透明区 100% 原生穿透到底层酒馆。
+ *  - 高清赛璐璐 22 件活骨仅 ~133 KB（较旧图集缩小 ~24 倍），按需加载；支持左右贴边扒墙、轻甩吸附、酒馆事件演戏。
+ *  - 轻点（≤7px）调用 onActivate 开关余温总控台；拖动换位置并记忆。
  */
 .ywc {
-    --ywc-w: 64px;
-    --ywc-h: 94px;
-    --ywc-visual-w: 64px;
-    --ywc-visual-h: 94px;
-    --ywc-shift-base: 50%;
-    --ywc-mirror: 1;
+    --ywc-w: 174px;
+    --ywc-h: 188px;
     --ywc-accent: color-mix(in srgb, #ff8d4a 78%, currentColor);
     --ywc-accent-soft: color-mix(in srgb, var(--ywc-accent) 30%, transparent);
-    --ywc-shadow: rgba(24, 10, 4, .42);
+    --ywc-shadow: rgba(18, 12, 24, .32);
     position: fixed;
     left: 0;
     top: 0;
     width: var(--ywc-w);
     height: var(--ywc-h);
-    min-width: 44px;
-    min-height: 44px;
+    transform: translate(-50%, -50%);
     z-index: 30065;
     pointer-events: none;
     cursor: default;
@@ -29,156 +23,130 @@
     user-select: none;
     -webkit-user-select: none;
     outline: none;
-    transition: left .18s ease, top .18s ease;
+    transition: left .30s cubic-bezier(.22, 1, .36, 1), top .30s cubic-bezier(.22, 1, .36, 1);
     contain: layout style;
     -webkit-tap-highlight-color: transparent;
 }
 .ywc[hidden] { display: none !important; }
-.ywc[data-moving="true"] { transition: left .18s ease, top .18s ease; }
-.ywc[data-moving="false"] { transition: none; }
+.ywc[data-moving="false"],
 .ywc[data-dragging="true"] { transition: none; }
 .ywc[data-dragging="true"] .ywc-hit { cursor: grabbing; }
-.ywc:focus-visible {
-    outline: 2px solid var(--ywc-accent);
-    outline-offset: 3px;
-    border-radius: 12px;
-}
 
-/* 舞台：贴边时整体向屏外平移半张脸；漂浮时留在原位 */
 .ywc-stage {
-    position: absolute;
-    left: 0;
-    top: 0;
-    width: var(--ywc-visual-w);
-    height: var(--ywc-visual-h);
-    pointer-events: none;
-    z-index: 2;
-    transition: transform .18s ease, opacity .18s ease;
-    filter: drop-shadow(0 4px 7px var(--ywc-shadow));
-}
-/* exit/return 的贴边位移从 23.7% 过渡到 0（或反向）要和片段时长同量级：
- * 时长由运行时按该动作帧数/帧率/速度算进 --ywc-shift-dur；兜底 1.33s
- * （32 帧 @24fps）。用 linear 跟逐帧位移同速，避免 ease 中段抢拍子。 */
-.ywc[data-phase="exit"] .ywc-stage,
-.ywc[data-phase="return"] .ywc-stage {
-    transition-duration: var(--ywc-shift-dur, 1.33s);
-    transition-timing-function: linear;
-}
-/* 回到 cling 时（恢复默认位置/设置变更）也可能发生 23.7%↔0 的位移：
- * 同样用 1.1s，避免横移在 .18s 内像闪跳；拖动/吸附仍用 .18s。 */
-.ywc[data-rest="edge"][data-action="cling"] .ywc-stage {
-    transition-duration: 1.1s;
-}
-.ywc[data-dragging="true"] .ywc-stage,
-.ywc[data-moving="true"] .ywc-stage {
-    transition-duration: .18s;
-}
-.ywc[data-dock="left"] .ywc-stage {
-    transform: translateX(calc(-1 * var(--ywc-shift-base)));
-}
-.ywc[data-dock="right"] .ywc-stage {
-    right: 0;
-    left: auto;
-    transform: translateX(var(--ywc-shift-base));
-}
-.ywc[data-dragging="true"] .ywc-stage { filter: drop-shadow(0 6px 10px var(--ywc-shadow)); }
-
-.ywc-mirror {
     position: absolute;
     inset: 0;
     pointer-events: none;
-    transform: scaleX(var(--ywc-mirror, 1));
-    transform-origin: 50% 50%;
+    z-index: 2;
+    filter: drop-shadow(0 6px 12px var(--ywc-shadow));
 }
-.ywc[data-mirror="true"] { --ywc-mirror: -1; }
+.ywc[data-dragging="true"] .ywc-stage {
+    filter: drop-shadow(0 10px 18px var(--ywc-shadow));
+}
 
-/* 1.3.4：唯一可点的头部圆。root/stage/canvas 全是 none 时，只有这个 child 的
- * auto 区域参与原生 hit testing；圆外不会被 .ywc 矩形截获，鼠标直接落到下层页面。
- * left/top/width/height 由 companion.js 的 syncHitCircle() 按当前帧 alpha 头区
- * + canvas 实际缩放写入；它放在 .ywc-mirror 里，镜像与贴边位移自动跟随。 */
+.ywc-canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+    pointer-events: none;
+    image-rendering: auto;
+}
+.ywc[data-renderer="placeholder"] .ywc-canvas { visibility: hidden; }
+
+/* 唯一可交互热区：紧贴余小温实体轮廓（贴边时仅圈住探出的小脑袋），热区外 100% 原生穿透给酒馆 */
 .ywc-hit {
     position: absolute;
     z-index: 4;
     pointer-events: auto;
-    cursor: grab;
+    cursor: pointer;
     border-radius: 50%;
-    clip-path: circle(50%);
-    -webkit-clip-path: circle(50%);
     background: transparent;
     touch-action: none;
     -webkit-tap-highlight-color: transparent;
+    outline: none;
+}
+.ywc-hit:focus-visible {
+    outline: 2px solid var(--ywc-accent);
+    outline-offset: 2px;
 }
 
-/* 1.3.2：取消额外 CSS sway（0.5–0.75px 平移）与 press 位移。
- * 眨眼/呼吸都来自 cling 图集 48 帧本身，不再叠第二层动画。 */
-
-/* 漂浮态的小光点：3 个纯 CSS 点，不建 canvas、不跑 RAF、不接网络。
- * 低频、低数量；只沿画布上方轻轻上浮淡出，pointer-events 永远为 none。
- * dragging / 页面隐藏 / 减少动态 / placeholder 时全部暂停或隐藏。 */
-.ywc-particles {
+/* 轻气泡（纯展示 pointer-events:none，绝不遮挡点击，自动朝屏幕内侧展开） */
+.ywc-bubble {
     position: absolute;
-    inset: 0;
-    z-index: 3;
-    overflow: hidden;
-    pointer-events: none;
+    left: 50%;
+    bottom: calc(100% - 14px);
+    transform: translateX(-50%) translateY(6px) scale(.94);
+    max-width: min(220px, 68vw);
+    width: max-content;
+    padding: 7px 12px;
+    border-radius: 14px;
+    background: rgba(26, 30, 44, .92);
+    border: 1px solid rgba(255, 214, 152, .36);
+    color: #fff7ea;
+    font-size: 12px;
+    line-height: 1.45;
+    text-align: center;
+    box-shadow: 0 8px 22px rgba(0, 0, 0, .24);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
     opacity: 0;
-    transition: opacity .28s ease;
+    pointer-events: none;
+    z-index: 6;
+    transition: opacity .2s ease, transform .24s cubic-bezier(.22, 1, .36, 1);
 }
-.ywc[data-phase="rest"][data-rest="float"][data-sway="true"] .ywc-particles {
+.ywc-bubble.is-show {
     opacity: 1;
+    transform: translateX(-50%) translateY(0) scale(1);
 }
-.ywc-spark {
-    position: absolute;
-    width: 2px;
-    height: 2px;
-    border-radius: 50%;
-    pointer-events: none;
-    background: color-mix(in srgb, var(--ywc-accent) 58%, transparent);
-    box-shadow: 0 0 5px 1px var(--ywc-accent-soft);
-    opacity: 0;
-    animation: ywc-spark-rise var(--ywc-spark-dur, 14s) ease-in-out infinite;
-    animation-delay: var(--ywc-spark-delay, 0s);
+.ywc[data-dock="right"] .ywc-bubble {
+    left: auto;
+    right: calc(100% - 36px);
+    bottom: 66%;
+    transform: translateX(6px) scale(.94);
+    text-align: left;
 }
-.ywc-spark:nth-child(1) { left: 20%; bottom: 24%; --ywc-spark-dur: 13s; --ywc-spark-delay: -2s; }
-.ywc-spark:nth-child(2) { left: 67%; bottom: 38%; --ywc-spark-dur: 17s; --ywc-spark-delay: -8s; }
-.ywc-spark:nth-child(3) { left: 44%; bottom: 16%; --ywc-spark-dur: 21s; --ywc-spark-delay: -13s; }
-.ywc[data-dragging="true"] .ywc-spark,
-.ywc[data-hidden="true"] .ywc-spark,
-.ywc[data-renderer="placeholder"] .ywc-spark,
-.ywc[data-avoid="true"] .ywc-spark {
-    animation-play-state: paused;
-    opacity: 0;
+.ywc[data-dock="right"] .ywc-bubble.is-show {
+    transform: translateX(0) scale(1);
 }
-@keyframes ywc-spark-rise {
-    0% { transform: translate3d(0, 6px, 0) scale(.65); opacity: 0; }
-    14% { opacity: .5; }
-    55% { opacity: .34; }
-    82% { opacity: 0; }
-    100% { transform: translate3d(4px, -34px, 0) scale(1); opacity: 0; }
+.ywc[data-dock="left"] .ywc-bubble {
+    left: calc(100% - 36px);
+    right: auto;
+    bottom: 66%;
+    transform: translateX(-6px) scale(.94);
+    text-align: left;
 }
-@media (prefers-reduced-motion: reduce) {
-    .ywc-particles, .ywc-spark { display: none !important; animation: none !important; }
+.ywc[data-dock="left"] .ywc-bubble.is-show {
+    transform: translateX(0) scale(1);
 }
 
-/* 图集画布：像素级绘制，禁用平滑 */
-.ywc-canvas {
-    position: absolute;
+/* 拖动靠近边缘时的柔和暖金吸附引导条 */
+.ywc-edge-guide {
+    position: fixed;
+    top: 12vh;
+    bottom: 14vh;
+    width: 8px;
+    z-index: 30064;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity .16s ease, width .16s ease;
+}
+.ywc-edge-guide[data-side="left"] {
     left: 0;
-    top: 50%;
-    width: 100%;
-    height: auto;
-    transform: translateY(-50%);
-    display: block;
-    pointer-events: none;
-    image-rendering: pixelated;
-    image-rendering: crisp-edges;
+    border-radius: 0 12px 12px 0;
+    background: linear-gradient(90deg, rgba(255, 198, 108, .78), rgba(255, 198, 108, 0));
 }
-.ywc[data-renderer="placeholder"] .ywc-canvas { visibility: hidden; }
+.ywc-edge-guide[data-side="right"] {
+    right: 0;
+    border-radius: 12px 0 0 12px;
+    background: linear-gradient(270deg, rgba(255, 198, 108, .78), rgba(255, 198, 108, 0));
+}
+.ywc-edge-guide.is-active {
+    opacity: 1;
+    width: 22px;
+}
 
-/* 面板与角色 home 重叠时：角色保持清晰可见、pointer-events 始终 auto，
- * 不挪位置、不淡到 0.1；总控打开后还能再点角色关闭。 */
-
-/* 清单/图集未到时只显示 CSS 火种，不拿旧人物图顶替 */
+/* 加载中 / 降级占位火种 */
 .ywc-placeholder {
     position: absolute;
     inset: 0;
@@ -201,7 +169,7 @@
     50% { transform: scale(1.08); opacity: .95; }
 }
 
-/* 设置控件：紧凑、跟随宿主字号与颜色 */
+/* 设置控件：与总控台保持完全一致，跟随宿主字号与颜色 */
 .ywc-settings {
     --ywc-line: color-mix(in srgb, currentColor 14%, transparent);
     --ywc-muted: color-mix(in srgb, currentColor 66%, transparent);
@@ -292,6 +260,6 @@
     .ywc-settings-grid { grid-template-columns: minmax(0, 1fr); }
 }
 @media (prefers-reduced-motion: reduce) {
-    .ywc, .ywc-stage, .ywc-mirror, .ywc-canvas { transition: none; }
+    .ywc, .ywc-stage, .ywc-bubble { transition: none; }
     .ywc-ember { animation: none; }
 }

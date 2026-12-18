@@ -269,7 +269,7 @@ const moduleNames = {danmaku:'danmaku', choice:'advance', todo:'advance', remind
 // Walk the input once, skipping entire opaque regions. Never concatenate across
 // intervening prose. V1210's greedy advance capture can itself contain prose.
 function* blocks(text, template) {
-    const token = /^(?:[ \t]*)(\x60{3,}|~{3,})[^\n]*|(\x60+)|<!--|<(style|details|pre|code|script|textarea|iframe|template|html|think|thinking|reasoning|content|div|section|article|svg)\b[^>]*>|<(Danmaku|choice|todo|remind|Events|zy)>/gim;
+    const token = /^(?:[ \t]*)(\x60{3,}|~{3,})[^\n]*|(\x60+)|<!--|<(style|details|pre|code|script|textarea|iframe|template|html|think|thinking|reasoning|yuwen|extra|critique|small_theater_[12]|content|div|section|article|svg)\b[^>]*>|<(Danmaku|choice|todo|remind|Events|zy)>/gim;
     let m;
     while ((m = token.exec(text))) {
         const at = m.index;

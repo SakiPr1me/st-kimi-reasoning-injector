@@ -105,7 +105,7 @@
 .yw-library .yw-stage-meta strong{font-size:11px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .yw-library .yw-stage-acts{display:inline-flex;gap:3px;flex:none}
 .yw-library .yw-stage-acts button{height:19px!important;min-height:19px!important;padding:0 6px!important;border-radius:5px!important;border:1px solid var(--card-bd)!important;background:var(--pill-bg)!important;color:inherit;font-size:10px!important;line-height:1!important;cursor:pointer;white-space:nowrap}
-.yw-library .yw-stage-acts .yw-st-apply{background:var(--picked)!important;border-color:color-mix(in srgb,#c89c5e 65%,transparent)!important;color:var(--accent);font-weight:600}
+.yw-library .yw-stage-acts .yw-st-apply{border-color:color-mix(in srgb,#c89c5e 52%,var(--card-bd))!important;color:var(--accent);font-weight:600}
 .yw-library .yw-stage-acts button[aria-pressed=true]{background:color-mix(in srgb,#d9a94e 22%,transparent)!important;border-color:color-mix(in srgb,#d9a94e 62%,transparent)!important;color:#d9a94e}
 .yw-library .yw-mix-slots{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
 .yw-library .yw-mix-slot{position:relative;border-radius:7px;border:1px solid var(--card-bd);background:var(--pill-bg);transition:border-color .15s,background .15s;overflow:hidden}

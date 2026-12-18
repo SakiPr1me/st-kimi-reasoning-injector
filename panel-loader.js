@@ -170,7 +170,7 @@ export function createOrderReader(deps) {
 }
 // 按功能合并请求。失败后复用已成功的部分，只有出错的资源换 URL。
 const features = new Map(), attempts = new Map();
-function once(key, factory) {
+export function once(key, factory) {
     if (!features.has(key)) {
         const n = attempts.get(key) || 0;
         const next = Promise.resolve().then(() => factory(n ? '&retry=' + n : '')).catch(err => {
@@ -183,7 +183,7 @@ function once(key, factory) {
     return features.get(key);
 }
 function importPanel(name) {
-    return once(name, suffix => import('./' + name + '.js?b=1.46.606' + suffix));
+    return once(name, suffix => import('./' + name + '.js?b=' + (name==='preset-controls'?'1.46.617':'1.46.606') + suffix));
 }
 function loadSheet(name) {
     return once(name+'.css', suffix => new Promise((resolve,reject) => {
