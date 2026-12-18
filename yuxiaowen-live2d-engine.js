@@ -418,9 +418,28 @@ export function createYuXiaowenLive2DClass() {
       this.speedScale = clamp(Number(val) || 1, 0.4, 2.2);
     }
 
+    _applyStaticPose() {
+      const isPeeking = this.dockMode === 'left' || this.dockMode === 'right';
+      const lean = isPeeking ? -0.275 : 0;
+      const slide = isPeeking ? 1.0 : 0;
+      const torso = isPeeking ? -0.075 : 0;
+      const head = isPeeking ? 0.14 : 0;
+      this.sp.peekLean.x = this.sp.peekLean.target = lean;
+      this.sp.peekLean.v = 0;
+      this.sp.peekSlide.x = this.sp.peekSlide.target = slide;
+      this.sp.peekSlide.v = 0;
+      this.sp.torsoRot.x = this.sp.torsoRot.target = torso;
+      this.sp.torsoRot.v = 0;
+      this.sp.headRot.x = this.sp.headRot.target = head;
+      this.sp.headRot.v = 0;
+    }
+
     setAnimationEnabled(enabled) {
       this.animationEnabled = !!enabled;
-      if (!this.animationEnabled && this.ready) this.render();
+      if (!this.animationEnabled) {
+        this._applyStaticPose();
+        if (this.ready) this.render();
+      }
     }
 
     setWallEdgeClientX(clientX) {
@@ -467,6 +486,10 @@ export function createYuXiaowenLive2DClass() {
           const list = SPEECH.peek;
           this.opts.onSpeech(list[Math.floor(Math.random() * list.length)]);
         }
+      }
+      if (!this.animationEnabled) {
+        this._applyStaticPose();
+        if (this.ready) this.render();
       }
       if (changed && this.opts.onDockChange) this.opts.onDockChange(mode);
     }

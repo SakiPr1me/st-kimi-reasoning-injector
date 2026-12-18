@@ -1,5 +1,5 @@
 // V1210 display only. No prompt hooks, no preset writes, no global prototype changes.
-import { wrapperPass, encodeNativePayload, decodeNativePayload } from './native-panels.js?b=1.46.623';
+import { wrapperPass, encodeNativePayload, decodeNativePayload } from './native-panels.js?b=1.46.625';
 
 const signatures=new Map([
     [

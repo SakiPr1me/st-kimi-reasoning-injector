@@ -8,7 +8,7 @@
  *  - 支持酒馆事件演戏（setTavernState: generating/done/reroll/error/idle）、口型联动、垂发物理、贴边扒墙小手、30/60fps 自适应节能。
  */
 
-export const COMPANION_VERSION = '2.0.3';
+export const COMPANION_VERSION = '2.0.4';
 
 export const COMPANION_DEFAULTS = Object.freeze({
     enabled: true,
@@ -338,9 +338,9 @@ export function createCompanion(options = {}) {
         const y = clamp(pos ? pos.y : Math.round(v.top + v.height * 0.56), minY, maxY);
         let x;
         if (dock === 'right') {
-            x = v.left + v.width + w * (hovering && state.settings.hover !== false ? 0.01 : 0.11);
+            x = v.left + v.width + w * (hovering && state.settings.hover !== false ? -0.03 : 0.05);
         } else if (dock === 'left') {
-            x = v.left - w * (hovering && state.settings.hover !== false ? 0.01 : 0.11);
+            x = v.left - w * (hovering && state.settings.hover !== false ? -0.03 : 0.05);
         } else {
             x = clamp(pos ? pos.x : Math.round(v.left + v.width * 0.5), v.left + w * 0.28, v.left + Math.max(w * 0.28, v.width - w * 0.28));
         }
@@ -351,24 +351,24 @@ export function createCompanion(options = {}) {
         if (!state.hit) return;
         const { w, h } = boxDims(state.settings.size);
         const dock = state.dock;
-        // Tight hit target strictly over visible character pixels — everything outside passes clicks natively to tavern!
-        const hitW = (ratio) => Math.max(36, Math.round(w * ratio));
-        const hitH = (ratio) => Math.max(46, Math.round(h * ratio));
+        // Keep docked tap zone safely inside mobile screen edge (away from OS back-swipe gesture zone)
+        // while still tight around her peeking head/upper body so surrounding pixels pass natively to tavern!
+        const hitW = (ratio) => Math.max(44, Math.round(w * ratio));
+        const hitH = (ratio) => Math.max(52, Math.round(h * ratio));
         if (dock === 'right') {
-            // Align tightly to the visible onscreen edge sliver so even at 64px size, >= 32px width is reliably tappable!
-            const hw = hitW(0.42);
-            const hh = hitH(0.50);
-            const left = Math.round(w * (state.hovering ? 0.08 : 0.02));
-            const top = Math.round(h * 0.18);
+            const hw = hitW(0.52);
+            const hh = hitH(0.58);
+            const left = -Math.round(w * 0.06);
+            const top = Math.round(h * 0.16);
             state.hit.style.left = left + 'px';
             state.hit.style.top = top + 'px';
             state.hit.style.width = hw + 'px';
             state.hit.style.height = hh + 'px';
         } else if (dock === 'left') {
-            const hw = hitW(0.42);
-            const hh = hitH(0.50);
-            const left = Math.round(w - hw - w * (state.hovering ? 0.08 : 0.02));
-            const top = Math.round(h * 0.18);
+            const hw = hitW(0.52);
+            const hh = hitH(0.58);
+            const left = Math.round(w - hw + w * 0.06);
+            const top = Math.round(h * 0.16);
             state.hit.style.left = left + 'px';
             state.hit.style.top = top + 'px';
             state.hit.style.width = hw + 'px';

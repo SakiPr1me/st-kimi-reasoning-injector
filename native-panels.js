@@ -278,7 +278,7 @@ export function wrapperPass(tag,open,body) {
         || /<scene\s*>/i.test(body) && /<content\s*>/i.test(body);
 }
 function* blocks(text, template) {
-    const token = /^[ \t]*(\x60{3,}|~{3,})[^\n]*|(\x60+)|<!--YWCOT-->|<!--|<(style|details|pre|code|script|textarea|iframe|template|html|think|thinking|reasoning|thought|yuwen|extra|critique|scene|mutter|small_theater_[12]|content|div|section|article|svg|form|select|aside|button|table)(?=[\s/>])(?:[^>"']|"[^"]*"|'[^']*')*>|<(Danmaku|choice|todo|remind|Events|zy)\s*>/gim;
+    const token = /^[ \t]*(\x60{3,}|~{3,})[^\n]*|(\x60+)|<!--YWCOT-->|<!--|<(style|details|pre|code|script|textarea|iframe|template|html|think|thinking|reasoning|thought|yuwen|extra|critique|scene|mutter|small_theater_[12]|content|div|section|article|svg|form|select|aside|button|table)(?=[\s/>])(?:[^>"']|"[^"]*"|'[^']*')*>|<(Danmaku|choice|todo|remind|Events|zy)\b[^>]*>/gim;
     const inContent=[];
     let m;
     while ((m = token.exec(text))) {
@@ -292,8 +292,8 @@ function* blocks(text, template) {
         } else if (m[2] || m[0].startsWith('<!--')) {
             const close=m[2] || (m[0].toUpperCase()==='<!--YWCOT-->'?'<!--/YWCOT-->':'-->');
             const end=text.indexOf(close,token.lastIndex);
-            if(end<0)return;
-            token.lastIndex=end+close.length;
+            if(end>=0) token.lastIndex=end+close.length;
+            else if(!m[2]) return;
         } else if(m[3]) {
             const name=m[3].toLowerCase();
             if(template && name==='style'){
@@ -312,10 +312,20 @@ function* blocks(text, template) {
             tags.lastIndex=token.lastIndex;
             let depth=1,tag;
             while(depth && (tag=tags.exec(text)))if(!tag[0].endsWith('/>'))depth+=tag[1]?-1:1;
-            if(depth)return;
+            const hasPanelsRx = /<(?:Danmaku|choice|todo|remind|Events|zy)\b|<details\b[^>]*id="(?:danmaku|advance|events|summary)-details"/i;
+            if(depth){
+                if((name==='content'||name==='div'||name==='section'||name==='article') && hasPanelsRx.test(text.slice(token.lastIndex))){
+                    if(name==='content')inContent.push(text.length);
+                    continue;
+                }
+                return;
+            }
             if(name==='content'||name==='div'||name==='section'||name==='article'){
                 const body=text.slice(token.lastIndex,tag.index);
-                if(wrapperPass(name,m[0],body) && /<(?:Danmaku|choice|todo|remind|Events|zy)\s*>/i.test(body)){
+                const allowWrap = name==='content'
+                    || wrapperPass(name,m[0],body)
+                    || /<details\b[^>]*id="(?:danmaku|advance|events|summary)-details"|<Danmaku\b/i.test(body);
+                if(allowWrap && hasPanelsRx.test(body)){
                     if(name==='content')inContent.push(tag.index);
                     continue;
                 }
