@@ -1,4 +1,4 @@
-export const HISTORY_EDITOR_VERSION = '1.0.6';
+export const HISTORY_EDITOR_VERSION = '1.0.7';
 
 const asText = value => typeof value === 'string' ? value : '';
 const lf = text => text.replace(/\r\n?/g, '\n');
@@ -282,17 +282,22 @@ export async function projectHistoryEdit(raw, filtered, replacement, apply, crea
     return mapped ?? projectSourceParagraph(raw,filtered,replacement,apply,target);
 }
 
-export function createHistoryAccess({ host, regex, tauri, doc = document, toolSupport, groupId, nsfwPolicy, stripHistory, filterMutterPrompt, createDiff }) {
+export function createHistoryAccess({ host, regex, tauri, doc = document, toolSupport, groupId, nsfwPolicy, stripHistory, filterMutterPrompt, syncContext, customTags, stripCustomTags, contextKey, createDiff }) {
     const key = () => host.getCurrentChatId?.();
     const busy = () => Boolean(host.isGenerating?.() || host.is_send_press || host.streamingProcessor
         || doc.querySelector('#chat .edit_textarea'));
     const capture = () => {
+        syncContext?.();
         const id = key();
         const chat = host.chat;
         const openAi = host.main_api === 'openai';
         const rows = id == null || id === '' || !Array.isArray(chat) ? []
             : historyRows(chat, { openAi, tauri, filterTools: toolSupport?.() ?? false });
-        return { id, chat, rows, group:groupId?.(), character:host.this_chid, policy:nsfwPolicy?.() };
+        const rules = typeof customTags === 'function' ? (customTags() || []) : [];
+        return {
+            id, chat, rows, group:groupId?.(), character:host.this_chid,
+            policy:nsfwPolicy?.(), customRules:rules, contextKey:contextKey?.() ?? '',
+        };
     };
     const sameChat = snapshot => snapshot.id === key() && snapshot.chat === host.chat
         && snapshot.group === groupId?.() && snapshot.character === host.this_chid;
@@ -317,7 +322,21 @@ export function createHistoryAccess({ host, regex, tauri, doc = document, toolSu
         if (tauri && typeof regex.getRegexedStringBatchAsync === 'function') return regex.getRegexedStringBatchAsync(inputs);
         return inputs.map(input => regex.getRegexedString(input.rawString, input.placement, input.params));
     };
-    function outgoingText(row, text, policy) {
+    function isRealAssistantRow(row, text) {
+        if (!row?.included || row.isUser || row.tool || row.message?.role === 'tool') return false;
+        if (row.message?.partial === true || row.message?.example === true || row.message?.is_example === true) return false;
+        if (/^example_/i.test(String(row.name || ''))) return false;
+        return asText(text).trim().length > 0;
+    }
+    function applyCustomTagTrim(text, assistantTurn, customRules) {
+        if (!stripCustomTags || assistantTurn == null || !Array.isArray(customRules) || !customRules.length) return text;
+        const activeTags = [];
+        for (const r of customRules) {
+            if (r.mode === 'omit' || assistantTurn >= Number(r.mode)) activeTags.push(r.tag);
+        }
+        return activeTags.length ? stripCustomTags(text, activeTags) : text;
+    }
+    function baseOutgoingText(row, text, policy) {
         const floor = { ...row.message, mes: asText(text) };
         filterMutterPrompt?.([floor]);
         const message = { role: row.isUser ? "user" : "assistant", content: floor.mes };
@@ -327,11 +346,24 @@ export function createHistoryAccess({ host, regex, tauri, doc = document, toolSu
 
     async function preview(snapshot, cancelled = () => false) {
         const candidates = snapshot.rows.filter(row => row.included && row.message.role !== "tool");
+        const preCustom = new Map();
         for (let offset = 0; offset < candidates.length && !cancelled(); offset += 32) {
             const group = candidates.slice(offset, offset + 32);
             const texts = await apply(group.map(row => inputFor(row,row.raw)));
-            group.forEach((row, index) => { row.filtered = outgoingText(row,texts[index],snapshot.policy); row.parts = historyParagraphs(row.filtered); });
+            group.forEach((row, index) => { preCustom.set(row, baseOutgoingText(row,texts[index],snapshot.policy)); });
             if (offset + group.length < candidates.length) await new Promise(resolve => setTimeout(resolve,0));
+        }
+        if (cancelled()) return snapshot.rows;
+        let assistantTurn = 0;
+        for (let i = snapshot.rows.length - 1; i >= 0; i--) {
+            const row = snapshot.rows[i];
+            const base = preCustom.get(row);
+            row.assistantTurn = base !== undefined && isRealAssistantRow(row, base) ? assistantTurn++ : null;
+        }
+        for (const row of candidates) {
+            const base = preCustom.get(row) ?? '';
+            row.filtered = applyCustomTagTrim(base, row.assistantTurn, snapshot.customRules);
+            row.parts = historyParagraphs(row.filtered);
         }
         return snapshot.rows;
     }
@@ -340,10 +372,13 @@ export function createHistoryAccess({ host, regex, tauri, doc = document, toolSu
         assertCurrent(snapshot,row);
         const current = capture();
         const fresh = current.rows[row.id];
-        if (!fresh?.included || fresh.depth !== row.depth || current.policy !== snapshot.policy) {
+        if (!fresh?.included || fresh.depth !== row.depth || current.policy !== snapshot.policy || current.contextKey !== snapshot.contextKey) {
             throw new Error("发送设置已变动。请关闭后重新打开，再核对这一楼。");
         }
-        const run = async text => outgoingText(fresh,(await apply([inputFor(fresh,text)]))[0],current.policy);
+        const run = async text => {
+            const base = baseOutgoingText(fresh,(await apply([inputFor(fresh,text)]))[0],current.policy);
+            return applyCustomTagTrim(base, row.assistantTurn, current.customRules);
+        };
         if (await run(row.raw) !== row.filtered) throw new Error("发送设置已变动。请关闭后重新打开，再核对这一楼。");
         const edit = await projectHistoryEdit(row.raw,row.filtered,value,run,createDiff,part);
         assertCurrent(snapshot,row);
@@ -527,7 +562,7 @@ export function historyParagraphs(text) {
 export function createHistoryEditor({ access, doc = document, events, eventSource, renderMarkup, language = () => 'zh' }) {
     const words = {
         zh: {
-            title:'历史记录修改', hint:'按当前预设和状态栏设置显示发送时保留的楼层文字。双击一段即可改。',
+            title:'历史记录修改', hint:'按当前预设、工具箱上下文管理与状态栏设置显示发送时保留的楼层文字。双击一段即可改。',
             search:'搜索文字、角色或 #楼号', close:'关闭', undo:'撤销修改', maximize:'最大化', restore:'还原大小',
             showEmpty:'显示隐藏楼层', includeRaw:'包括原文', matchInSource:line=>'原文第 '+line+' 行', empty:'没有符合条件的楼层。', noChat:'打开一段聊天后即可查看。', loading:'正在整理历史…',
             count:(n,total)=>n+'/'+total+' 楼', more:'继续显示', nothing:'发送时没有保留文字', hidden:'酒馆已隐藏', technical:'工具消息',
@@ -540,7 +575,7 @@ export function createHistoryEditor({ access, doc = document, events, eventSourc
             failed:'读取失败，请关闭后重新打开。', conflict:'楼层有变动，请关闭后重新打开。',
         },
         en: {
-            title:'Edit chat history', hint:'Review retained text under the current preset and status settings. Double-click a paragraph to edit.',
+            title:'Edit chat history', hint:'Review retained text under the current preset, toolbox context, and status settings. Double-click a paragraph to edit.',
             search:'Search text, names, or #floor', close:'Close', undo:'Undo edit', maximize:'Maximize', restore:'Restore size',
             showEmpty:'Show hidden floors', includeRaw:'Search source', matchInSource:line=>'Source line '+line, empty:'No matching floors.', noChat:'Open a chat to see its history.', loading:'Reading history…',
             count:(n,total)=>n+'/'+total+' floors', more:'Show more', nothing:'No text retained for sending', hidden:'Hidden by Tavern', technical:'Tool message',
@@ -1031,5 +1066,5 @@ export function createHistoryEditor({ access, doc = document, events, eventSourc
         dialog.showModal();
         void refresh();
     }
-    return { open };
+    return { open, refresh: queuedRefresh };
 }

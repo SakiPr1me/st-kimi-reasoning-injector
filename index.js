@@ -1,5 +1,5 @@
 import { connectMessageHost, captureMessage, currentMessage, writeMessages } from './message-writes.js?b=1.46.634';
-import { createRegexBridge, matches as ywDisplayRule, contextControls, bindContextControls, trimCustomContextMessages } from './regex-bridge.js?b=1.46.634';
+import { createRegexBridge, matches as ywDisplayRule, contextControls, bindContextControls, trimCustomContextMessages, normalizeCustomContextRules, stripCustomTagsOutsideProtected } from './regex-bridge.js?b=1.46.636';
 import { recoverOfficial, directDisplay, extraPage, bindExtraPages } from './presentation.js?b=1.46.628';
 import { supported as isSupportedYwPanel, preparePanelStyles, decodeNativePayload, refreshPanelTypography, stopPanelTypography, buildNativeMountHtml, formatPanelBlocks, createPanelHost, mountNativePanels, releaseClosedPanels } from './native-panels.js?b=1.46.634';
 import { extension_settings } from "../../../extensions.js";
@@ -203,7 +203,7 @@ function ywEnsureSwipesFallback(message) {
 import { setTranslator } from "./locale-bridge.js?b=1.46.601";
 setTranslator(t);
 connectMessageHost(ST_Script);
-const PLUGIN_VERSION = '1.46.635';
+const PLUGIN_VERSION = '1.46.636';
 const { RegexProvider, runRegexScript } = ST_Regex;
 console.log("[余温工具箱] v" + PLUGIN_VERSION + " 已加载（中/英/韩；兼容 ST 1.13 起（1.13.0 / 1.13.5 / 1.14.0 / …/ 1.19 逐档实证可加载，见 W142）× 旧WebView；标签修复拆分 tag-fixer.js）");
 const extensionName = "kimi_reasoning_injector";
@@ -6757,7 +6757,7 @@ let refreshYwContext;
 const ywRegexBridge=createRegexBridge({
     engine:ST_Regex,digest:tavernLib.sha256,compile:regexFromString,
     preference:()=>settings,hostSettings:extension_settings,
-    manager:()=>window.SillyTavern?.getContext?.()?.getPresetManager?.('openai'),
+    manager:()=>window.SillyTavern?.getContext?.()?.getPresetManager?.() || window.SillyTavern?.getContext?.()?.getPresetManager?.('openai'),
     enabled:()=>settings.enabled===true && !extension_settings.disabledExtensions?.includes('regex'),
     isBoundary:isSceneBoundaryMatcher,
     active:ywDirectEnabled,
@@ -10530,6 +10530,19 @@ async function openYwHistory() {
             toolSupport: () => ywConsoleContext()?.isToolCallingSupported?.(),
             groupId: () => ywConsoleContext()?.groupId,
             nsfwPolicy: outgoingNsfwPolicy, stripHistory: nsfwStripHistory, filterMutterPrompt,
+            syncContext: () => ywRegexBridge.sync(),
+            customTags: () => settings.enabled ? normalizeCustomContextRules(settings.ywContextCustomTags) : [],
+            stripCustomTags: stripCustomTagsOutsideProtected,
+            contextKey: () => JSON.stringify({
+                enabled: !!settings.enabled,
+                ctx: settings.ywContext || {},
+                custom: settings.enabled ? normalizeCustomContextRules(settings.ywContextCustomTags) : [],
+                mutter: !!settings.mutterOmitPrompt,
+                clean: settings.ywCleanEnabled !== false,
+                cleaning: settings.ywCleaning || {},
+                shortShi: !!settings.preserveShortShi,
+                tone: !!settings.reviseTone,
+            }),
             createDiff: () => {
                 const Diff = tavernLib.DiffMatchPatch || window.diff_match_patch;
                 if (!Diff) return undefined;
@@ -16208,6 +16221,7 @@ ${(settings.clinePriority && settings.clinePriority.length ? settings.clinePrior
         refreshEditionPicker?.();
         if (this.checked) resumeRerollSwitches();
         ywRegexBridge.sync();
+        historyEditor?.refresh?.();
         redrawMutterFloors();
         syncContentIndent();
         const ywChat=document.getElementById('chat');
@@ -16365,7 +16379,7 @@ ${(settings.clinePriority && settings.clinePriority.length ? settings.clinePrior
     }
 
     const ctxBox = panelScope.panel.querySelector('[data-yw-context]');
-    const ctxRefresh = bindContextControls(ctxBox, settings, ywRegexBridge, saveSettingsDebounced);
+    const ctxRefresh = bindContextControls(ctxBox, settings, ywRegexBridge, () => { ywRegexBridge.sync(); saveSettingsDebounced(); historyEditor?.refresh?.(); });
     refreshYwContext = ctxRefresh;
     panelScope.own(() => { if (refreshYwContext === ctxRefresh) refreshYwContext = undefined; });
     const cleanBox=document.getElementById(extensionName+'_ywCleanEnabled')?.closest('[data-yw-clean]');
@@ -16381,6 +16395,7 @@ ${(settings.clinePriority && settings.clinePriority.length ? settings.clinePrior
         }else return;
         ywRegexBridge.sync();
         saveSettingsDebounced();
+        historyEditor?.refresh?.();
     });
 
     $("#" + extensionName + "_indent_content").on("change", function () {
@@ -16852,6 +16867,7 @@ ${(settings.clinePriority && settings.clinePriority.length ? settings.clinePrior
     $("#" + extensionName + "_mutter_omit_prompt").on("change", function () {
         settings.mutterOmitPrompt = this.checked;
         saveSettingsDebounced();
+        historyEditor?.refresh?.();
     });
     $("#" + extensionName + "_tool_text_stream").on("change", function () {
         ywWriteToolboxFlag(TOOLBOX_FLAG_TOOL_TEXT, this.checked);
