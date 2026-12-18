@@ -36,7 +36,7 @@ import { nsfwInit, buildInjection as nsfwBuildInjection, nsfwParse, nsfwApply, n
 import { oai_settings } from "../../../openai.js";  
 import { createCustomModelManager } from './custom-models.js?b=1.46.619';
 import { createSchemeSwitcher } from './scheme-api.js?b=v1.0.0';
-import { createSelfUpdater } from './self-update.js?b=v1.0.1';
+import { createSelfUpdater } from './self-update.js?b=v1.0.2';
 
 import { createPresetControls, deferCard, once as ywOnce } from './panel-loader.js?b=1.46.617';
 import { createTalkFloors } from './talk-floors.js?b=v1.1.1';
@@ -201,7 +201,7 @@ function ywEnsureSwipesFallback(message) {
 
 import { setTranslator } from "./locale-bridge.js?b=1.46.601";
 setTranslator(t);
-const PLUGIN_VERSION = '1.46.631';
+const PLUGIN_VERSION = '1.46.632';
 const { RegexProvider, runRegexScript } = ST_Regex;
 console.log("[余温工具箱] v" + PLUGIN_VERSION + " 已加载（中/英/韩；兼容 ST 1.13 起（1.13.0 / 1.13.5 / 1.14.0 / …/ 1.19 逐档实证可加载，见 W142）× 旧WebView；标签修复拆分 tag-fixer.js）");
 const extensionName = "kimi_reasoning_injector";
@@ -5007,11 +5007,23 @@ function mountChapterPlays(view, plays, prior, signal, uid, anchorAfter) {
         return tab;
     });
 
+    const closeBar = document.createElement('div');
+    closeBar.className = 'yw-play-close-bar';
+    closeBar.hidden = true;
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'yw-play-close';
+    const closeChevron = '<svg class="yw-play-close-ico" viewBox="0 0 12 8" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 6.2 6 1.8l4.5 4.4"/></svg>';
+    closeBtn.innerHTML = closeChevron + '<span>收起</span>' + closeChevron;
+    closeBtn.setAttribute('aria-label', '收起小剧场');
+    closeBar.append(closeBtn);
+
     function reflect() {
         ticket.setAttribute('aria-expanded', String(view.expanded));
         ticket.querySelector('svg').classList.toggle('on', view.expanded);
         bar.dataset.play = String(view.expanded);
         nav.hidden = !view.expanded;
+        closeBar.hidden = !view.expanded;
         slotGroups.forEach((g, i) => {
             const active = g.key === view.play;
             g.panels.forEach(panel => { panel.open = active && view.expanded; });
@@ -5023,15 +5035,31 @@ function mountChapterPlays(view, plays, prior, signal, uid, anchorAfter) {
         view.expanded = !view.expanded;
         reflect();
     }, signal), { signal });
+    closeBtn.addEventListener('click', () => switchChapterPage(stage, () => {
+        view.expanded = false;
+        reflect();
+        try {
+            const scroller = document.getElementById('chat');
+            if (scroller && scroller.scrollHeight > scroller.clientHeight + 4) {
+                const sRect = scroller.getBoundingClientRect();
+                const target = (bar && bar.isConnected) ? bar : stage;
+                const tRect = target.getBoundingClientRect();
+                if (tRect.top < sRect.top + 80) {
+                    scroller.scrollTop = Math.max(0, scroller.scrollTop + (tRect.top - sRect.top) - 120);
+                }
+            }
+        } catch (e) { }
+    }, signal), { signal });
     ticket.setAttribute('aria-controls', orderedPlayPanels.map(p => p.id).join(' '));
     view.playNodes = orderedPlayPanels;
+    view.playClose = closeBar;
     if (anchorAfter && anchorAfter.isConnected) {
-        ywPlacePanels(anchorAfter, [stage, ...orderedPlayPanels]);
+        ywPlacePanels(anchorAfter, [stage, ...orderedPlayPanels, closeBar]);
     } else if (orderedPlayPanels[0]?.isConnected) {
         orderedPlayPanels[0].before(stage);
-        ywPlacePanels(stage, orderedPlayPanels);
+        ywPlacePanels(stage, [...orderedPlayPanels, closeBar]);
     } else {
-        ywPlacePanels(bar, [stage, ...orderedPlayPanels]);
+        ywPlacePanels(bar, [stage, ...orderedPlayPanels, closeBar]);
     }
     reflect();
 }
@@ -5117,7 +5145,7 @@ function findLastStoryContentBlock(body, anchor) {
     // walk forward over consecutive story prose blocks so the beautification bar never cuts into the story.
     const isStoryProse = el => {
         if (!el || el === anchor) return false;
-        if (el.matches?.('.yw-folio,.yw-stage,.yw-end,.custom-yw-end,.yw-play,.custom-yw-play,.yw-empty,style,script,iframe')) return false;
+        if (el.matches?.('.yw-folio,.yw-stage,.yw-play-close-bar,.yw-end,.custom-yw-end,.yw-play,.custom-yw-play,.yw-empty,style,script,iframe')) return false;
         return !!el.matches?.('p,blockquote,hr,h1,h2,h3,h4,h5,h6,ul,ol,content,.yw-aside,.custom-yw-aside,details.yw-critique,details.custom-yw-critique');
     };
     while (cur.nextElementSibling && isStoryProse(cur.nextElementSibling)) {
@@ -5489,13 +5517,14 @@ function paintChapter(body, finished = false) {
     const swipe = message?.swipe_id;
     const sameReply = !!prior && prior.message === message && prior.swipe === swipe;
     if (sameReply && body.contains(prior.bar) && prior.bar.matches('.yw-folio') && body.contains(prior.stage) && prior.stage.matches('.yw-stage')
+        && (!prior.playClose || (body.contains(prior.playClose) && prior.playClose.matches('.yw-play-close-bar')))
         && prior.empty.every(el => el.isConnected && el.matches('.yw-empty'))
         && prior.design === design && prior.panels.length === panels.length
         && prior.nativePanels.every(el=>el.dataset.ywNative==='1') && prior.classicPanels.every(el=>el.dataset.ywNative!=='1')
         && panels.every((panel, i) => prior.panelSet.has(panel))) {
         // Zero-teardown O(1) DOM move if a later </content> appeared after initial render!
         if (contentBlock && prior.contentBlock !== contentBlock) {
-            const moveNodes = [prior.bar, ...(prior.folioNodes || []), prior.stage, ...(prior.playNodes || [])].filter(n => n && n.isConnected);
+            const moveNodes = [prior.bar, ...(prior.folioNodes || []), prior.stage, ...(prior.playNodes || []), prior.playClose].filter(n => n && n.isConnected);
             if (moveNodes.length) ywPlacePanels(contentBlock, moveNodes);
             prior.contentBlock = contentBlock;
         }
@@ -5510,7 +5539,7 @@ function paintChapter(body, finished = false) {
         return;
     }
     prior?.dispose();
-    body.querySelectorAll('.yw-folio,.yw-stage,details.yw-empty').forEach(el => el.remove());
+    body.querySelectorAll('.yw-folio,.yw-stage,.yw-play-close-bar,details.yw-empty').forEach(el => el.remove());
 
     const bar = document.createElement('div');
     bar.className = 'yw-folio';
@@ -5583,6 +5612,7 @@ function paintChapter(body, finished = false) {
         // TT can morph a placeholder into real content in place between writes.
         if (bar.matches('.yw-folio')) bar.remove();
         if (view.stage?.matches('.yw-stage')) view.stage.remove();
+        if (view.playClose?.matches('.yw-play-close-bar')) view.playClose.remove();
         for (const panel of empty) if (panel.matches('.yw-empty')) panel.remove();
         for (const panel of panels) panel.removeAttribute('data-yw-leaf');
         for (let i=original.length-1;i>=0;i--) {
@@ -6071,7 +6101,7 @@ function observeChapterNodes(records) {
         for (const node of record.removedNodes || []) {
             if (node.nodeType !== 1 || node.isConnected) continue;
             if (node.matches('.mes_text')) chapterViews.get(node)?.dispose();
-            if (node.firstElementChild && !node.matches('svg,.yw-folio,.yw-stage,.yw-track,.yw-mini-symbol,.yw-mini-plate,.yw-mini-trim')) {
+            if (node.firstElementChild && !node.matches('svg,.yw-folio,.yw-stage,.yw-play-close-bar,.yw-track,.yw-mini-symbol,.yw-mini-plate,.yw-mini-trim')) {
                 for (const body of node.querySelectorAll('.mes_text')) chapterViews.get(body)?.dispose();
             }
         }
@@ -6092,7 +6122,7 @@ function observeChapterNodes(records) {
         if (record.type !== 'childList') continue;
         const tgt = record.target;
         const tgtBody = tgt.nodeType === 1 ? tgt.closest?.('.mes_text') : null;
-        if (tgtBody && tgt.closest('.yw-folio,.yw-stage,.yw-mini-symbol,.yw-mini-trim,.yw-mini-plate')) continue;
+        if (tgtBody && tgt.closest('.yw-folio,.yw-stage,.yw-play-close-bar,.yw-mini-symbol,.yw-mini-trim,.yw-mini-plate')) continue;
         if (!tgtBody && tgt.closest?.('.mes') && [...record.addedNodes,...record.removedNodes].some(n=>n.matches?.('.edit_textarea,#curEditTextarea,.reasoning_edit_textarea,.kimi-tag-diff'))) {
             const body = tgt.closest('.mes').querySelector('.mes_text');
             if (body) {pendingChapterBodies.add(body);dirty=true;}
@@ -12506,12 +12536,57 @@ const YW_DRAW_CULL = `
         overflow-clip-margin:100vmax;
     }
 }`;
+const YW_PLAY_CLOSE_CSS = `
+#chat .mes_text .yw-play-close-bar {
+    display: flex;
+    justify-content: center;
+    margin: 8px 0 2px;
+}
+#chat .mes_text .yw-play-close-bar[hidden] {
+    display: none !important;
+}
+#chat .mes_text .yw-play-close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    min-height: 34px;
+    padding: 4px 14px;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: inherit;
+    font-size: 0.88em;
+    font-weight: 400;
+    letter-spacing: 0.08em;
+    opacity: 0.62;
+    cursor: pointer;
+    transition: opacity .16s ease, background .16s ease;
+    -webkit-tap-highlight-color: transparent;
+}
+#chat .mes_text .yw-play-close .yw-play-close-ico {
+    width: 11px;
+    height: 7px;
+    flex-shrink: 0;
+}
+#chat .mes_text .yw-play-close:hover,
+#chat .mes_text .yw-play-close:focus-visible {
+    opacity: 0.95;
+    background: color-mix(in srgb, currentColor 7%, transparent);
+    outline: none;
+}
+@media (max-width: 600px) {
+    #chat .mes_text .yw-play-close {
+        min-height: 40px;
+        padding: 6px 18px;
+    }
+}`;
 function ywSwapSheets(force=false) {
     const active=ywArtActive(), id='kimi-settings-style';
     let sheet=document.getElementById(id);
     if(!sheet){sheet=document.createElement('style');sheet.id=id;}
     if(force || sheet.dataset.story!==String(active)){
-        sheet.textContent=(active?KIMI_SETTINGS_CSS+(window.__TAURITAVERN__?'':YW_DRAW_CULL):ywUiOnly(KIMI_SETTINGS_CSS))+KIMI_MAIN_MENU_CSS;
+        sheet.textContent=(active?KIMI_SETTINGS_CSS+YW_PLAY_CLOSE_CSS+(window.__TAURITAVERN__?'':YW_DRAW_CULL):ywUiOnly(KIMI_SETTINGS_CSS))+KIMI_MAIN_MENU_CSS;
         sheet.dataset.story=String(active);
     }
     if(!sheet.isConnected)document.head.append(sheet);
@@ -12685,7 +12760,7 @@ function syncYuwenStreamFold() {
                 if (ttFrontend && change.target.parentElement?.matches(sourceButton)) markSourceButton(change.target.parentElement);
                 continue;
             }
-            if (change.target.closest?.('.yw-folio,.yw-stage,.yw-mini-symbol,.yw-mini-plate,.yw-mini-trim')) continue;
+            if (change.target.closest?.('.yw-folio,.yw-stage,.yw-play-close-bar,.yw-mini-symbol,.yw-mini-plate,.yw-mini-trim')) continue;
             if (change.attributeName === 'data-kimi-frontend-source') {
                 const button = change.target;
                 if (button?.matches(sourceButton)) markSourceButton(button);
@@ -12696,7 +12771,7 @@ function syncYuwenStreamFold() {
             if (row) {
                 if(change.type==='childList' && change.target.matches('.mes_text') &&
                    !change.removedNodes.length && change.addedNodes.length===1 &&
-                   change.addedNodes[0].matches?.('.yw-folio,.yw-stage,.yw-empty'))continue;
+                   change.addedNodes[0].matches?.('.yw-folio,.yw-stage,.yw-play-close-bar,.yw-empty'))continue;
                 rows.add(row);
             }
             else if (change.target === chat) {
@@ -14146,7 +14221,7 @@ function connectChatObserver() {
         const seen = new Set();
         for (const mut of mutations) {
             if (mut.type==='attributes' && mut.attributeName!=='mesid') continue;
-            if (mut.target.closest?.('.yw-folio,.yw-stage,.yw-mini-symbol,.yw-mini-plate,.yw-mini-trim')) continue;
+            if (mut.target.closest?.('.yw-folio,.yw-stage,.yw-play-close-bar,.yw-mini-symbol,.yw-mini-plate,.yw-mini-trim')) continue;
             const mesEl = mut.target && mut.target.closest ? mut.target.closest(".mes") : null;
             if (!mesEl) continue;
             const mesid = mesEl.getAttribute("mesid");
@@ -14934,7 +15009,7 @@ function initSettingsPanel() {
         <div class="extension-settings" id="${extensionName}_settings">
             <div class="inline-drawer">
                 <div class="inline-drawer-toggle inline-drawer-header">
-                    <b>${t('pluginName')}</b>
+                    <b>${t('pluginName')}<span id="${extensionName}_new_badge" class="yw-update-new-badge" style="display:none;margin-left:6px;font-size:11px;font-weight:700;color:#ef4444;letter-spacing:.02em;">NEW</span></b>
                     <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
                 </div>
                 <div class="inline-drawer-content" style="display: none;">
@@ -15952,13 +16027,25 @@ ${(settings.clinePriority && settings.clinePriority.length ? settings.clinePrior
     ywSwapSheets();
     if (!$('#kimi-reroll-lock-style').length) $('<style id="kimi-reroll-lock-style">' + rerollLockCSS + '</style>').appendTo('head');
 
-    $("#" + extensionName + "_chk_upd").on("click", function () { manualCheckUpdate(this); });
+    $("#" + extensionName + "_chk_upd").on("click", function () { kimiSelfUpdater.checkRemote?.(true); manualCheckUpdate(this); });
     const updateStatusSlot = panelScope.panel.querySelector('#' + extensionName + '_upd_slot');
-    panelScope.own(kimiSelfUpdater.subscribe(status => {
+    const updateNewBadge = panelScope.panel.querySelector('#' + extensionName + '_new_badge');
+    const renderUpdateStatus = status => {
+        if (updateNewBadge) {
+            updateNewBadge.style.display = status.hasUpdate ? 'inline' : 'none';
+            updateNewBadge.title = status.stage === 'ready'
+                ? ('已更新至 v' + status.installed + '，刷新生效')
+                : (status.remoteVersion ? ('发现新版本 v' + status.remoteVersion) : '发现新版本');
+        }
         if (!updateStatusSlot) return;
-        updateStatusSlot.textContent = ['idle', 'current', 'disabled', 'cooldown'].includes(status.stage) ? '' : status.label;
+        const quiet = ['idle', 'current', 'disabled', 'cooldown'].includes(status.stage);
+        updateStatusSlot.textContent = quiet
+            ? (status.hasUpdate && status.remoteVersion ? ('发现新版本 v' + status.remoteVersion) : '')
+            : status.label;
         updateStatusSlot.title = status.label + ' · ' + Math.round(status.elapsedMs / 1000) + '秒';
-    }));
+    };
+    renderUpdateStatus(kimiSelfUpdater.snapshot());
+    panelScope.own(kimiSelfUpdater.subscribe(renderUpdateStatus));
     checkUpdate();  
 
     $("#" + extensionName + "_enabled").on("change", function () {

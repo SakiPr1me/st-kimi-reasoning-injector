@@ -1,7 +1,34 @@
 /* 自更新只走宿主已安装仓库；远端网页查询不再是启动更新的前提。 */
-export const SELF_UPDATE_VERSION = '1.0.1';
+export const SELF_UPDATE_VERSION = '1.0.2';
 const REQUEST_WAIT_MS = 60000;
 const START_GAP_MS = 60000;
+const REMOTE_PROBE_TIMEOUT_MS = 5000;
+const REMOTE_PROBE_TTL_MS = 5 * 60 * 1000;
+const DEFAULT_REMOTE_MANIFESTS = [
+    { kind: 'gitee_api', url: 'https://gitee.com/api/v5/repos/satosaki/st-kimi-reasoning-injector/contents/manifest.json?ref=main' },
+    { kind: 'raw', url: 'https://raw.githubusercontent.com/SakiPr1me/st-kimi-reasoning-injector/main/manifest.json' },
+    { kind: 'raw', fallback: true, url: 'https://testingcf.jsdelivr.net/gh/SakiPr1me/st-kimi-reasoning-injector@main/manifest.json' },
+];
+
+export function compareVersions(a, b) {
+    const pa = String(a ?? '').trim().split('.').map(Number);
+    const pb = String(b ?? '').trim().split('.').map(Number);
+    const len = Math.max(pa.length, pb.length);
+    for (let i = 0; i < len; i++) {
+        const na = Number.isFinite(pa[i]) ? pa[i] : 0;
+        const nb = Number.isFinite(pb[i]) ? pb[i] : 0;
+        if (na !== nb) return na > nb ? 1 : -1;
+    }
+    return 0;
+}
+
+function decodeBase64Utf8(b64) {
+    const clean = String(b64 || '').replace(/\s+/g, '');
+    const binary = atob(clean);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    return new TextDecoder().decode(bytes);
+}
 
 export function createSelfUpdater(deps) {
     const request = deps.fetch;
@@ -17,8 +44,9 @@ export function createSelfUpdater(deps) {
     const storage = deps.storage;
     const buttons = new Set();
     const listeners = new Set();
-    let flight = null, started = false, sequence = 0, reloadTimer = null;
-    let state = { stage: 'idle', label: '尚未检查', installed: deps.loadedVersion, elapsedMs: 0, startedAt: 0, updated: false };
+    let flight = null, remoteFlight = null, remoteSeq = 0, started = false, sequence = 0, reloadTimer = null;
+    const remoteSources = Array.isArray(deps.remoteManifests) ? deps.remoteManifests : DEFAULT_REMOTE_MANIFESTS;
+    let state = { stage: 'idle', label: '尚未检查', installed: deps.loadedVersion, remoteVersion: '', hasUpdate: false, elapsedMs: 0, startedAt: 0, updated: false };
 
     function read(key, fallback = null) {
         try { return JSON.parse(storage.getItem(namespace + ':' + key) || 'null') ?? fallback; } catch (e) { return fallback; }
@@ -105,6 +133,71 @@ export function createSelfUpdater(deps) {
         };
         reloadTimer = delay(tryReload, 3000);
     }
+    function applyRemoteVersion(version) {
+        if (!validVersion(version)) return false;
+        const clean = version.trim();
+        const newer = compareVersions(clean, deps.loadedVersion) > 0;
+        const hasUpdate = newer || (state.stage === 'ready' && state.updated === true);
+        if (state.remoteVersion === clean && state.hasUpdate === hasUpdate) return true;
+        publish(state.stage, state.label, { remoteVersion: clean, hasUpdate });
+        return true;
+    }
+    async function fetchRemoteManifestVersion(source) {
+        const aborter = new controller();
+        const timer = delay(() => aborter.abort(), REMOTE_PROBE_TIMEOUT_MS);
+        try {
+            const response = await request(source.url, { cache: 'no-store', signal: aborter.signal });
+            if (!response.ok) throw new Error('HTTP ' + response.status);
+            let manifest;
+            if (source.kind === 'gitee_api') {
+                const payload = await response.json();
+                if (!payload || typeof payload.content !== 'string') throw new Error('missing content');
+                manifest = JSON.parse(decodeBase64Utf8(payload.content));
+            } else {
+                manifest = JSON.parse(await response.text());
+            }
+            if (!manifest || !validVersion(manifest.version)) throw new Error('invalid version');
+            return manifest.version.trim();
+        } finally { cancel(timer); }
+    }
+    async function raceRemote(list) {
+        if (!list.length) return '';
+        return await new Promise(resolve => {
+            let pending = list.length, settled = false;
+            for (const src of list) {
+                fetchRemoteManifestVersion(src).then(version => {
+                    if (!settled && validVersion(version)) { settled = true; resolve(version); }
+                }).catch(() => { }).finally(() => {
+                    pending--;
+                    if (!settled && pending === 0) resolve('');
+                });
+            }
+        });
+    }
+    function checkRemote(force = false) {
+        if (remoteFlight && !force) return remoteFlight;
+        if (!force) {
+            const cached = read('remote');
+            if (cached && validVersion(cached.version) && typeof cached.at === 'number' && now() - cached.at < REMOTE_PROBE_TTL_MS) {
+                applyRemoteVersion(cached.version);
+                return Promise.resolve(cached.version);
+            }
+        }
+        const primary = remoteSources.filter(s => s && !s.fallback);
+        const fallback = remoteSources.filter(s => s && s.fallback);
+        const seq = ++remoteSeq;
+        const job = (async () => {
+            let latest = await raceRemote(primary);
+            if (!latest && fallback.length) latest = await raceRemote(fallback);
+            if (latest && seq === remoteSeq) {
+                write('remote', { version: latest, at: now() });
+                applyRemoteVersion(latest);
+            }
+            return latest;
+        })().catch(() => '').finally(() => { if (remoteFlight === job) remoteFlight = null; });
+        remoteFlight = job;
+        return job;
+    }
     async function verifyResult(result, automatic, beforeVersion, scopeGlobal = false) {
         publish('verifying', '正在核实安装版本…');
         const version = await installedVersion();
@@ -112,8 +205,11 @@ export function createSelfUpdater(deps) {
         const changed = result ? result.isUpToDate === false : version !== before;
         remove('pending');
         write('installation', { name: folder, global: !!scopeGlobal });
+        const remoteKnown = validVersion(state.remoteVersion) ? state.remoteVersion : '';
+        const nextRemote = (!remoteKnown || compareVersions(version, remoteKnown) > 0) ? version : remoteKnown;
+        const stillNewer = compareVersions(nextRemote, deps.loadedVersion) > 0;
         publish(changed ? 'ready' : 'current', changed ? '已更新 v' + version : '已是最新 v' + version,
-            { installed: version, updated: changed });
+            { installed: version, updated: changed, remoteVersion: nextRemote, hasUpdate: changed || stillNewer });
         if (changed) {
             notify('success', '余温工具箱文件已核实为 v' + version + '，将等待聊天结束后刷新。', false);
             scheduleReload();
@@ -204,6 +300,7 @@ export function createSelfUpdater(deps) {
     function start() {
         if (started) return flight || Promise.resolve(snapshot());
         started = true;
+        checkRemote(false);
         if (!deps.getAutoUpdate()) return Promise.resolve(publish('disabled', '自动更新已关闭'));
         const reload = read('reload');
         remove('reload');
@@ -222,5 +319,5 @@ export function createSelfUpdater(deps) {
         listener(snapshot());
         return () => listeners.delete(listener);
     }
-    return { start, update, snapshot, subscribe, installedVersion, folder };
+    return { start, update, checkRemote, snapshot, subscribe, installedVersion, folder };
 }
