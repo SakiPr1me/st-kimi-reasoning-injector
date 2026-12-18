@@ -1,5 +1,5 @@
-import { recoverOfficial, installDisplayPass, directDisplay, extraPage, bindExtraPages } from './presentation.js?b=1.46.618';
-import { preparePanelStyles, decodeNativePayload, refreshPanelTypography, buildNativeMountHtml, formatPanelBlocks, createPanelHost, mountNativePanels, releaseClosedPanels } from './native-panels.js?b=1.46.618';
+import { recoverOfficial, installDisplayPass, directDisplay, extraPage, bindExtraPages } from './presentation.js?b=1.46.619';
+import { preparePanelStyles, decodeNativePayload, refreshPanelTypography, buildNativeMountHtml, formatPanelBlocks, createPanelHost, mountNativePanels, releaseClosedPanels } from './native-panels.js?b=1.46.619';
 import { extension_settings } from "../../../extensions.js";
 import { canUseVertexSupportRequest, vertexSupportHealth, vertexSupportGenerate, loadVertexInstallers } from "./yuwen-vertex-ui.js?b=v1.46.598";
 import { saveSettings, saveSettingsDebounced, substituteParams, eventSource, event_types, messageFormatting, stopGeneration, Generate, getRequestHeaders, is_send_press, saveChatConditional, appendMediaToMessage, addCopyToCodeBlocks, extractMessageBias, removeMacros, showSwipeButtons } from "../../../../script.js";
@@ -200,7 +200,7 @@ function ywEnsureSwipesFallback(message) {
 
 import { setTranslator } from "./locale-bridge.js?b=1.46.601";
 setTranslator(t);
-const PLUGIN_VERSION = '1.46.618';
+const PLUGIN_VERSION = '1.46.619';
 const { RegexProvider, runRegexScript } = ST_Regex;
 console.log("[余温工具箱] v" + PLUGIN_VERSION + " 已加载（中/英/韩；兼容 ST 1.13 起（1.13.0 / 1.13.5 / 1.14.0 / …/ 1.19 逐档实证可加载，见 W142）× 旧WebView；标签修复拆分 tag-fixer.js）");
 const extensionName = "kimi_reasoning_injector";
@@ -5853,7 +5853,7 @@ function formatChapterIndex(text, context) {
     const streaming = stream?.isFinished === false && Number(stream.messageId) === Number(context.messageId);
     if (!text.includes('-details"') && !(native && ((streaming && /<[a-z]{1,7}$/i.test(text)) || /<(?:Danmaku|choice|todo|remind|Events|zy)\b/i.test(text)))) return text;
     const official = native && (String(oai_settings?.preset_settings_openai || getCurrentPresetName() || '').includes('余温') ||
-        oai_settings?.extensions?.regex_scripts?.some?.(r => ['开幕场记美化','思维链隔离美化'].includes(r?.scriptName)));
+        oai_settings?.extensions?.regex_scripts?.some?.(r => ['开幕场记美化','思维链隔离美化','弹幕美化','推进+备忘录美化','世界支线美化','摘要美化','文字小剧场美化'].includes(r?.scriptName)));
     return formatPanelBlocks(text, {
         native, official, streaming, template: ywTemplateAt,
         known: sample => chapterTemplates.has(chapterStamp(sample)),

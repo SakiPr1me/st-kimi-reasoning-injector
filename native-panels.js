@@ -367,12 +367,21 @@ export function formatPanelBlocks(text, options) {
     const {native, official, streaming, template, known, render}=options;
     const items=groupAdvance(blocks(text,template),text);
     const trusted=new Set(items.filter(x=>x.page && known(x.sample)));
-    // A lone generic choice in a foreign card is not proof of a Yuwen preset.
+    // Allow any single Yuwen module freely; only reject a lone generic <choice>
+    // or lowercase <events> inside an unrelated third-party card with no Yuwen context.
     const distinctKinds = new Set(items.map(x=>x.kind));
-    const protocol=official || trusted.size || distinctKinds.size>=3 ||
-        (distinctKinds.has('danmaku') && (distinctKinds.has('advance') || distinctKinds.has('events') || distinctKinds.has('summary'))) ||
-        (/<\/content>/i.test(text) && (items.some(x=>x.kind==='danmaku' && x.raw?.includes('✦')) ||
-        distinctKinds.size>=2 || items.some(x=>x.raw && /<R>\s*<S>|<I>\s*<S>/i.test(x.raw))));
+    const hasYuwenContext = /<\/?(?:content|scene|critique|mutter|extra|small_theater_[12])\b/i.test(text);
+    const hasUniqueTag = items.some(x =>
+        x.kind==='danmaku' ||
+        x.kind==='summary' ||
+        x.names?.has('todo') ||
+        x.names?.has('remind') ||
+        (x.kind==='events' && (/<I>\s*<S>[01]<\/S>/i.test(x.raw || '') || /^<Events\b/.test(text.slice(x.at, x.at + 8))))
+    );
+    const hasYuwenChoice = items.some(x =>
+        x.kind==='advance' && /^\s*(?:局势[：:]|(?:[-*•]|\d+[.、)])?\s*[\[\【][^\]\】]{1,24}[\]\】]\s*[：:])/m.test((x.raw || '').replace(/<\/?choice\b[^>]*>/gi, ''))
+    );
+    const protocol=official || trusted.size || distinctKinds.size>=2 || hasUniqueTag || hasYuwenContext || hasYuwenChoice;
     let result='', cursor=0;
     for (const item of items) {
         const {kind,at,end,raw,page}=item;
