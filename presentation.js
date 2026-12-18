@@ -1,116 +1,5 @@
-// V1210 display only. No prompt hooks, no preset writes, no global prototype changes.
-import { wrapperPass, encodeNativePayload, decodeNativePayload } from './native-panels.js?b=1.46.625';
-
-const signatures=new Map([
-    [
-        "6e21122d-e067-4a1d-95e5-9a1a37fcc2b4",
-        "ac8d4cd41be378805aae5142cb85fe3c9e71fd15e8efcd82512627d392ab85c0"
-    ],
-    [
-        "658a764c-14e7-4ee1-9d9f-24a0cda63f01",
-        "7a62b827448a2c6bc920745a0bd08bf09e8e5427dfd23f924c5f00a44a90f58c"
-    ],
-    [
-        "90ba3f2c-1123-4884-b927-652c0e81280d",
-        "04fe5dafdaebcea6defca6d657ac2cd1b6f55f86c351110ddab42095dba6c0a7"
-    ],
-    [
-        "b873c2d2-028d-4ed0-8b22-223bea040e49",
-        "c5e9ede4a5e28cb320963a30786f42ed06467403f9f93b59a9654bee3ace87ed"
-    ],
-    [
-        "083de253-b363-4a4e-8f8f-1e1520ce147a",
-        "32258b0063ca34d3becd2cd605605b97992b6eee8f3d0729b3ff69e6d2878c98"
-    ],
-    [
-        "dc09adb3-af0c-4cb6-9d4f-634dd340d9a7",
-        "b6b4e9fd6164845aec058111a82e614e21b031ab6284d5606c328a73c19560be"
-    ],
-    [
-        "617dff6b-5676-47dd-9ca3-1587055ce092",
-        "1ae3c0f9cac1a5df856812ffacaf156df8ead396ff17650170bac4e12efe47c3"
-    ],
-    [
-        "30d95b05-eb29-40fd-91e5-6d5c9397fb1e",
-        "a8723e5cba84d74c8ed41a6585e45601d728c74d9996293635af497ebd1fae90"
-    ],
-    [
-        "3865ee2e-95c4-40d0-a43b-4921bc9b6f32",
-        "c5f7b3c13ff3f84af9a2c18f7ba8eb2f14df85248f28e64f0b1ca2956bffb254"
-    ],
-    [
-        "e3406361-1409-438a-911a-4aed051c5f13",
-        "a9edb27852321245b732dac1f5832f866af36803831dc0f1612bd79811949914"
-    ],
-    [
-        "e962ae20-7341-461e-b9ab-8ac2a7db1503",
-        "d26e0f214b347efbfd9d5b9fe47929d2dbe4ff5839190d05831e9542f650160e"
-    ],
-    [
-        "681f8d63-593b-45c6-8281-9035c8d9c9c8",
-        "5df762f0e813538476e3e1ef6ac28b4fc430734e901e3a3d76726bddddf4ba3c"
-    ],
-    [
-        "35a106e1-3d1e-4a9c-81f8-948ec9085fc1",
-        "8869ba366811cb6d3b1fd663c18363d148ba92418e3ab66e3f40d71ee1f722cb"
-    ]
-]);
-const verified=new WeakMap();
-function matches(rule,digest) {
-    if (!rule || rule.disabled || rule.promptOnly!==false || rule.markdownOnly!==true ||
-        rule.runOnEdit!==true || rule.substituteRegex!==0 || typeof digest!=='function' ||
-        !Array.isArray(rule.placement) || rule.placement.length!==1 || rule.placement[0]!==2 ||
-        !Array.isArray(rule.trimStrings)) return false;
-    if (!Object.hasOwn(rule,'minDepth') || !Object.hasOwn(rule,'maxDepth')) return false;
-    const signature=signatures.get(rule.id);
-    if (!signature || typeof rule.findRegex!=='string' || typeof rule.replaceString!=='string') return false;
-    const meta=JSON.stringify([rule.id,rule.scriptName,rule.minDepth,rule.maxDepth,rule.trimStrings]);
-    const cached=verified.get(rule);
-    if (cached?.meta===meta && cached.pattern===rule.findRegex && cached.template===rule.replaceString) return cached.valid;
-    const valid=digest(JSON.stringify([meta,rule.findRegex,rule.replaceString]))===signature;
-    verified.set(rule,{meta,pattern:rule.findRegex,template:rule.replaceString,valid});
-    return valid;
-}
-
-// A single synchronous host formatting pass. Always restore before other display
-// consumers inspect placement. The microtask also covers aborted/cached TT passes.
-export function installDisplayPass(formatter,{active,presetRules,digest,keepFold,keepScene}) {
-    if (!formatter.stage.BEFORE_REGEX) return;
-    let release;
-    formatter.addHook((text,ctx)=>{
-        release?.();
-        if (!active(ctx) || !/<(?:scene|critique|extra|mutter|Danmaku|choice|todo|remind|Events|zy|small_theater_[12])\b|阿七[：:]/i.test(text)) return text;
-        const rules=presetRules();
-        if (!Array.isArray(rules) || !rules.length) return text;
-        const eligible=rules.filter(rule=>matches(rule,digest));
-        if (!eligible.length) return text;
-        const skipFold=keepFold() || rules.some(r=>!r?.disabled && (r?.scriptName==='爆出的思维链折叠'||r?.scriptName==='思维链隔离美化') && !eligible.includes(r));
-        const skipScene=keepScene(ctx);
-        const applied=[];
-        const restore=()=>{
-            for (const [p,fn] of applied) if (p.includes===fn) Reflect.deleteProperty(p,'includes');
-            applied.length=0;
-            if (release===restore) release=undefined;
-        };
-        release=restore;
-        queueMicrotask(restore);
-        for (const rule of eligible) {
-            if (skipFold && ['爆出的思维链折叠','思维链隔离美化'].includes(rule.scriptName)) continue;
-            if (rule.scriptName==='文字小剧场美化' && !/<small_theater_[12]\b/i.test(text) && !/<mutter\b/i.test(text)) continue;
-            if (skipScene && rule.scriptName==='开幕场记美化') continue;
-            const p=rule.placement;
-            if (!Object.isExtensible(p) || Object.hasOwn(p,'includes') || p.includes!==Array.prototype.includes ||
-                rules.some(other=>other!==rule && other?.placement===p)) continue;
-            function includes(value,...args) {
-                if (this===p && rule.placement===p && value===2 && !args.length && active(ctx) && matches(rule,digest)) return false;
-                return Array.prototype.includes.call(this,value,...args);
-            }
-            if (Reflect.defineProperty(p,'includes',{value:includes,configurable:true})) applied.push([p,includes]);
-        }
-        return text;
-    },{stage:formatter.stage.BEFORE_REGEX,order:101});
-    formatter.addHook(text=>{release?.();return text;},{stage:formatter.stage.AFTER_REGEX,order:-1});
-}
+import { matches } from './regex-bridge.js?b=1.46.628';
+import { wrapperPass, encodeNativePayload, decodeNativePayload } from './native-panels.js?b=1.46.628';
 
 const escapeText=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
 const names={标题:'title',题目:'title',题名:'title',日期:'date',时间:'time',时刻:'time',地点:'place',位置:'place',场所:'place',天气:'weather',气候:'weather',题记:'verse',引语:'verse',引言:'verse',题词:'verse'};
@@ -307,7 +196,7 @@ export function bindExtraPages(plays,signal) {
 
 
 // Some hosts clone the preset array before evaluating it. In that case
-// recover only byte-identical, authenticated V1210 wrappers. Never restore
+// recover only byte-identical, authenticated official wrappers. Never restore
 // a snapshot of the original message over another extension's text changes.
 export function recoverOfficial(text,rules,digest) {
     for (const rule of rules) {

@@ -296,7 +296,7 @@ function* blocks(text, template) {
             else if(!m[2]) return;
         } else if(m[3]) {
             const name=m[3].toLowerCase();
-            if(template && name==='style'){
+            if(template && (name==='style'||name==='details')){
                 template.lastIndex=at;
                 const hit=template.exec(text);
                 if(hit){
@@ -314,7 +314,7 @@ function* blocks(text, template) {
             while(depth && (tag=tags.exec(text)))if(!tag[0].endsWith('/>'))depth+=tag[1]?-1:1;
             const hasPanelsRx = /<(?:Danmaku|choice|todo|remind|Events|zy)\b|<details\b[^>]*id="(?:danmaku|advance|events|summary)-details"/i;
             if(depth){
-                if((name==='content'||name==='div'||name==='section'||name==='article') && hasPanelsRx.test(text.slice(token.lastIndex))){
+                if((name==='content'||wrapperPass(name,m[0],text.slice(token.lastIndex))) && hasPanelsRx.test(text.slice(token.lastIndex))){
                     if(name==='content')inContent.push(text.length);
                     continue;
                 }
@@ -323,8 +323,7 @@ function* blocks(text, template) {
             if(name==='content'||name==='div'||name==='section'||name==='article'){
                 const body=text.slice(token.lastIndex,tag.index);
                 const allowWrap = name==='content'
-                    || wrapperPass(name,m[0],body)
-                    || /<details\b[^>]*id="(?:danmaku|advance|events|summary)-details"|<Danmaku\b/i.test(body);
+                    || wrapperPass(name,m[0],body);
                 if(allowWrap && hasPanelsRx.test(body)){
                     if(name==='content')inContent.push(tag.index);
                     continue;
@@ -366,7 +365,7 @@ function groupAdvance(items,text) {
     return result;
 }
 
-function supported(kind,raw) {
+export function supported(kind,raw) {
     if (/<(?:!doctype|html|script|iframe|style|textarea|details|template)\b/i.test(raw)) return false;
     if (kind==='events') {
         const clean = raw.trim();

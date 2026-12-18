@@ -1,5 +1,6 @@
-import { recoverOfficial, installDisplayPass, directDisplay, extraPage, bindExtraPages } from './presentation.js?b=1.46.625';
-import { preparePanelStyles, decodeNativePayload, refreshPanelTypography, stopPanelTypography, buildNativeMountHtml, formatPanelBlocks, createPanelHost, mountNativePanels, releaseClosedPanels } from './native-panels.js?b=1.46.625';
+import { createRegexBridge, matches as ywDisplayRule } from './regex-bridge.js?b=1.46.628';
+import { recoverOfficial, directDisplay, extraPage, bindExtraPages } from './presentation.js?b=1.46.628';
+import { supported as isSupportedYwPanel, preparePanelStyles, decodeNativePayload, refreshPanelTypography, stopPanelTypography, buildNativeMountHtml, formatPanelBlocks, createPanelHost, mountNativePanels, releaseClosedPanels } from './native-panels.js?b=1.46.628';
 import { extension_settings } from "../../../extensions.js";
 import { canUseVertexSupportRequest, vertexSupportHealth, vertexSupportGenerate, loadVertexInstallers } from "./yuwen-vertex-ui.js?b=v1.46.598";
 import { saveSettings, saveSettingsDebounced, substituteParams, eventSource, event_types, messageFormatting, stopGeneration, Generate, getRequestHeaders, is_send_press, saveChatConditional, appendMediaToMessage, addCopyToCodeBlocks, extractMessageBias, removeMacros, showSwipeButtons } from "../../../../script.js";
@@ -12,7 +13,7 @@ import { toggleDrawer, regexFromString } from "../../../utils.js";
 import * as tavernLib from "../../../../lib.js";
 import { fixMarkdown, power_user } from "../../../power-user.js";
 import { stTagMountSettings, setTagBoundaryProvider } from "./tag-fixer.js?b=v1.46.616";
-import { buildScenePlan, buildEffectiveScenePlan, normalizeSceneConfig, createSceneRuntime, makeOmitTagRegex } from './scene-boundary.js?b=v1.1.9';
+import { isSceneBoundaryMatcher, buildScenePlan, buildEffectiveScenePlan, normalizeSceneConfig, createSceneRuntime, makeOmitTagRegex } from './scene-boundary.js?b=1.46.628';
 import { inflateSync } from './vendor/inflate.js?b=1.46.617';
 function ywAsset(value) {
     let bytes;
@@ -200,7 +201,7 @@ function ywEnsureSwipesFallback(message) {
 
 import { setTranslator } from "./locale-bridge.js?b=1.46.601";
 setTranslator(t);
-const PLUGIN_VERSION = '1.46.625';
+const PLUGIN_VERSION = '1.46.628';
 const { RegexProvider, runRegexScript } = ST_Regex;
 console.log("[余温工具箱] v" + PLUGIN_VERSION + " 已加载（中/英/韩；兼容 ST 1.13 起（1.13.0 / 1.13.5 / 1.14.0 / …/ 1.19 逐档实证可加载，见 W142）× 旧WebView；标签修复拆分 tag-fixer.js）");
 const extensionName = "kimi_reasoning_injector";
@@ -260,6 +261,10 @@ const defaultSettings = {
     chapterIndexDefaultVersion: 3,
     chapterDefaultOpen: true,
     nativePanels: true,
+    ywCleanEnabled: true,
+    ywCleaning: {},
+    preserveShortShi: false,
+    reviseTone: false,
     sceneTitleFirstBig: true,
     sceneTitleFirstColor: true,
     editionFavorites: [],
@@ -3229,34 +3234,6 @@ function stripMutter(text) {
     return inside ? output : output + text.slice(cursor);
 }
 
-const legacyMutterPlacements = new WeakSet();
-function suspendLegacyMutterRegex() {
-    if (!settings.enabled || extension_settings.disabledExtensions?.includes('regex')) return;
-    const aiOutput = ST_Regex.regex_placement?.AI_OUTPUT ?? 2;
-    for (const rule of ST_Regex.getRegexScripts?.({ allowedOnly: true }) ?? []) {
-        if (rule.promptOnly || rule.id !== '273154fb-7e68-4b87-a076-82280edb4c1c' || rule.scriptName !== '不发送mutter'
-            || rule.findRegex !== '<mutter\\b[^>]*>[\\s\\S]*$' || rule.replaceString !== ''
-            || !(rule.promptOnly || rule.markdownOnly) || rule.disabled || rule.substituteRegex !== 0
-            || !Array.isArray(rule.placement) || legacyMutterPlacements.has(rule.placement)
-            || rule.placement.length !== 1 || rule.placement[0] !== aiOutput || !Object.isExtensible(rule.placement)) continue;
-         
-         
-        const placement = rule.placement;
-        const includes = placement.includes;
-        if (includes !== Array.prototype.includes) continue;
-        Object.defineProperty(placement, 'includes', {
-            configurable: true,
-            value(value, ...rest) {
-                if (settings.enabled && !rule.promptOnly && value === aiOutput && rule.placement === this
-                    && rule.findRegex === '<mutter\\b[^>]*>[\\s\\S]*$' && rule.replaceString === ''
-                    && (rule.promptOnly || rule.markdownOnly)) return false;
-                return includes.call(this, value, ...rest);
-            },
-        });
-        legacyMutterPlacements.add(placement);
-    }
-}
-
 const YW_NON_STORY_TYPES = new Set([
     'narrator', 'welcome', 'welcome_prompt', 'assistant_message', 'assistant_note',
     'help', 'empty', 'generic', 'comment', 'slash_commands', 'formatting', 'hotkeys', 'macros',
@@ -3318,6 +3295,8 @@ function wrapTitleFirstChar(raw) {
 }
 function formatScenePrint(text, context) {
     if (!ywArtActive() || !text.includes('<center><h3>'))return text;
+    const msg=ST_Script.chat?.[context.messageId];
+    if(msg && !acceptsEdition(msg))return text;
     const choice = editionForMessage(ST_Script.chat?.[context.messageId])?.scene ?? settings.sceneStyle;
     if (!ywArtActive() || !Object.hasOwn(sceneStyles, choice) || choice === 'preset'
         || context.isUser || context.isSystem || context.isReasoning || !text.includes('<center><h3>')) return text;
@@ -3446,15 +3425,7 @@ function syncContentIndent() {
 }
 
  
-function chapterStamp(template) {
-    let hash = 2166136261;
-    for (let i = 0; i < template.length; i++) {
-        if (template[i] !== '\r') hash = Math.imul(hash ^ template.charCodeAt(i), 16777619);
-    }
-    return hash >>> 0;
-}
-const chapterTemplates = new Set([3647314155, 2058011477, 1026704257, 1832599603, 2150600099]);
-const chapterPattern = /<style>[^<]*details\s*>\s*summary::-webkit-details-marker[^<]*<\/style>\s*<details id="(danmaku|advance|events|summary)-details"( open)? style="[^>]+">\s*<summary [^>]*>[\s\S]*?<\/summary>\s*(```(?:html)?\s*<!DOCTYPE html>[\s\S]*?<textarea id="raw-data" style="display:\s*none;?">([\s\S]*?)<\/textarea>[\s\S]*?<\/html>\s*```)\s*<\/details>/g;
+const chapterPattern = /(?:<style>[^<]*details\s*>\s*summary::-webkit-details-marker[^<]*<\/style>\s*)?<details id="(danmaku|advance|events|summary)-details"( open)? style="[^>]+">\s*<summary [^>]*>[\s\S]*?<\/summary>\s*(```(?:html)?\s*<!DOCTYPE html>[\s\S]*?<textarea id="raw-data" style="display:\s*none;?">([\s\S]*?)<\/textarea>[\s\S]*?<\/html>\s*```)\s*<\/details>/g;
 // 弹幕在独立文档内渲染，媒体查询以实际可用宽度为准。整楼示例共用此规则。
 const ywCompactDanmaku = `
 /* 分栏时沿首行定位，保留主题自带的分隔符形状。 */
@@ -3638,7 +3609,7 @@ async function ywDecodeEdition(theme) {
         if (!ywDemand.has(theme.id)) return;
         if (theme.id !== a.id || !a.art || !a.pendant || !a.css) throw Error('画境内容不完整');
         Object.assign(theme, {art:a.art, pendant:a.pendant, trail:a.trail});
-        YUWEN_EDITION_CSS[a.id] = a.css + '\n' + ywMotionCss(a.id);
+        YUWEN_EDITION_CSS[a.id] = a.css.replace(/(:is\(\.yw-o-title,\.custom-yw-o-title\)\{[^}]*?)white-space:\s*nowrap/g,'$1white-space:normal;overflow-wrap:anywhere;text-wrap:balance') + '\n' + ywMotionCss(a.id);
         if (a.book) bookPrints[a.id] = a.book;
         ywTouch(ywDecoded, a.id, theme);
         ywScheduleSweep();
@@ -4762,7 +4733,6 @@ function switchChapterPage(bar, update, signal) {
 }
 
 
-const playHeaders = { extra: 2958753588, theater: 3114580899 };
 // Match only the V1210 wrappers. Keep the HTML in its original renderer's code fence.
 function formatChapterPlays(text) {
     const wrapper = /(?:<style>[^<]*details\s*>\s*summary::-webkit-details-marker[^<]*<\/style>\s*)?<details\b[^>]*\bid="(extra|theater)-details"[^>]*>\s*<summary\b[^>]*>[\s\S]*?<\/summary>\r?\n?/gi;
@@ -4771,7 +4741,7 @@ function formatChapterPlays(text) {
     for (const match of text.matchAll(wrapper)) {
         const [header, kind] = match;
         if (header.includes('data-custom-mod')) continue;
-        if (chapterStamp(header) !== playHeaders[kind] && settings.nativePanels === false) continue;
+        if (yw_headers[ywSignature(header)] !== kind) continue;
         const prefix = text.slice(0, match.index);
         if ((prefix.match(/^\s*(?:```|~~~)/gm) || []).length % 2) continue;
         const start = match.index + header.length;
@@ -5177,6 +5147,289 @@ function ywPlacePanels(anchor, nodes) {
     }
 }
 
+// Hash only the fixed official wrapper. Message payloads never enter the catalogue.
+const yw_templates = {
+    "83a4d09b906d851479951566a2bac15b5a9320aeb5cd135a3df304e0f8f7001d": "danmaku",
+    "5c7b22e2f70d1d714fc9a80a045d742f31909af6bb5797831d105cd6ae875eed": "danmaku",
+    "6e16e3811e9a2e9de9495ba4f53a870d71e1f371935c935a7253774d63810ce2": "danmaku",
+    "c288a93a186bba8c88cc640aab8a43b1cebf7907452cef5f366796eeb1b7a696": "danmaku",
+    "851441d6849426d38441d651c30fd7e45e9ccec0fa96a1084de2e6176e8a6f3d": "advance",
+    "326de5b27bebf1d1e926accd445793fa7d59a9f2315c7bb134b69f1842650318": "advance",
+    "a27ecb11a031d2595539fc68949d2512ec688d4da45625180fa3b2ea643c2c7c": "events",
+    "a208982869075d5d69731b47950895767415ef66e0547448d382939b05e36cd4": "events",
+    "13da576bcb7aea22712ab533d1a3eb6b200f1b649a0d14e9f4d6f07454dfa419": "summary",
+    "9bdf570c74c6802dc76e51a69ef4e80bbec806eb29c486a9b23d1f1596ad085d": "summary",
+    "db76863378c3584cadb4aaded1cbea02582f74dd3542f564b6259e896a930053": "danmaku",
+    "91658896ed80acb52eddf21a78141d83d7885e0c3c01e968ea473e4c2004a0fd": "danmaku",
+    "43547cf08460d44f978e09ca61185e2211e1e65e63ce50080633f12cfda3a83d": "danmaku",
+    "e0b217b46ac5dd4bedf2fca32654c313fa468d789f02b41f52ee4ff1f118b1ff": "danmaku",
+    "fc784563f88a5ff5ac805a54f043cb399eaaf1cdda9319d9912dab53e4ead221": "advance",
+    "f5f313b8a3af864d51cd4be39bdd6cabd8bd029cb69c0e56149854c5e7ff913d": "advance",
+    "272483bd38a9e83a0de04b1d6a81342d6e4cb7f2299817cd082c9c2364a91dda": "events",
+    "2e7837f4f083ba9bd44dcbece7baf48fa6208b7154f58f033a5b4efe365d43de": "events",
+    "e7e2aa690f95d981f14322723c6a29a219d638a60dbadc3b8ff724fedd1c8385": "summary",
+    "06db8b06dcca6b6137a36710ebcb0d350a3a03126b990290d5746f6b4520af96": "summary",
+    "d8b03de82648c04704397c7222475c833a7634d61856b574b74a6f64f5546196": "danmaku",
+    "babec9ddef9566ba64fc8ab6416d74a00264ab240548761a3fc42028328d5436": "danmaku",
+    "4d40592359ea0a6c5f0dfba29ae08285b72f9a0f617361084226545a940e4401": "danmaku",
+    "312c7db8f22236d4189f4573a0d5f2cb6cf3cd4f3b365d7fcdd67fe933a5aa80": "danmaku",
+    "78bbb91894b8789d656df37c7b30d98ec0c9571e7ab96192325dff28705ca221": "advance",
+    "cfac2839eafa556eebab4003acfe96b8b54b4579f3e767169c881f5fb112cae8": "advance",
+    "799db0a51c192020fdeb3c07eb090c50ead0360df1a3050240d5ac3f16b88ab5": "events",
+    "cc8dd1500a5fc52746c66d018d5144c0d77d33ee2c812f1d0661bc942c77f93e": "events",
+    "091788147960f394a9c575af56681da1f20218bc558c73984c0426576b67e241": "summary",
+    "d16c2b400842e33e3c5039738e655d99e08841c411390d2b6cf201c652b860f8": "summary"
+};
+const yw_pages = {
+    "d9d01de7a55da92ad6e710195e16a3a0e24960dac700da41c5477ae4016c343f": "danmaku",
+    "67a03cd717035c126b4bf7bd9782f687183827b0a827c5181ba64680b57fc539": "danmaku",
+    "cf9ec89f8e90360b009404acf781f60e2f77a1482039e26840d78ac55a0c5cd3": "advance",
+    "688274db18189674e7096a0a7552694b07dd324018e53c993326531fe299a815": "advance",
+    "749f6ca84b7fd3ec4de9f06a03f36920d2a607600772d04035f8063b13ec739d": "events",
+    "89042fdec91006f7f9f6d12c445dc9d6ac7ecf2e45e7057e6f47364adbcc3058": "events",
+    "27fc67c08b92b372230c4e5430f17793e1587015991a9f32c578f5568fc2c569": "summary",
+    "16a8ff3975b0e3a55efc7880917bf953cbfe38a75b4563f11156dec989c7bf60": "danmaku",
+    "0055a49f469dd3d2cb685e272570b10bb62522b2ad203a21abb8dc3532ce6106": "danmaku",
+    "67d06d98c3d6c07b98cfb530177fe378c03256924f44d96ac2e7b978374876bf": "advance",
+    "666c3627255e30194592d2755269408f875bd529b932d481efa41014523b296d": "advance",
+    "8af0d367bb85c42c6277bd10edeee491fe30312c3db034ff84f9fe3a43500f64": "events",
+    "ed5841d611cb4ba53702e00b7afb3b3d3c1b4702b2215860cb96626c0f344e46": "events",
+    "b6de68eed27a2407a5d86ea1514a47563fe80b9d8a486ef21d61af1a6a319a9a": "summary",
+    "0dcc017c37a00a4aff4738b82f73407789e999e2b23d922f770ffdc5b2fdc3b2": "danmaku",
+    "810425284bb606a57b4f9ac2b3c8cd95280172208b59ae8f34f936e8f80164c5": "danmaku",
+    "eb15e22bdc71288cd4657231071ed1c8b36ba177dd2fb1bc82cc842fa39d9195": "advance",
+    "cc4dbdef850356ddfe302b0bb3693f50c80cb177862d9bd5137801d4b704f7d6": "advance",
+    "566acfedbe6f5af5bc1f77edf66bb5115a120fe1e4fb6cdb7e60713a02324b17": "events",
+    "fb119f77d4510266551461356c4235cd04ebacf36a63580de35cf3f1152a06dd": "events",
+    "71ed5fe4ac9c2d94ea7edb1b721fddbc677442b02449c03d83749103337374fd": "summary"
+};
+const yw_headers = {
+    "0be38cc8f4de871fd0673415144da8889fba666de4b90fdb0e289daae63e75d5": "extra",
+    "1e28c7a969df81452ed723798192e245cd0f2a024f530f547ae857643f5478f4": "extra",
+    "f638cf2f202784b484ddffbb82440c45ef7ca4fb60e41e60af7d5a9792a57dc8": "theater",
+    "603232a655671bc95d8069444a5e58a1dfe6f63d419173cbaf44ef33fd39666d": "theater",
+    "aa10946f435645bf8edabda568f44b4afbdc709a2cac25ac86fa582c290873b6": "extra",
+    "e4cbc4f88e6b0a81493aa3a84edb2f310a9ff0322c90d5439e3cd9d67b4ef466": "extra",
+    "7c352a60bdfc0a7b265bfaeb119bf8e1a38195bd57b7ed6f364d4f2d4b63cb39": "theater",
+    "1592757de11692623cfb1534d022c97b5e356fcba1a396982e680140fe5a1185": "theater",
+    "c4c162e03322a3469fc7a94b302107af65af7128e6eb73e951875bae586adfd7": "extra"
+};
+const yw_styles = {
+    "023dd9a49c49c2cc1e5602a39b1881be4f14ab1f8a65432583b8a72ccd4b0779": "danmaku",
+    "731645514904fd6c30a21ad841283a46b8a29059e455b3a99a7cc6aeced0f88c": "advance",
+    "c425d1f14493c10934ed492cd2d0398352f2ceaf0b44f6394f84961afed29671": "events",
+    "56a0c8f8095e3377804b473d34275ab0b572831132e8c34b2443841e86c84d33": "summary",
+    "80b880034ad1be5a3d19818b0863122f38b82357329b46683a8e0338c600b7a5": "extra",
+    "d8b1a2169c18d8b42d55a98827ceba67773bc72ad05c44ca9cfd53d29570002f": "theater",
+    "e6a5073c88a12269d37a575f0e10a0e32c5282afaa2b330bf621965c660995e9": "danmaku",
+    "0c08fef1d2d09cdbce976c61ae83c97040b062c149f208c4480126d1e6d288a7": "advance",
+    "32d030ee70ac64e9f9ae383f92d1e5a8d77a906f9916b69ecffddd26c2fe44bf": "events",
+    "bc5645ad34e6eed0fc6a4347cd2973c4e02b717c42e29c9f0a90096707716a20": "summary",
+    "eadad7bebb0f5b1acfe7999484f9f19fa5051bf5cdb417cdc97851e24586465f": "extra",
+    "3ad22cc12e6e972b9fdcc5ff932829859b0645f84aa1890ac33767737c785968": "danmaku",
+    "0828620886401576161be618e0f367e0ec83cc2c9f715de5355ac8d90e32577d": "advance",
+    "b58c0089798b6a72d06daf9dd356df8941512b97c17b72289ebe88ad262bdc8c": "events",
+    "e757f64580e160b238b2b33cc5a7a250923be4ec0b479659cee2fe334d7fd03e": "summary",
+    "3542e380eaa712a5c565d16b9066d3268faf4c1bdab6032f997dd5970081fdda": "extra"
+};
+const ywRecovered=new WeakSet();
+const ywSignature = text => tavernLib.sha256(text.replaceAll('\r','').replace(/[ \t]+$/gm,'').trim());
+const ywRawHashes={
+    "6986cdbd93026e883c3765e847ed7ba453edf81598db0f7ed2a1a3c5bab404d3": "danmaku",
+    "ae33ba39bec4604bb164ae3460442f1a5c2cd01367d8d9dfe06b31ef5693378c": "advance",
+    "e193709e0d20a5cbf358f3cebbee83a8d13a17dffd04d16e5b53b14ea5903991": "events",
+    "b02e37c16491251f69ce54144e3162a6a85a0dcdbdf20477c1099d17df82e4a8": "summary",
+    "d9200e9cc18444f8cc69776491c222306ab64a862474ee1e21bda96e791a1d3a": "danmaku",
+    "0f6deff18a6984596abbcbf5efa8e2569416c4319574e818b0869d4b24252c1f": "advance",
+    "d2321a8c914bd17c5190615cf080647c976835a5f62fb5655dc1f15641a220d0": "events",
+    "c1b654a0475645df7cb9a13bbacf2e02f35a3dee681cd8eaa081db332396bade": "summary",
+    "3f30277c5d18585a2344c4966046dcf1e6be48dc9193dc7a4fbc4322b722ba96": "danmaku",
+    "37a2dbe2fddf342d8389c5c45e0fdd7b0f9cb9803899112cee16ac95a7b22ae9": "advance",
+    "13a0fab4418d8cb52864eb84785310d4d058f7c60bd29b10e1ba4358aebcf4cf": "events",
+    "8bd5a896dfbdc83920c13efa94ecf5b3f935eed0aea8613b1263c53e9eb230df": "summary"
+};
+const ywOldNames = {danmaku:'✦弹幕·Danmaku✦',advance:'✦Next·推进✦',events:'✦布告栏·Events✦',summary:'✦Summary·摘要✦',extra:'✦番外·Extra✦',theater:'✦小剧场·Theater✦'};
+const ywRawSelector='danmaku,choice,todo,remind,events,zy,small_theater_1,small_theater_2,extra';
+const ywOldSelector=Object.keys(ywOldNames).map(k=>'details[id="'+k+'-details"]').join(',');
+const ywSceneSelector='.yw-scene,.custom-yw-scene,.yw-volume,.custom-yw-volume,.yw-front,.custom-yw-front';
+const ywPlayKinds=['small_theater_1','small_theater_2','extra'];
+const ywModuleOf=el=>chapterKinds.find(k=>el.matches('.yw-end-'+k+',.custom-yw-end-'+k)) ||
+    ywPlayKinds.find(k=>el.matches('.yw-play-'+k+',.custom-yw-play-'+k));
+const ywOutside=(el,body)=>{
+    for(let p=el.parentElement;p && p!==body;p=p.parentElement){
+        if(!p.matches('p,content') || p.hasAttribute('data-custom-mod'))return false;
+    }
+    return true;
+};
+function ywLegacySlot(node,body){
+    const nested=node.parentElement?.matches('details.yw-end-advance,details.custom-yw-end-advance') && ywOutside(node.parentElement,body) && /^(events|summary)-details$/.test(node.id);
+    if((!nested&&!ywOutside(node,body)) || node.hasAttribute('data-custom-mod') || node.matches(chapterSelector))return;
+    const kind=node.id.slice(0,-8);
+    const head=node.querySelector(':scope > summary');
+    if(!head || head.textContent.replace(/\s/g,'')!==ywOldNames[kind] || !head.querySelector('i') ||
+        !head.style.display || node.style.cursor!=='pointer')return;
+    let style=node.previousElementSibling;
+    if(style?.matches('p:empty'))style=style.previousElementSibling;
+    if(!style?.matches('style') || yw_styles[tavernLib.sha256(style.textContent.replace(/\.mes_text /g,'').replace(/\s/g,''))]!==kind)style=null;
+    if(kind==='extra'||kind==='theater')return style&&!node.querySelector('iframe,button,form,input,script,details')?{node,kind,style}:undefined;
+    const ta=node.querySelector('textarea#raw-data');
+    if(ta && node.querySelectorAll('textarea').length===1 && !node.querySelector('iframe')){
+        const fixed=node.cloneNode(true);
+        fixed.querySelector('textarea').textContent='';
+        if(ywRawHashes[ywSignature(fixed.innerHTML)]===kind)return {kind,node,style,raw:ta.value};
+        return;
+    }
+
+    const code=node.querySelector(':scope > pre > code');
+    if(!code || node.querySelectorAll('pre').length!==1 ||
+        [...node.children].some(x=>x!==head && x!==code.parentElement && !x.matches('br,p:empty')))return;
+    const text=code.textContent;
+    const m=/<textarea id="raw-data" style="display:\s*none;?">([\s\S]*?)<\/textarea>/i.exec(text);
+    if(!m || yw_pages[ywSignature(text.slice(0,m.index)+m[0].slice(0,m[0].indexOf('>')+1)+'</textarea>'+text.slice(m.index+m[0].length))]!==kind)return;
+    return {kind,node,style,raw:m[1]};
+}
+function ywRepairFloor(body,message,panels){
+    if(scenePrintInstalled && !body.querySelector(ywOldSelector+','+ywRawSelector+',scene,center>h3')){
+        if(body.querySelector(ywSceneSelector))return;
+        const text=message.extra?.display_text??message.mes;
+        if(typeof text!=='string' || !/^\s*<scene>[^<>]+<\/scene>\s*<content>/i.test(text))return;
+        const fold=body.querySelector('details:is(.ywcot,.custom-ywcot) :is(.ywcot-b,.custom-ywcot-b)');
+        const scene=text.match(/<scene>[^<>]+<\/scene>/i)[0];
+        if(!fold || fold.textContent.replace(/\s/g,'')!==scene.replace(/\s/g,''))return;
+        const choice=editionForMessage(message)?.scene ?? settings.sceneStyle;
+        if(choice==='preset'||!Object.hasOwn(sceneStyles,choice))return;
+        directDisplay(scene,{scene:f=>{
+            const tmp=document.createElement('template');
+            tmp.innerHTML=ywComposeScene(choice,f.title||'',f.verse||'', ['date','time','place','weather'].map(k=>f[k]||''));
+            const el=tmp.content.firstElementChild;
+            if(el)fold.closest('details').replaceWith(el);
+            return '';
+        },play:()=>'',fold:false,autoFold:false,streaming:false});
+        return;
+    }
+
+    const old=Array.from(body.querySelectorAll(ywOldSelector),n=>ywLegacySlot(n,body)).filter(Boolean);
+    const rawNodes=Array.from(body.querySelectorAll(ywRawSelector)).filter(n=>ywOutside(n,body)&&!n.attributes.length);
+    const visible=typeof message.extra?.display_text==='string'?message.extra.display_text:message.mes;
+    const missingScene=!body.querySelector(ywSceneSelector) && /<scene\b/i.test(visible);
+    if(!old.length && !rawNodes.length && !missingScene && scenePrintInstalled)return;
+    const have=new Set(panels.map(ywModuleOf));
+    const payloads=new Map(),parts=new Map();
+    for(const el of panels){
+        const k=ywModuleOf(el);
+        if(!chapterKinds.includes(k))continue;
+        const raw=decodeNativePayload(el.querySelector('[data-yw-payload]')?.dataset.ywPayload);
+        if(raw)payloads.set(k,raw.trim());
+    }
+    const fields=t=>[...t.matchAll(/<(choice|todo|remind)\b[^>]*>[\s\S]*?<\/\1\s*>/gi)];
+    for(const el of panels)if(ywModuleOf(el)==='advance'){
+        const raw=decodeNativePayload(el.querySelector('[data-yw-payload]')?.dataset.ywPayload);
+        for(const f of fields(raw))parts.set(f[1].toLowerCase(),f[0].trim());
+    }
+    const cleanup=new Set();
+    function add(kind,markup){
+        if(!markup)return false;
+        const fragment=document.createElement('template');
+        fragment.innerHTML=markup;
+        const el=fragment.content.querySelector(chapterSelector);
+        if(!el || ywModuleOf(el)!==kind)return false;
+        ywRecovered.add(el);body.append(el);
+        panels.push(el);have.add(kind);
+        return true;
+    }
+    function recover(kind,raw,slot){
+        const tags=kind==='advance'?fields(raw):[];
+        if(kind==='advance'){
+            if(!tags.length || (have.has(kind)&&!parts.size))return;
+            const unseen=tags.filter(x=>!parts.has(x[1].toLowerCase()));
+            if(!unseen.length){
+                if(slot && tags.every(m=>parts.get(m[1].toLowerCase())===m[0].trim()))cleanup.add(slot);
+                return;
+            }
+            if(tags.some(m=>parts.has(m[1].toLowerCase()) && parts.get(m[1].toLowerCase())!==m[0].trim()))return;
+            raw=unseen.map(m=>m[0]).join('\n');
+        }else if(have.has(kind)){
+            if(slot && payloads.get(kind)===raw.trim())cleanup.add(slot);
+            return;
+        }
+        const names=tags.length?tags.map(f=>f[1].toLowerCase()):[kind==='summary'?'zy':kind];
+        const nodes=rawNodes.filter(n=>names.includes(n.localName) && !n.querySelector('script,button,iframe,details,pre,code,div,section') &&
+            rawNodes.filter(x=>x.localName===n.localName).length===1);
+        if(!slot && !nodes.length && (scenePrintInstalled || body.querySelector(ywOldSelector)))return;
+        if(!slot && nodes.length && tags.length)raw=fields(raw).filter(f=>nodes.some(n=>n.localName===f[1].toLowerCase())).map(f=>f[0]).join('\n');
+        if(!add(kind,ywPanelMarkup(kind,raw,message)))return;
+        payloads.set(kind,raw.trim());
+        for(const m of fields(raw))parts.set(m[1].toLowerCase(),m[0].trim());
+        if(slot)cleanup.add(slot);
+        else for(const n of nodes)cleanup.add({node:n});
+    }
+    // A surviving signed code block carries the visible payload, including any
+    // text edits by earlier filters. Never restore hidden data from another swipe.
+    for(const slot of old){
+        if(slot.raw==null)continue;
+        if(slot.kind==='advance' && slot.raw.replace(/<(choice|todo|remind)\b[^>]*>[\s\S]*?<\/\1\s*>/gi,'').trim())continue;
+        if(!isSupportedYwPanel(slot.kind,slot.raw))continue;
+        recover(slot.kind,slot.raw,slot);
+    }
+    // An old full template survived but a separate display cache contains
+    // only the narrative. Require independent, signed slots as provenance.
+    if(visible!==message.mes && /^\s*<content>[^<>]+<\/content>\s*$/i.test(visible) &&
+        new Set(old.filter(x=>x.raw!=null).map(x=>x.kind)).size>=2){
+        formatPanelBlocks(message.mes,{native:true,official:true,streaming:false,template:null,known:()=>false,
+            render:(kind,raw)=>{
+                if(!have.has(kind) && !body.querySelector('details[id="'+kind+'-details"]') &&
+                    !rawNodes.length && !/<(?:iframe|script|div|section|details|html)\b/i.test(raw))
+                    add(kind,ywPanelMarkup(kind,raw,message));
+                return '';
+            }});
+    }
+
+    if(rawNodes.length || !scenePrintInstalled)formatPanelBlocks(visible,{
+        native:true,official:true,streaming:false,template:null,known:()=>false,
+        render:(kind,raw)=>{recover(kind,raw);return '';}
+    });
+    if(missingScene || !scenePrintInstalled || old.some(x=>x.raw==null) || rawNodes.some(n=>ywPlayKinds.includes(n.localName))){
+        const safe=t=>t.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+        const choice=editionForMessage(message)?.scene ?? settings.sceneStyle;
+        directDisplay(visible,{
+            streaming:false,fold:false,autoFold:false,
+            play(tag,title,content){
+                const slot=old.find(x=>x.kind===(tag==='extra'?'extra':'theater'));
+                const node=rawNodes.find(n=>n.localName===tag);
+                if(have.has(tag) || (!slot&&!node&&scenePrintInstalled))return '';
+                // A helper-dependent page must remain with its existing renderer.
+                if(title==='HTML番外' && !/^<div class="yw-extra-host" data-yw-extra="[A-Za-z0-9+/=]+"><\/div>$/.test(content))return '';
+                const markup=title==='HTML番外'?content:'<p>'+safe(content).replace(/\r?\n/g,'<br>')+'</p>';
+                if(add(tag,chapterPlay(tag,title,markup))){
+                    if(slot)cleanup.add(slot);
+                    if(node)cleanup.add({node});
+                }
+                return '';
+            },
+            scene(fields){
+                if(!missingScene || body.querySelector(ywSceneSelector) || choice==='preset' || !Object.hasOwn(sceneStyles,choice))return;
+                const raw=Array.from(body.querySelectorAll('scene')).find(n=>ywOutside(n,body)&&!n.attributes.length);
+                const center=Array.from(body.querySelectorAll('center')).find(n=>ywOutside(n,body)&&n.querySelector(':scope>h3') && safe(n.textContent.trim())===fields.title);
+                let first=center?.nextElementSibling;
+                if(first?.matches('p:empty'))first=first.nextElementSibling;
+                const second=first?.nextElementSibling,third=second?.nextElementSibling;
+                const signed=first?.matches('div') && first.textContent.trim()==='✦' && first.style.display==='flex' &&
+                    second?.matches('div') && second.style.textAlign==='center' && third?.matches('div') && third.style.letterSpacing==='2px';
+                if(!raw && !signed && scenePrintInstalled)return;
+                const tmp=document.createElement('template');
+                tmp.innerHTML=ywComposeScene(choice,fields.title||'',fields.verse||'', ['date','time','place','weather'].map(k=>fields[k]||''));
+                const el=tmp.content.firstElementChild;
+                if(!el)return;
+                if(raw)raw.replaceWith(el);
+                else if(signed){center.replaceWith(el);first.remove();second.remove();third.remove();}
+                else if(!center)body.prepend(el);
+                return '';
+            }
+        });
+    }
+    for(const {node,style} of cleanup){node.remove();style?.remove();}
+}
+
 function paintChapter(body, finished = false) {
     let prior = chapterViews.get(body);
     const row = body.closest('.mes');
@@ -5187,104 +5440,17 @@ function paintChapter(body, finished = false) {
         prior?.dispose();
         return;
     }
-    const panels = Array.from(body.querySelectorAll(chapterSelector)).filter(d => !d.closest(STORY_CONTENT_EXCLUDE));
+    const panels = Array.from(body.querySelectorAll(chapterSelector)).filter(d => !d.closest(STORY_CONTENT_EXCLUDE) && d.querySelector(':scope > summary') && ywModuleOf(d));
     const stream = ST_Script.streamingProcessor;
     const isStreamingMsg = !finished && stream?.isFinished === false && Number(id) === Number(stream.messageId);
-    if (!scenePrintInstalled && !isStreamingMsg && settings.nativePanels !== false && typeof Element.prototype.attachShadow === 'function') {
-        const legacyRaw = message.extra?.display_text ?? message.mes ?? '';
-        const needPanels = !panels.length;
-        const needScene = /<scene\b/i.test(legacyRaw) && !body.querySelector('.yw-scene,.custom-yw-scene,.yw-volume,.custom-yw-volume,.yw-front,.custom-yw-front');
-        if (needPanels || needScene) {
-            const legacyPanels = [];
-            if (needPanels) {
-                formatPanelBlocks(legacyRaw, {
-                    native: true, official: true, streaming: false, template: ywTemplateAt,
-                    known: sample => chapterTemplates.has(chapterStamp(sample)) || /<textarea id="raw-data" style="display:none;"><\/textarea>/i.test(sample),
-                    render: (kind, raw, page) => {
-                        const mk = ywPanelMarkup(kind, raw, message, page);
-                        if (mk) legacyPanels.push(mk);
-                        return mk;
-                    }
-                });
-            }
-            const escLegacy = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-            let legacySceneHtml = '';
-            const sceneChoice = editionForMessage(message)?.scene ?? settings.sceneStyle;
-            directDisplay(legacyRaw, {
-                play: (tag, title, content) => {
-                    if (!needPanels) return '';
-                    const bodyHtml = /^\s*<div class="yw-extra-host"/.test(content)
-                        ? content
-                        : content.split(/\r?\n{2,}/).map(p => '<p>' + escLegacy(p.trim()).replace(/\r?\n/g, '<br>') + '</p>').join('');
-                    const mk = chapterPlay(tag, title, bodyHtml);
-                    if (mk) legacyPanels.push(mk);
-                    return mk;
-                },
-                scene: fields => {
-                    if (!needScene || legacySceneHtml || sceneChoice === 'preset' || !Object.hasOwn(sceneStyles, sceneChoice)) return null;
-                    const parts = ['date','time','place','weather'].map(k => fields[k] || '');
-                    legacySceneHtml = ywComposeScene(sceneChoice, fields.title || '', fields.verse || '', parts);
-                    return legacySceneHtml;
-                },
-                streaming: false,
-                fold: false,
-                autoFold: false,
-            });
-            if (legacySceneHtml) {
-                const tmpScene = document.createElement('div');
-                tmpScene.innerHTML = legacySceneHtml;
-                const sceneNode = tmpScene.firstElementChild;
-                if (sceneNode) {
-                    const centers = Array.from(body.querySelectorAll('center')).filter(c => c.querySelector('h3') && !c.closest(STORY_CONTENT_EXCLUDE));
-                    const oldCenter = centers[0];
-                    if (oldCenter) {
-                        let host = oldCenter;
-                        while (host.parentElement && host.parentElement !== body) host = host.parentElement;
-                        const prev = host.previousElementSibling;
-                        if (prev && prev.tagName === 'BR') prev.remove();
-                        const toRemove = [host];
-                        let sib = host.nextElementSibling;
-                        for (let k = 0; k < 3 && sib && sib.tagName === 'DIV'; k++) {
-                            toRemove.push(sib);
-                            sib = sib.nextElementSibling;
-                        }
-                        host.before(sceneNode);
-                        toRemove.forEach(n => n.remove());
-                    } else {
-                        const rawSceneEl = Array.from(body.querySelectorAll('scene')).find(s => !s.closest(STORY_CONTENT_EXCLUDE));
-                        if (rawSceneEl) {
-                            let host = rawSceneEl;
-                            while (host.parentElement && host.parentElement !== body) host = host.parentElement;
-                            host.before(sceneNode);
-                            rawSceneEl.remove();
-                            if (host !== rawSceneEl && host.tagName === 'P' && !host.textContent.trim() && !host.firstElementChild) host.remove();
-                        } else {
-                            const firstContent = Array.from(body.querySelectorAll('content')).find(c => !c.closest(STORY_CONTENT_EXCLUDE));
-                            let anchorEl = firstContent;
-                            while (anchorEl && anchorEl.parentElement && anchorEl.parentElement !== body) anchorEl = anchorEl.parentElement;
-                            if (anchorEl && anchorEl.parentElement === body) anchorEl.before(sceneNode);
-                            else body.prepend(sceneNode);
-                        }
-                    }
-                }
-            }
-            if (legacyPanels.length) {
-                body.querySelectorAll('details[id="danmaku-details"],details[id="advance-details"],details[id="events-details"],details[id="summary-details"],details[id="extra-details"],details[id="theater-details"]').forEach(d => {
-                    if (!d.classList.contains('yw-end') && !d.classList.contains('yw-play') && !d.closest(STORY_CONTENT_EXCLUDE)) d.remove();
-                });
-                body.querySelectorAll('danmaku,choice,todo,remind,events,zy,extra,small_theater_1,small_theater_2').forEach(node => {
-                    if (node.closest(STORY_CONTENT_EXCLUDE) || node.closest('.yw-end,.yw-play,.yw-folio,.yw-stage')) return;
-                    const parent = node.parentElement;
-                    node.remove();
-                    if (parent && parent.tagName === 'P' && !parent.textContent.trim() && !parent.firstElementChild) parent.remove();
-                });
-                const tmp = document.createElement('div');
-                tmp.innerHTML = legacyPanels.join('\n');
-                for (const el of Array.from(tmp.querySelectorAll(chapterSelector))) {
-                    body.append(el);
-                    panels.push(el);
-                }
-            }
+    if(isStreamingMsg)ywWatchFinish(body,message,stream,id);
+    else {
+        if(ywFinishing?.body===body)ywCancelFinish();
+        if(settings.nativePanels!==false && typeof Element.prototype.attachShadow==='function')
+            ywRepairFloor(body,message,panels);
+        if(!panels.length && !body.querySelector(ywSceneSelector+',content,.yw-content-end,.custom-yw-content-end')){
+            prior?.dispose();
+            return;
         }
     }
     // Native pages are committed as a group. Building an interactive shell
@@ -5913,8 +6079,8 @@ function observeChapterNodes(records) {
                 const cl = node.classList;
                 if (cl && (cl.contains('yw-folio') || cl.contains('yw-stage') || (node.tagName === 'DETAILS' && cl.contains('yw-empty')))) continue;
                 const tag = node.tagName;
-                if (tag === 'CONTENT' || tag === 'DETAILS' || tag === 'SUMMARY' || cl?.contains('yw-native-panel') || node.matches('.yw-volume,.custom-yw-volume,.yw-front,.custom-yw-front,.edit_textarea,#curEditTextarea,.reasoning_edit_textarea,.kimi-tag-diff') || cl?.contains('yw-content-end') || cl?.contains('custom-yw-content-end')
-                    || (node.firstElementChild && (node.querySelector('.yw-content-end,.custom-yw-content-end,content') || node.querySelector(chapterSelector)))) {
+                if (node.matches(ywRawSelector) || tag === 'CONTENT' || tag === 'DETAILS' || tag === 'SUMMARY' || cl?.contains('yw-native-panel') || node.matches('.yw-volume,.custom-yw-volume,.yw-front,.custom-yw-front,.edit_textarea,#curEditTextarea,.reasoning_edit_textarea,.kimi-tag-diff') || cl?.contains('yw-content-end') || cl?.contains('custom-yw-content-end')
+                    || (node.firstElementChild && (node.querySelector('.yw-content-end,.custom-yw-content-end,content') || node.querySelector(chapterSelector+','+ywRawSelector+','+ywOldSelector)))) {
                     bodyDirty = true;
                     break;
                 }
@@ -5986,7 +6152,7 @@ function formatChapterIndex(text, context) {
     const official = native && ywOfficialPreset();
     return formatPanelBlocks(text, {
         native, official, streaming, template: ywTemplateAt,
-        known: sample => chapterTemplates.has(chapterStamp(sample)) || (native && /<textarea id="raw-data" style="display:none;"><\/textarea>/i.test(sample)),
+        known: sample => !!yw_templates[ywSignature(sample)],
         render: (kind, raw, page) => ywPanelMarkup(kind, raw, msg, page)
     });
 }
@@ -6049,6 +6215,7 @@ if (event_types.GENERATION_STARTED) eventSource.on(event_types.GENERATION_STARTE
 for (const type of [event_types.CHAT_CHANGED, event_types.GENERATION_ENDED, event_types.GENERATION_STOPPED]) {
     if (type) eventSource.on(type, () => {
         pendingEdition = undefined;
+        ywCancelFinish();
         ywStreamReset?.(); ywFoldFragment=undefined; ywHeaderMemo=undefined;
         if (type!==event_types.GENERATION_ENDED) ywClearStaged();
         else if (ywStagedDrawing) {
@@ -6308,7 +6475,7 @@ function ywDirectEnabled(context) {
 }
 const YW_OFFICIAL_REGEX_NAMES = ['开幕场记美化','思维链隔离美化','弹幕美化','弹幕美化（折叠往期）','弹幕美化（展开）','推进+备忘录美化','选项+备忘录美化','世界支线美化','布告栏美化','摘要美化','文字小剧场美化','番外美化','HTML番外美化'];
 function ywOfficialPreset() {
-    if(ywPresetAwake && oai_settings?.preset_settings_openai) return true;
+    if(ywPresetAwake) return true;
     return String(oai_settings?.preset_settings_openai || getCurrentPresetName() || '').includes('余温') ||
         !!oai_settings?.extensions?.regex_scripts?.some?.(r=>YW_OFFICIAL_REGEX_NAMES.includes(r?.scriptName)) ||
         !!ywSourceRules().some(r=>YW_OFFICIAL_REGEX_NAMES.includes(r?.scriptName));
@@ -6372,14 +6539,41 @@ function ywRawPresentation(text,context) {
     return render(text);
 }
 
+const ywRegexBridge=createRegexBridge({
+    engine:ST_Regex,digest:tavernLib.sha256,compile:regexFromString,
+    preference:()=>settings,hostSettings:extension_settings,
+    manager:()=>window.SillyTavern?.getContext?.()?.getPresetManager?.('openai'),
+    enabled:()=>settings.enabled===true && !extension_settings.disabledExtensions?.includes('regex'),
+    isBoundary:isSceneBoundaryMatcher,
+    active:ywDirectEnabled,
+    mutter:ctx=>!ctx.isUser && !ctx.isSystem && !ctx.isReasoning && !isYwNonStoryMessage(ST_Script.chat?.[ctx.messageId]),
+    keepFold:()=>!settings.yuwenStreamFold || !!readSceneBoundaryConfig()?.enabled,
+    keepScene:ctx=>(editionForMessage(ST_Script.chat?.[ctx.messageId])?.scene ?? settings.sceneStyle)==='preset'
+});
 function installScenePrint() {
     const formatter = window.SillyTavern?.getContext?.()?.messageFormatter;
     if (scenePrintInstalled || !formatter?.stage?.AFTER_REGEX || !formatter.addHook) return;
-    installDisplayPass(formatter,{
-        active:ywDirectEnabled,presetRules:ywSourceRules,digest:tavernLib.sha256,
-        keepFold:()=>!settings.yuwenStreamFold || !!readSceneBoundaryConfig()?.enabled,
-        keepScene:ctx=>(editionForMessage(ST_Script.chat?.[ctx.messageId])?.scene ?? settings.sceneStyle)==='preset'
-    });
+    // Keep example code opaque even when the host runs the classic templates.
+    const protectedCode=new Map();
+    formatter.addHook((text,ctx)=>{
+        if(!ywDirectEnabled(ctx)||!/[\x60~]/.test(text)||!/<(?:choice|Danmaku|Events|zy|scene|extra)\b/i.test(text))return text;
+        const chunks=[];
+        const salt='\uE000yw'+(++chapterSequence)+'x';
+        if(text.includes(salt))return text;
+        const safe=text.replace(/^(?:[ \t]*)(\x60{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^[ \t]*\1[ \t]*\r?$|(?![\s\S]))|(\x60+)[^\n]*?\2/gm,
+            code=>code.includes('<')&&!code.includes('<textarea id="raw-data"')?salt+chunks.push(code)+'\uE001':code);
+        if(chunks.length){
+            protectedCode.set(salt,chunks);
+            queueMicrotask(()=>protectedCode.delete(salt));
+        }
+        return safe;
+    },{stage:formatter.stage.BEFORE_REGEX,order:5});
+    formatter.addHook((text,ctx)=>{
+        if(!protectedCode.size)return text;
+        return text.replace(/(\uE000yw\d+x)(\d+)\uE001/g,(m,salt,i)=>protectedCode.get(salt)?.[i-1]??m);
+    },{stage:formatter.stage.AFTER_REGEX,order:9999});
+
+    ywRegexBridge.bind(formatter);
     formatter.addHook(ywRawPresentation,{stage:formatter.stage.AFTER_REGEX,order:40});
     formatter.addHook(formatScenePrint, { stage: formatter.stage.AFTER_REGEX });
     formatter.addHook(formatChapterIndex, { stage: formatter.stage.AFTER_REGEX });
@@ -6409,17 +6603,12 @@ function installMutterFormatter() {
     formatter.addHook((text, context) => {
         if (!settings.enabled || context.isUser || context.isSystem || context.isReasoning
             || isYwNonStoryMessage(ST_Script.chat?.[context.messageId])) return text;
-        if (/<mutter(?=[\s/>])/i.test(text)) suspendLegacyMutterRegex();
         return settings.mutterHideDisplay ? stripMutter(text) : text;
     }, { stage: formatter.stage.BEFORE_REGEX, order: formatter.order?.EARLY ?? 10 });
     mutterFormatterInstalled = true;
 }
 
 installMutterFormatter();
-for (const event of [event_types.APP_READY, event_types.PRESET_CHANGED, event_types.CHAT_CHANGED,
-    event_types.GENERATION_AFTER_COMMANDS].filter(Boolean)) {
-    eventSource.on(event, suspendLegacyMutterRegex);
-}
 if (event_types.APP_READY) eventSource.on(event_types.APP_READY, installMutterFormatter);
 
 function redrawMutterFloors() {
@@ -8346,6 +8535,7 @@ const sceneBoundaryRuntime = createSceneRuntime({
     regexProvider: RegexProvider.instance,
 });
 sceneBoundaryRuntime.installRegexProvider();
+ywRegexBridge.sync();
 function installSceneDisplayFormatter() {
     const formatter = window.SillyTavern?.getContext?.()?.messageFormatter;
     return sceneBoundaryRuntime.installDisplayFormatter(formatter, {
@@ -12227,12 +12417,21 @@ let stopYuwenStreamFold, ywStreamReset;
 let ywPresetAwake=true, ywLifeActive, ywViewportLife;
 function ywArtActive(){return !!(settings.enabled && settings.chapterIndex && ywPresetAwake);}
 function ywResolvePreset(){
+    // An imported global template can be the only surviving preset signal.
+    if(!extension_settings.disabledExtensions?.includes('regex') && ST_Regex.SCRIPT_TYPES?.GLOBAL!=null) {
+        try {
+            const list=ST_Regex.getScriptsByType?.(ST_Regex.SCRIPT_TYPES.GLOBAL,{allowedOnly:true});
+            if(list?.some(r=>ywDisplayRule(r,tavernLib.sha256)))return true;
+        }catch{ /* During boot the host may not have loaded extension settings yet. */ }
+    }
     const name=String(oai_settings?.preset_settings_openai || getCurrentPresetName() || '').trim();
-    if(!name || name.includes('余温'))return true;
+    if(name.includes('余温'))return true;
     const scripts=oai_settings?.extensions?.regex_scripts;
-    if(Array.isArray(scripts)&&scripts.some(r=>YW_OFFICIAL_REGEX_NAMES.includes(r?.scriptName) || r?.scriptName==='防止4A错误匹配标签' || r?.id==='69114fdc-b6fc-48d7-8864-ce9a132c8425'))return true;
-    if(oai_settings?.prompts?.some?.(p=>p?.content && /<(?:Danmaku|small_theater_[12]|Events|zy)\b/i.test(p.content)))return true;
-    return !!ST_Script.chat?.slice?.(-6)?.some?.(m=>m && !m.is_user && /<(?:Danmaku|scene|small_theater_[12]|Events|zy)\b/i.test(String(m.mes||'')));
+    if(Array.isArray(scripts)&&scripts.some(r=>ywDisplayRule(r,tavernLib.sha256) || r?.id==='69114fdc-b6fc-48d7-8864-ce9a132c8425'))return true;
+    const paired=t=>/<(?:Danmaku|small_theater_[12]|zy)\b/i.test(t)&&/<(?:scene|content|Events|todo|remind)\b/i.test(t);
+    return !!oai_settings?.prompts?.some?.(p=>p?.content && paired(p.content)) || !name &&
+        !!ST_Script.chat?.slice?.(-6)?.some?.(m=>acceptsEdition(m)&&paired(m.mes));
+
 }
 function ywUiOnly(css) {
     // Keep the original cascade in full mode. The compact sheet includes the
@@ -12266,6 +12465,7 @@ function ywSwapSheets(force=false) {
     if(!active)document.getElementById('kimi-ywcot-style')?.remove();
 }
 function ywRefreshLifecycle() {
+    ywRegexBridge.sync();
     const before=ywLifeActive;
     ywPresetAwake=ywResolvePreset();
     if(before===ywArtActive()){connectChatObserver();return;}
@@ -12301,10 +12501,11 @@ for(const type of new Set([event_types.OAI_PRESET_CHANGED_AFTER,event_types.PRES
     eventSource.on(type,()=>queueMicrotask(ywRefreshLifecycle));
 
 function syncYuwenStreamFold() {
+    ywRegexBridge.sync();
     stopYuwenStreamFold?.();
     stopYuwenStreamFold = undefined;
     const chat = document.getElementById('chat');
-    if (!chat) return;
+    if (!chat){connectChatObserver();return;}
     if (settings.enabled && settings.chapterIndex && !ywPresetAwake) ywPresetAwake = ywResolvePreset();
     ywBindLifecycle(chat);
     syncContentIndent();
@@ -13790,10 +13991,63 @@ eventSource.on(event_types.CHAT_CHANGED, () => {
  
 let chatObserver = null;
 let ywObserverChat, ywObserverMode, ywFoldMutations;
+// Observe only direct child lists along the mount path. Keep the surviving
+// ancestors subscribed if the host removes and reinserts #chat in separate tasks.
+let ywRootObserver,ywRootParent,ywFinishing;
+function ywWatchRoot(root,active){
+    if(!active){
+        ywRootObserver?.disconnect();ywRootObserver=ywRootParent=undefined;
+        ywCancelFinish();return;
+    }
+    if(ywRootObserver && (!root || (root.parentElement===ywRootParent && root===ywObserverChat)))return;
+    ywRootObserver?.disconnect();
+    ywRootParent=root?.parentElement ?? document.body;
+    ywRootObserver=new MutationObserver(()=>{
+        const next=document.getElementById('chat');
+        if(next===ywObserverChat && (!next || next.parentElement===ywRootParent))return;
+        if(ywObserverChat && next!==ywObserverChat){
+            ywCancelFinish();
+            for(const body of ywObserverChat.querySelectorAll('.mes_text')){
+                pendingChapterBodies.delete(body);
+                chapterViews.get(body)?.dispose();
+            }
+        }
+        if(!next){stopYuwenStreamFold?.();stopYuwenStreamFold=undefined;connectChatObserver();return;}
+        syncYuwenStreamFold();
+    });
+    for(let p=ywRootParent;p;p=p.parentElement)ywRootObserver.observe(p,{childList:true});
+}
+function ywCancelFinish(){
+    clearTimeout(ywFinishing?.timer);
+    ywFinishing=undefined;
+}
+function ywWatchFinish(body,message,stream,id){
+    if(ywFinishing?.body===body && ywFinishing.stream===stream && ywFinishing.message===message &&
+        ywFinishing.swipe===message.swipe_id && ywFinishing.id===id){ywFinishing.tries=0;return;}
+    ywCancelFinish();
+    const task=ywFinishing={body,message,stream,id,swipe:message.swipe_id,tries:0};
+    function check(){
+        if(ywFinishing!==task)return;
+        if(!ywArtActive() || !body.isConnected || body.closest('.mes')?.getAttribute('mesid')!==id ||
+            ST_Script.chat?.[id]!==message || message.swipe_id!==task.swipe)return ywCancelFinish();
+        const live=ST_Script.streamingProcessor;
+        if(live?.isFinished===false){
+            if(live!==stream || ++task.tries>24)return ywCancelFinish();
+            task.timer=setTimeout(check,Math.min(1600,100+task.tries*60));
+            return;
+        }
+        ywCancelFinish();
+        for(const tail of body.querySelectorAll('[data-yw-incomplete="1"]'))tail.replaceWith(document.createTextNode(decodeNativePayload(tail.dataset.ywTail)));
+        paintChapter(body,true);
+    }
+    task.timer=setTimeout(check,100);
+}
+
 function connectChatObserver() {
     const chatEl=document.getElementById('chat');
     const active=ywArtActive();
     const mode=(active?1:0) | (isGenerating && settings.enabled?2:0) | (active && window.__TAURITAVERN__ && settings.hideFrontendSourceButton!==false?4:0);
+    ywWatchRoot(chatEl,active);
     if(ywObserverChat===chatEl && ywObserverMode===mode)return;
     const mount=active && (ywObserverChat!==chatEl || !(ywObserverMode&1));
     if(chatObserver){
@@ -14243,95 +14497,6 @@ function bindCustomModelsPanel(panelScope) {
 let ywUnifiedConsole = null;
 let ywPresetSaveFunction = null;
 let ywPresetSaving = false;
-// 440 升级辅助，只响应初始化与预设切换。已开启也记为检查过，尊重之后的手动关闭。
-const yw4AId = '69114fdc-b6fc-48d7-8864-ce9a132c8425';
-const yw4AName = '防止4A错误匹配标签';
-const yw4AMatches = rule => rule?.id === yw4AId || rule?.scriptName === yw4AName;
-const yw4AList = value => Array.isArray(value) ? value : [];
-const yw4ASeen = name => yw4AList(settings.yw4AHandledPresets).includes(name);
-
-function yw4ASelected(name) {
-    const api = ST_Script.main_api || window.SillyTavern?.getContext?.()?.mainApi;
-    const selected = oai_settings?.preset_settings_openai;
-    return (!api || api === 'openai') && name && getCurrentPresetName() === name
-        && (!selected || String(selected).trim() === name);
-}
-function yw4AStoredPreset(pm, name) {
-    const list = pm.getPresetList?.('openai');
-    const index = pm.findPreset?.(name) ?? (Array.isArray(list?.preset_names)
-        ? list.preset_names.indexOf(name) : list?.preset_names?.[name]);
-    return list?.presets?.[index] ?? pm.getCompletionPresetByName?.(name);
-}
-function yw4AComplete(name, changed) {
-    if (yw4ASeen(name)) return;
-    settings.yw4AHandledPresets = [...yw4AList(settings.yw4AHandledPresets),name];
-    saveSettingsDebounced();
-    if (changed && yw4ASelected(name)) {
-        window.toastr?.info?.('已为当前余温预设开启「防止4A错误匹配标签」。以后可随时手动关闭。');
-    }
-}
-async function yw4ACheck(name) {
-    if (yw4ASeen(name) || !yw4ASelected(name)) return;
-    const pm = await ywGetRegexPresetManager();
-    if (!pm || (pm.apiId && pm.apiId !== 'openai') || !yw4ASelected(name)
-        || pm.getSelectedPresetName?.() !== name || yw4ASeen(name)) return;
-    const field = { name, path: 'regex_scripts' };
-    const raw = yw4AStoredPreset(pm,name);
-    const stored = raw?.extensions?.regex_scripts;
-    const fieldRules = pm.readPresetExtensionField?.(field);
-    const live = oai_settings?.extensions?.regex_scripts;
-    const rules = yw4AList(raw ? stored : fieldRules ?? live);
-    if (!name.includes('余温') && !rules.some(r=>['开幕场记美化','思维链隔离美化'].includes(r?.scriptName))) return;
-    if (!rules.some(yw4AMatches)) return;
-
-    // 生效列表可能还含全局/角色规则。只能按宿主提供的预设对象身份确认归属。
-    const presetType = ST_Regex.SCRIPT_TYPES?.PRESET;
-    const typed = presetType == null ? [] : ST_Regex.getScriptsByType?.(presetType,{allowedOnly:true});
-    const presetObjects = new Set(yw4AList(typed));
-    const effective = yw4AList(ST_Regex.getRegexScripts?.({allowedOnly:true}));
-    const activePreset = effective.filter(r=>presetObjects.has(r));
-    const targets = new Set([rules,fieldRules,live,activePreset].flatMap(yw4AList).filter(yw4AMatches));
-    const off = [...targets].filter(r=>r.disabled === true);
-    if (!off.length) { yw4AComplete(name,false); return; }
-    if (ywPresetSaving || ywPresetRegexWrite || !yw4ASelected(name) || pm.getSelectedPresetName() !== name) return;
-    ywPresetSaving = ywPresetRegexWrite = true;
-    try {
-        const toggle = r => yw4AMatches(r) && r.disabled === true ? {...r,disabled:false} : r;
-        if (raw && typeof pm.savePreset === 'function') {
-            // 从原始预设克隆，避免将运行中的模型参数、未保存的编辑或其它预设内容写回。
-            if (rules.some(r=>yw4AMatches(r) && r.disabled === true)) {
-                const payload = structuredClone(raw);
-                payload.extensions.regex_scripts = payload.extensions.regex_scripts.map(toggle);
-                if (await pm.savePreset(name,payload,{skipUpdate:true}) === false) return;
-            }
-        } else {
-            if (typeof pm.writePresetExtensionField !== 'function' || !Array.isArray(fieldRules)) return;
-            if (raw && JSON.stringify(stored) !== JSON.stringify(fieldRules)) return;
-            const next = fieldRules.map(toggle);
-            if (await pm.writePresetExtensionField({...field,value:next}) === false) return;
-            if (JSON.stringify(pm.readPresetExtensionField(field)) !== JSON.stringify(next)) return;
-        }
-        // 只更新这次捕获的对象。写盘期间切换预设时不得向新的预设回填。
-        for (const rule of off) if (rule.disabled === true && yw4AMatches(rule)) rule.disabled = false;
-        yw4AComplete(name,true);
-    } finally {
-        ywPresetSaving = ywPresetRegexWrite = false;
-    }
-}
-let yw4AQueue = Promise.resolve();
-function yw4AOnSelection(event) {
-    if (event?.apiId && event.apiId !== 'openai') return;
-    const name = getCurrentPresetName();
-    if (!name || yw4ASeen(name) || (event?.name && event.name !== name)) return;
-    yw4AQueue = yw4AQueue.then(()=>yw4ACheck(name)).catch(()=>{
-        // 未确认保存时不记成功。下次切换或启动再检查，不轮询。
-        console.warn('[余温工具箱] 暂未确认 4A 正则保存，保留原设置。');
-    });
-}
-for (const type of new Set([event_types.APP_READY,event_types.OAI_PRESET_CHANGED_AFTER,event_types.PRESET_CHANGED].filter(Boolean))) {
-    eventSource.on(type,yw4AOnSelection);
-}
-yw4AOnSelection();
 
 
 function ywConsoleContext() { return window.SillyTavern?.getContext?.(); }
@@ -14834,6 +14999,21 @@ function initSettingsPanel() {
 <details class="yw-p1-sub" data-p1-sub="tools">
     <summary><span class="yw-sub-t">${t('baseGroupShortcuts')}</span><span class="yw-sub-hint">正文 · 思维链 · 预设快捷</span></summary>
     <div class="yw-sub-body yw-tools-body">
+        ${ywRegexBridge.compatible?`<details class="yw-mini-grp" data-yw-clean>
+            <summary class="yw-mini-hd" style="cursor:pointer">文风清理 · 杀八股</summary>
+            <label class="checkbox_label"><input type="checkbox" id="${extensionName}_ywCleanEnabled" ${settings.ywCleanEnabled!==false?'checked':''}>启用文风清理</label>
+            <p class="kimi-hint">关闭后，余温的原清理规则也会停用。画境、上下文处理和自动加速照常工作。</p>
+            <fieldset style="display:grid;gap:6px;border:0;padding:0;margin:0;min-width:0" ${settings.ywCleanEnabled===false?'disabled':''}>
+            ${Object.entries({dash:'破折号',bang:'感叹号',contrast:'「不是…而是…」',longShi:'「，是…」长句',shortShi:'「是…」短句',causative:'「是把、是让」',tone:'语气比喻',parallel:'「想说、没说」排比'}).map(([k,label])=>{
+                const v=settings.ywCleaning?.[k]??(k==='shortShi'&&settings.preserveShortShi?'off':'auto');
+                return '<label style="display:grid;grid-template-columns:minmax(0,1fr) minmax(84px,36%);align-items:center;gap:6px"><span>'+label+'</span><select style="width:100%;min-width:0;margin:0" data-yw-clean-key="'+k+'">'+
+                Object.entries({auto:'沿用原设置',on:'清理',off:'不清理'}).map(([id,n])=>'<option value="'+id+'" '+(v===id?'selected':'')+'>'+n+'</option>').join('')+'</select></label>';
+            }).join('')}
+            ${ywRegexBridge.policies?`<label class="checkbox_label"><input id="${extensionName}_reviseTone" type="checkbox" ${settings.reviseTone?'checked':''}/>语气比喻使用新版清理</label>`:''}
+            </fieldset>
+            <p class="kimi-hint">仅作用于已有的余温官方规则。按原顺序处理，影响后续显示和发送给 AI 的文字。不会修改预设文件。</p>
+        </details>`:''}
+
         <div class="yw-mini-grp">
             <div class="yw-mini-hd">正文与阅读</div>
             <div class="yw-chk-grid">
@@ -15706,7 +15886,7 @@ ${(settings.clinePriority && settings.clinePriority.length ? settings.clinePrior
         settings.enabled = $(this).is(":checked");
         refreshEditionPicker?.();
         if (this.checked) resumeRerollSwitches();
-        suspendLegacyMutterRegex();
+        ywRegexBridge.sync();
         redrawMutterFloors();
         syncContentIndent();
         const ywChat=document.getElementById('chat');
@@ -15851,6 +16031,21 @@ ${(settings.clinePriority && settings.clinePriority.length ? settings.clinePrior
         saveSettingsDebounced();
     });
     mountEditionPicker(document.getElementById(extensionName + '_library'));
+    const cleanBox=document.getElementById(extensionName+'_ywCleanEnabled')?.closest('[data-yw-clean]');
+    cleanBox?.addEventListener('change',e=>{
+        const input=e.target,key=input.dataset.ywCleanKey;
+        if(input.id===extensionName+'_ywCleanEnabled'){
+            settings.ywCleanEnabled=input.checked;
+            cleanBox.querySelector('fieldset').disabled=!input.checked;
+        }else if(input.id===extensionName+'_reviseTone')settings.reviseTone=input.checked;
+        else if(key && ['on','off','auto'].includes(input.value)){
+            settings.ywCleaning={...settings.ywCleaning,[key]:input.value};
+            if(key==='shortShi')settings.preserveShortShi=false;
+        }else return;
+        ywRegexBridge.sync();
+        saveSettingsDebounced();
+    });
+
     $("#" + extensionName + "_indent_content").on("change", function () {
         settings.indentContent = this.checked;
         syncContentIndent();
@@ -18508,3 +18703,27 @@ try {
 } catch (e) { }
 
 jQuery(() => { ywPresetAwake=ywResolvePreset(); syncYuwenStreamFold(); ensureScenePromptHook().catch(e => console.warn('[余温工具箱] 场记适配挂载失败', e)); initSettingsPanel(); });
+
+// Pull only. No message strings, DOM nodes, identifiers or exception text leave this boundary.
+export function getYuwenDiagnostics(){
+    const chat=document.getElementById('chat');
+    const body=Array.from(chat?.querySelectorAll('.mes[mesid]')||[]).findLast(row=>
+        acceptsEdition(ST_Script.chat?.[row.getAttribute('mesid')]))?.querySelector('.mes_text');
+    const view=body && chapterViews.get(body);
+    const modules={};
+    for(const kind of [...chapterKinds,...ywPlayKinds]){
+        const panel=view?.panels.find(n=>n.isConnected && ywModuleOf(n)===kind);
+        modules[kind]=panel ? (ywRecovered.has(panel)?'recovered':panel.dataset.ywNative==='1'?'native':ywPlayKinds.includes(kind)?'play':'classic')
+            :body?.querySelector('details[id="'+(kind.startsWith('small_')?'theater':kind)+'-details"]:not(.yw-empty)')?'unverified':'absent';
+    }
+    return Object.freeze({
+        schema:1,version:PLUGIN_VERSION,host:window.__TAURITAVERN__?'TT':'ST',
+        enabled:!!settings.enabled,chapter:!!settings.chapterIndex,active:ywArtActive(),
+        observer:!!chat && chat===ywObserverChat && !!chatObserver,
+        stream:ST_Script.streamingProcessor?.isFinished===false,
+        waiting:!!ywFinishing,regex:ywRegexBridge.state(),
+        folio:!body?'no-floor':!view?.bar.isConnected?'absent':view.bar.dataset.ready==='true'?'ready':'mounted',
+        scene:!!body?.querySelector(ywSceneSelector),modules:Object.freeze(modules)
+    });
+}
+

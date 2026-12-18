@@ -1619,6 +1619,8 @@ const DISPLAY_FOLD_READY_TT = '<!--YW_SCENE_FOLD_READY{{-->';
  * @param {{tags?:string[], displayTag?:string}} opts
  * @returns {RegExp|null}
  */
+const derivedMatchers=new WeakSet();
+export const isSceneBoundaryMatcher=value=>derivedMatchers.has(value);
 export function createBoundaryRegExp(findRegexString, opts) {
   const tags = (opts && Array.isArray(opts.tags) && opts.tags.length) ? opts.tags.slice() : ['scene'];
   // 362：按结构识别（与 plan.regexTargets 同一套归一），自改变体原串也能派生；其它串返回 null（调用方回退原 get）。
@@ -1972,6 +1974,9 @@ export function createSceneRuntime(deps) {
       const origGet = inst.get;
       marker = { getPlan: null, getEnabled: null, origGet, warned: false };
       const wrappedGet = function (regexString) {
+        // Both accepted structures end in a literal backtick assertion. Avoid
+        // serializing the preset order for unrelated provider lookups.
+        if(typeof regexString!=='string'||!regexString.includes(String.fromCharCode(96)))return origGet.apply(this,arguments);
         const args = Array.prototype.slice.call(arguments);
         let on = false;
         try { on = typeof marker.getEnabled === 'function' ? !!marker.getEnabled() : false; }
@@ -1986,7 +1991,7 @@ export function createSceneRuntime(deps) {
         const targets = plan.regexTargets || [];
         if (typeof regexString === 'string' && targets.indexOf(regexString) >= 0) {
           const derived = createBoundaryRegExp(regexString, { tags: plan.boundaryTags, displayTag: plan.boundaryTag });
-          if (derived) return derived; // 每次 get 新实例：零 lastIndex/缓存污染
+          if (derived) { derivedMatchers.add(derived); return derived; } // 每次 get 新实例：零 lastIndex/缓存污染
         }
         return origGet.apply(this, args);
       };
