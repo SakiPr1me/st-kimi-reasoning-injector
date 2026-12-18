@@ -203,7 +203,7 @@ function ywEnsureSwipesFallback(message) {
 import { setTranslator } from "./locale-bridge.js?b=1.46.601";
 setTranslator(t);
 connectMessageHost(ST_Script);
-const PLUGIN_VERSION = '1.46.634';
+const PLUGIN_VERSION = '1.46.635';
 const { RegexProvider, runRegexScript } = ST_Regex;
 console.log("[余温工具箱] v" + PLUGIN_VERSION + " 已加载（中/英/韩；兼容 ST 1.13 起（1.13.0 / 1.13.5 / 1.14.0 / …/ 1.19 逐档实证可加载，见 W142）× 旧WebView；标签修复拆分 tag-fixer.js）");
 const extensionName = "kimi_reasoning_injector";
@@ -262,7 +262,6 @@ const defaultSettings = {
     chapterIndex: true,
     chapterIndexDefaultVersion: 3,
     chapterDefaultOpen: true,
-    nativePanels: true,
     ywCleanEnabled: true,
     ywCleaning: {},
     preserveShortShi: false,
@@ -919,9 +918,14 @@ if (!extension_settings[extensionName]) {
     extension_settings[extensionName] = defaultSettings;
 }
 const settings = extension_settings[extensionName];
+// Rendering follows chapterIndex. Ignore legacy values even if a settings import restores them.
+if (Object.prototype.hasOwnProperty.call(settings,'nativePanels')) {
+    delete settings.nativePanels;
+    saveSettingsDebounced();
+}
 if ((settings.chapterIndexDefaultVersion || 0) < defaultSettings.chapterIndexDefaultVersion) {
     Object.assign(settings, {
-        chapterIndex: true, linkChapterArt: true, randomEditions: true, chapterDefaultOpen: true,
+        chapterIndex: settings.chapterIndex !== false, linkChapterArt: true, randomEditions: true, chapterDefaultOpen: true,
         sceneTitleFirstBig: true, sceneTitleFirstColor: true, indentContent: true, yuwenStreamFold: true,
     });
     settings.chapterIndexDefaultVersion = defaultSettings.chapterIndexDefaultVersion;
@@ -3763,7 +3767,9 @@ function ywStyleNode(id, preview) {
     style.dataset.ywTheme = id;
     const nonce = document.querySelector('style[nonce],script[nonce]')?.nonce;
     if (nonce) style.nonce = nonce;
-    style.textContent = preview ? text.replaceAll('#chat', '.yw-pv-host') : ywDrawingCss(id, text);
+    style.textContent = preview
+        ? text.replace(/:is\(\s*#chat\s*,\s*\.mes\s*\)/g, '.yw-pv-host :is(#yw-pv-id,.mes)').replaceAll('#chat', ':is(#yw-pv-id,.yw-pv-host)')
+        : ywDrawingCss(id, text);
     document.head.append(style);
     return ywTouch(cache,id,style);
 }
@@ -4822,12 +4828,12 @@ function formatChapterPlays(text) {
             const page = /^(```\r?\n([\s\S]*?)\r?\n```)\s*<\/details>/i.exec(rest);
             if (page) {
                 length = page[0].length;
-                output = settings.nativePanels!==false ? extraPage(page[2],chapterPlay) : page[2].trim() ? chapterPlay('extra', 'HTML番外', page[1]) : '';
+                output = ywNativeAvailable() ? extraPage(page[2],chapterPlay) : page[2].trim() ? chapterPlay('extra', 'HTML番外', page[1]) : '';
             } else {
                 const plain = /^([\s\S]*?)\s*<\/details>/i.exec(rest);
                 if (!plain) continue;
                 length = plain[0].length;
-                output = settings.nativePanels!==false ? extraPage(plain[1],chapterPlay) : plain[1].trim() ? chapterPlay('extra', '文字番外', plain[1].trim()) : '';
+                output = ywNativeAvailable() ? extraPage(plain[1],chapterPlay) : plain[1].trim() ? chapterPlay('extra', '文字番外', plain[1].trim()) : '';
             }
         } else {
             const closeDetails = /<\/details>/i.exec(rest);
@@ -5131,7 +5137,7 @@ function mountChapterPlays(view, plays, prior, signal, uid, anchorAfter) {
     }
 
     const extras=byKey.get('extra');
-    if (settings.nativePanels!==false && extras?.length) view.syncExtras=bindExtraPages(extras,signal);
+    if (ywNativeAvailable() && extras?.length) view.syncExtras=bindExtraPages(extras,signal);
     const keys = slotGroups.map(g => g.key);
     view.playTouched = Boolean(prior?.playTouched);
     view.play = (view.playTouched && keys.includes(prior?.play)) ? prior.play : (firstRealKey || keys[0]);
@@ -5618,7 +5624,7 @@ function paintChapter(body, finished = false) {
     if(isStreamingMsg)ywWatchFinish(body,message,stream,id);
     else {
         if(ywFinishing?.body===body)ywCancelFinish();
-        if(settings.nativePanels!==false && typeof Element.prototype.attachShadow==='function')
+        if(ywNativeAvailable())
             ywRepairFloor(body,message,panels);
         if(!panels.length && !body.querySelector(ywSceneSelector+',content,.yw-content-end,.custom-yw-content-end')){
             prior?.dispose();
@@ -5627,7 +5633,7 @@ function paintChapter(body, finished = false) {
     }
     // Native pages are committed as a group. Building an interactive shell
     // while ST is replacing .mes_text would discard it on the next chunk.
-    if (isStreamingMsg && settings.nativePanels!==false && !prior?.bar?.isConnected &&
+    if (isStreamingMsg && ywNativeAvailable() && !prior?.bar?.isConnected &&
         panels.every(panel=>panel.dataset.ywNative==='1')) {
         prior?.dispose();
         return;
@@ -5906,7 +5912,7 @@ function paintChapter(body, finished = false) {
         if (!inRange) return;
         // The host replaces the streamed body on each chunk. Only mount the heavy
         // drawing when the native tail is committed, including slow token gaps.
-        if (!settled && !view.classicPanels.length && settings.nativePanels!==false && ST_Script.streamingProcessor?.isFinished===false) return;
+        if (!settled && !view.classicPanels.length && ywNativeAvailable() && ST_Script.streamingProcessor?.isFinished===false) return;
         // ST can replace .mes_text on every chunk. Keep buttons, geometry and
         // iframe ownership live, but wait for this shell to survive a short gap.
         if (!settled && !painted && ST_Script.streamingProcessor?.isFinished === false) {
@@ -6183,7 +6189,7 @@ let ywRestoringChat = false;
 function ywQueueChapter(body) {
     if (pendingChapterBodies.has(body)) return;
     const stream=ST_Script.streamingProcessor;
-    if (stream?.isFinished===false && settings.nativePanels!==false && !chapterViews.has(body)) {
+    if (stream?.isFinished===false && ywNativeAvailable() && !chapterViews.has(body)) {
         const id=body.closest('.mes[mesid]')?.getAttribute('mesid');
         const msg=id==null?null:ST_Script.chat?.[id];
         // No interactive surface until native panels are committed. Classic,
@@ -6336,7 +6342,7 @@ function formatChapterIndex(text, context) {
     const msg = ST_Script.chat?.[context.messageId];
     if (msg?.is_user || msg?.is_system || isYwNonStoryMessage(msg)) return text;
     if (text.includes('id="extra-details"') || text.includes('id="theater-details"')) text = formatChapterPlays(text);
-    const native = settings.nativePanels !== false && typeof Element.prototype.attachShadow === 'function';
+    const native = ywNativeAvailable();
     const stream = ST_Script.streamingProcessor;
     const streaming = stream?.isFinished === false && Number(stream.messageId) === Number(context.messageId);
     if (!text.includes('-details"') && !(native && ((streaming && /<[a-z]{1,7}$/i.test(text)) || /<(?:Danmaku|choice|todo|remind|Events|zy)\b/i.test(text)))) return text;
@@ -6349,11 +6355,11 @@ function formatChapterIndex(text, context) {
 }
 
 if (event_types.THEME_CHANGED) eventSource.on(event_types.THEME_CHANGED,refreshPanelTypography);
-let deferredPanelMode;
+let deferredArtRefresh;
 const nativePanelHost = createPanelHost({
     chat: () => ST_Script.chat, stream: () => ST_Script.streamingProcessor,
     save: () => saveChatConditional(),
-    enabled: () => ywArtActive() && settings.nativePanels !== false,
+    enabled: () => ywArtActive() && ywNativeAvailable(),
     redraw(row) { const id=Number(row.getAttribute('mesid')); ST_Script.updateMessageBlock?.(id,ST_Script.chat[id]); },
     refresh(body) {
         ywQueueChapter(body);
@@ -6361,7 +6367,14 @@ const nativePanelHost = createPanelHost({
     }
 });
 
-function redrawChapterIndexes(skipScenes = false) {
+function redrawChapterIndexes(skipScenes = false, takeoverChanged = false) {
+    if (takeoverChanged) {
+        const stream = ST_Script.streamingProcessor;
+        const id = Number(stream?.messageId);
+        const message = ST_Script.chat?.[id];
+        deferredArtRefresh = stream?.isFinished===false && message
+            ? {id,message,swipe:message.swipe_id} : undefined;
+    }
     for (const row of document.querySelectorAll('#chat .mes[mesid]')) {
         const id = Number(row.getAttribute('mesid'));
         const message = ST_Script.chat?.[id];
@@ -6390,6 +6403,7 @@ function redrawChapterIndexes(skipScenes = false) {
 let refreshEditionPicker;
 if (event_types.GENERATION_STARTED) eventSource.on(event_types.GENERATION_STARTED, (type, options, dryRun) => {
     if (dryRun) return;
+    deferredArtRefresh = undefined;
     pendingEdition = undefined;
     ywCancelCardRefresh();
     ywClearStaged();
@@ -6401,7 +6415,7 @@ if (event_types.GENERATION_STARTED) eventSource.on(event_types.GENERATION_STARTE
     }
     const upcoming=pendingEdition?.pair?.theme ?? chapterByKey.get(settings.chapterTheme)?.theme;
     ywPrepareUpcoming(upcoming);
-    if (ywArtActive() && settings.nativePanels!==false && !document.hidden)
+    if (ywArtActive() && ywNativeAvailable() && !document.hidden)
         preparePanelStyles(upcoming,chapterCss,ywCompactDanmaku);
 });
 for (const type of [event_types.CHAT_CHANGED, event_types.GENERATION_ENDED, event_types.GENERATION_STOPPED]) {
@@ -6417,7 +6431,7 @@ for (const type of [event_types.CHAT_CHANGED, event_types.GENERATION_ENDED, even
         }
         ywDropUpcoming();
         if (type === event_types.CHAT_CHANGED) {
-            deferredPanelMode=undefined;
+            deferredArtRefresh=undefined;
             editionCache=new WeakMap(); editionDeck.floor=undefined; editionDeck.cards=[]; editionDeck.last='';
             releaseChapterPosition?.();
             refreshPanelTypography();
@@ -6425,6 +6439,17 @@ for (const type of [event_types.CHAT_CHANGED, event_types.GENERATION_ENDED, even
             ywRestoringChat = true;
             for (const el of document.querySelectorAll('#chat .mes_text')) pendingChapterBodies.add(el);
             scheduleChapterFlush();
+        }
+        // Let the host finish the active stream before reformatting the toggled floor.
+        const pending = deferredArtRefresh;
+        deferredArtRefresh = undefined;
+        if (pending && ST_Script.chat[pending.id]===pending.message && pending.message.swipe_id===pending.swipe) {
+            const row = document.querySelector('#chat .mes[mesid="'+pending.id+'"]');
+            if (row && !row.querySelector('.edit_textarea,#curEditTextarea,.yw-dbl-edit-input,.kimi-tag-diff') &&
+                typeof ST_Script.updateMessageBlock==='function') {
+                ST_Script.updateMessageBlock(pending.id,pending.message);
+                void eventSource.emit(event_types.CHARACTER_MESSAGE_RENDERED,pending.id,YW_SCENE_DISPLAY_RERENDER);
+            }
         }
         if (type === event_types.CHAT_CHANGED || !ywArtActive()) return;
         const last=ST_Script.chat.length-1;
@@ -6434,13 +6459,7 @@ for (const type of [event_types.CHAT_CHANGED, event_types.GENERATION_ENDED, even
             for(const tail of row?.querySelectorAll('[data-yw-incomplete="1"]')||[])tail.replaceWith(document.createTextNode(decodeNativePayload(tail.dataset.ywTail)));
         }
         const body = document.querySelector('#chat .mes[mesid="' + last + '"] .mes_text');
-        const pending=deferredPanelMode;
-        deferredPanelMode=undefined;
         if (body) {
-            if (pending && ST_Script.chat[last]===pending && !body.querySelector('.edit_textarea,#curEditTextarea')) {
-                ST_Script.updateMessageBlock?.(last,pending);
-                void eventSource.emit(event_types.CHARACTER_MESSAGE_RENDERED,last,YW_SCENE_DISPLAY_RERENDER);
-            }
             for (const tail of body.querySelectorAll('[data-yw-incomplete="1"]')) tail.replaceWith(document.createTextNode(decodeNativePayload(tail.dataset.ywTail)));
             pendingChapterBodies.delete(body);
             paintChapter(body, true);
@@ -6649,7 +6668,6 @@ function mountEditionPicker(root) {
         get chapterSequence(){return chapterSequence;}, set chapterSequence(v){chapterSequence=v;},
         get editionCache(){return editionCache;}, set editionCache(v){editionCache=v;},
         get pendingEdition(){return pendingEdition;}, set pendingEdition(v){pendingEdition=v;},
-        get deferredPanelMode(){return deferredPanelMode;}, set deferredPanelMode(v){deferredPanelMode=v;},
         get refreshEditionPicker(){return refreshEditionPicker;}, set refreshEditionPicker(v){refreshEditionPicker=v;},
         get ywUnmountPicker(){return ywUnmountPicker;}, set ywUnmountPicker(v){ywUnmountPicker=v;},
         get ywCloseModal(){return ywCloseModal;}, set ywCloseModal(v){ywCloseModal=v;},
@@ -6660,9 +6678,12 @@ function mountEditionPicker(root) {
     });
 }
 let scenePrintInstalled = false;
+function ywNativeAvailable() {
+    return typeof Element.prototype.attachShadow === 'function';
+}
 function ywDirectEnabled(context) {
-    if (!ywArtActive() || settings.nativePanels===false ||
-        context.isUser || context.isSystem || context.isReasoning || typeof Element.prototype.attachShadow!=='function') return false;
+    if (!ywArtActive() || !ywNativeAvailable() ||
+        context.isUser || context.isSystem || context.isReasoning) return false;
     const message=ST_Script.chat?.[context.messageId];
     return !(message?.is_user || message?.is_system || isYwNonStoryMessage(message));
 }
@@ -12291,7 +12312,7 @@ function trackYuwenThinkingTime(text) {
     const now = Date.now();
     let clock = yuwenStreamClock.get(stream);
     if (clock === undefined) {
-        const rule = getYuwenFoldRule() ?? (settings.chapterIndex && settings.nativePanels!==false && settings.yuwenStreamFold && ywOfficialPreset() ? {findRegex:'^([\\s\\S]*?)(?=<(?:critique|scene|content)>)'} : null);
+        const rule = getYuwenFoldRule() ?? (settings.chapterIndex && ywNativeAvailable() && settings.yuwenStreamFold && ywOfficialPreset() ? {findRegex:'^([\\s\\S]*?)(?=<(?:critique|scene|content)>)'} : null);
         clock = rule ? {
             rule: rule.findRegex,
             started: yuwenStreamStarts.get(stream) ?? stream.createdAt?.getTime(),
@@ -15183,10 +15204,16 @@ function initSettingsPanel() {
             </div>
             <div class="yw-top-row">
                 <label class="checkbox_label yw-master-toggle"><input id="${extensionName}_chapter_index" type="checkbox"><span>${t('chapterIndexLabel')}</span></label>
-                <div class="yw-mode-seg" role="group" aria-label="画境模式">
-                    <button type="button" data-yw="mode-random">每楼随机</button>
-                    <button type="button" data-yw="mode-fixed">固定一套</button>
+                <div class="yw-top-acts">
+                    <button type="button" class="yw-pool-toggle" data-yw="pool-toggle" aria-expanded="false">选范围 ▾</button>
+                    <div class="yw-mode-seg" role="group" aria-label="画境模式">
+                        <button type="button" data-yw="mode-random">每楼随机</button>
+                        <button type="button" data-yw="mode-fixed">固定一套</button>
+                    </div>
                 </div>
+            </div>
+            <div class="yw-pool-box" data-yw="pool-box" hidden>
+                <div class="yw-pool-pills" aria-label="随机池多选"><button type="button" data-pool-opt="all">全库</button><button type="button" data-pool-opt="favorites">我的收藏</button><button type="button" data-pool-opt="绘本光影">绘本光影</button><button type="button" data-pool-opt="鎏金华章">鎏金华章</button><button type="button" data-pool-opt="东方清韵">东方清韵</button><button type="button" data-pool-opt="和风物语">和风物语</button><button type="button" data-pool-opt="软萌拾趣">软萌拾趣</button><button type="button" data-pool-opt="手札草木">手札草木</button></div>
             </div>
             <div class="yw-here">
                 <span class="yw-here-dot" data-yw="here-dot" hidden></span>
@@ -15200,13 +15227,9 @@ function initSettingsPanel() {
                 </div>
             </div>
             <div class="yw-pref-row">
-                <label class="yw-pill-chk" title="原生显示思维链、场记、四页签与小剧场。关闭后交回预设美化正则与酒馆助手。"><input type="checkbox" data-yw="native-panels"><span>原生极速渲染</span></label>
                 <label class="yw-pill-chk" title="有弹幕默认开弹幕，无弹幕有推进默认开推进"><input type="checkbox" data-yw="default-open"><span>默认展开</span></label>
                 <span class="yw-pill-group" role="group" aria-label="开幕场记标题首字设置"><span class="yw-pill-grp-lbl">首字</span><label class="yw-pill-sub" title="开幕场记标题首字轻放大"><input type="checkbox" data-yw="first-big"><span>放大</span></label><label class="yw-pill-sub" title="开幕场记标题首字主色点染"><input type="checkbox" data-yw="first-color"><span>染色</span></label></span>
                 <button type="button" class="yw-mix-btn" data-yw="mix-toggle" aria-expanded="false">分开混搭 ▾</button>
-            </div>
-            <div class="yw-pool-box" data-yw="pool-box">
-                <div class="yw-pool-pills" aria-label="随机池多选"><button type="button" data-pool-opt="all">全库</button><button type="button" data-pool-opt="favorites">我的收藏</button><button type="button" data-pool-opt="绘本光影">绘本光影</button><button type="button" data-pool-opt="鎏金华章">鎏金华章</button><button type="button" data-pool-opt="东方清韵">东方清韵</button><button type="button" data-pool-opt="和风物语">和风物语</button><button type="button" data-pool-opt="软萌拾趣">软萌拾趣</button><button type="button" data-pool-opt="手札草木">手札草木</button></div>
             </div>
             <div class="yw-stage-shell">
                 <div data-yw="mix" class="yw-mix-box" hidden>

@@ -292,6 +292,11 @@ export function mountEditionPicker(root, state) {
         }
         const poolSizeEl = find('pool-size');
         if (poolSizeEl) poolSizeEl.textContent = '随机池：' + status;
+        const poolToggleEl = find('pool-toggle');
+        if (poolToggleEl) {
+            poolToggleEl.dataset.active = String(hasFilter || excluded.size > 0);
+            poolToggleEl.title = '随机池：' + status;
+        }
 
         const allBtn = root.querySelector('[data-pool-opt="all"]');
         if (allBtn) {
@@ -315,6 +320,26 @@ export function mountEditionPicker(root, state) {
             else if (!settings.linkChapterArt) summaryBadge.textContent = '固定搭配';
             else summaryBadge.textContent = '固定 · ' + (selected('suit')?.theme.name || '');
         }
+    }
+
+    let poolOpen = false;
+    const poolToggleBtn = find('pool-toggle');
+    function syncPoolVisibility(rolling = randomEditionsEnabled(), mixOpen = !!(find('mix') && !find('mix').hidden)) {
+        const showToggle = !!(rolling && !mixOpen);
+        if (!showToggle) poolOpen = false;
+        if (poolToggleBtn) {
+            poolToggleBtn.hidden = !showToggle;
+            poolToggleBtn.setAttribute('aria-expanded', String(showToggle && poolOpen));
+            poolToggleBtn.textContent = poolOpen ? '选范围 ▴' : '选范围 ▾';
+        }
+        const poolBox = find('pool-box');
+        if (poolBox) poolBox.hidden = !showToggle || !poolOpen;
+    }
+    if (poolToggleBtn) {
+        poolToggleBtn.onclick = () => {
+            poolOpen = !poolOpen;
+            syncPoolVisibility();
+        };
     }
 
     for (const btn of root.querySelectorAll('[data-pool-opt]')) {
@@ -394,7 +419,9 @@ export function mountEditionPicker(root, state) {
         const st = document.createElement('style');
         st.id = 'yw-mix-preview-css';
         st.textContent = parts.join('\n');
-        document.head.append(st);
+        const firstPv = document.head.querySelector('style[data-yw-sheet="preview"]');
+        if (firstPv) firstPv.before(st);
+        else document.head.append(st);
 
     }
 
@@ -848,7 +875,7 @@ export function mountEditionPicker(root, state) {
         const mixBot = find('mix-bottom');
         const mixOpen = !!(mixBox && !mixBox.hidden);
         if (mixBot) mixBot.hidden = !mixOpen;
-        find('pool-box').hidden = !rolling || mixOpen;
+        syncPoolVisibility(rolling, mixOpen);
         if (mixBtn && mixBox) {
             mixBtn.setAttribute('aria-expanded', String(mixOpen));
             mixBtn.textContent = mixOpen ? '收起混搭 ▴' : '分开混搭 ▾';
@@ -902,7 +929,7 @@ export function mountEditionPicker(root, state) {
             for (const body of document.querySelectorAll('#chat .mes_text')) paintChapter(body);
         }
         if (artChanged && (beforeIndex || settings.chapterIndex)) {
-            redrawChapterIndexes(false);
+            redrawChapterIndexes(false,indexChanged);
             requestAnimationFrame(() => { healFloorFolios(); sight(); });
         }
     }
@@ -1057,19 +1084,6 @@ export function mountEditionPicker(root, state) {
     };
     enabled.onchange = () => update(() => { settings.chapterIndex = enabled.checked; });
 
-    const nativeSwitch=find('native-panels');
-    if (nativeSwitch) {
-        nativeSwitch.checked=settings.nativePanels!==false;
-        nativeSwitch.onchange=()=>{
-            settings.nativePanels=nativeSwitch.checked;
-            saveSettingsDebounced();
-            if (settings.enabled && settings.chapterIndex) {
-                const stream=ST_Script.streamingProcessor;
-                if (stream?.isFinished===false) state.deferredPanelMode=ST_Script.chat?.[stream.messageId];
-                redrawChapterIndexes();
-            }
-        };
-    }
     const defOpenCb = find('default-open');
     const firstBigCb = find('first-big');
     const firstColorCb = find('first-color');
