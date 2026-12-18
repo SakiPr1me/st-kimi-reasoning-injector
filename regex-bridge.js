@@ -1107,7 +1107,7 @@ export function createRegexBridge(deps) {
     }
     function before(text,ctx){
         clear();
-        if(!installed||!enabled()||ctx.isSystem||ctx.isReasoning||ctx.isUser)return text;
+        if(!installed||provider.get!==hook||!enabled()||ctx.isSystem||ctx.isReasoning||ctx.isUser)return text;
         try{
             reading=true;
             const {rules,scoped}=read();
@@ -1203,7 +1203,7 @@ export function createRegexBridge(deps) {
                 if(derived && kind!=='view')return original;
                 if(kind==='view'||kind==='mutter'){
                     
-                    if(!frame || !(kind==='mutter'?deps.mutter(frame.ctx):deps.active(frame.ctx)&&frame.view?.has(pattern)))return original;
+                    if(provider.get!==hook || !frame || !(kind==='mutter'?deps.mutter(frame.ctx):deps.active(frame.ctx)&&frame.view?.has(pattern)))return original;
                     const skip=new RegExp(expected.source,expected.flags);
                     skip.exec=()=>null;
                     return skip;

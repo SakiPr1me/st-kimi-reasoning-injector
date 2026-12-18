@@ -715,8 +715,8 @@ export const PRESET_CONTROLS_CSS = `
   .ywpc-root .ywpc-edit-iconbtn,#ywcc-root .ywpc-root .ywpc-edit-iconbtn{width:44px;min-width:44px;height:44px;min-height:44px}
 }
 @media (max-width:520px){
-  .ywpc-multi{grid-template-columns:1fr}
-  .ywpc-shortcuts{grid-template-columns:1fr}
+  .ywpc-multi{grid-template-columns:repeat(auto-fit,minmax(126px,1fr))}
+  .ywpc-shortcuts,.ywpc-root.ywpc-compact .ywpc-shortcuts{grid-template-columns:repeat(auto-fit,minmax(126px,1fr))}
   .ywpc-sec[data-ywpc-section="common"] .ywpc-shortcuts,
   .ywpc-sec[data-ywpc-section="writing"] .ywpc-shortcuts,
   .ywpc-sec[data-ywpc-section="plot"] .ywpc-shortcuts{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -732,13 +732,21 @@ export const PRESET_CONTROLS_CSS = `
   .ywpc-root .ywpc-content-textarea{min-height:260px}
   .ywpc-root .ywpc-word-step{width:44px;height:44px}
   .ywpc-root .ywpc-shortcut-remove{width:24px;min-width:24px;padding:0;border:0;background:transparent}
-  .ywpc-sec[data-ywpc-section="common"] .ywpc-shortcut{gap:2px}
-  .ywpc-root .ywpc-sec[data-ywpc-section="common"] .ywpc-shortcut .ywpc-toggle{gap:4px;padding-inline:4px}
-  .ywpc-sec[data-ywpc-section="common"] .ywpc-switch{width:26px;height:16px;margin-left:auto}
-  .ywpc-sec[data-ywpc-section="common"] .ywpc-knob{width:10px;height:10px}
-  .ywpc-sec[data-ywpc-section="common"] .ywpc-toggle[aria-checked="true"] .ywpc-knob{transform:translateX(10px)}
-  .ywpc-sec[data-ywpc-section="common"] .ywpc-toggle[aria-checked="mixed"] .ywpc-knob{transform:translateX(5px)}
-  @media(max-width:359px){.ywpc-sec[data-ywpc-section="common"] .ywpc-shortcuts{grid-template-columns:1fr}}
+  .ywpc-sec[data-ywpc-section="common"] .ywpc-shortcut,
+  .ywpc-root.ywpc-compact .ywpc-shortcut{gap:2px}
+  .ywpc-root .ywpc-sec[data-ywpc-section="common"] .ywpc-shortcut .ywpc-toggle,
+  .ywpc-root.ywpc-compact .ywpc-grid12 .ywpc-toggle{gap:5px;padding-inline:6px}
+  .ywpc-root.ywpc-compact .ywpc-grid12 .ywpc-toggle-label,
+  .ywpc-root.ywpc-compact .ywpc-chip{font-size:11.5px;line-height:1.3}
+  .ywpc-sec[data-ywpc-section="common"] .ywpc-switch,
+  .ywpc-root.ywpc-compact .ywpc-grid12 .ywpc-switch{width:26px;height:16px;margin-left:auto}
+  .ywpc-sec[data-ywpc-section="common"] .ywpc-knob,
+  .ywpc-root.ywpc-compact .ywpc-grid12 .ywpc-knob{width:10px;height:10px}
+  .ywpc-sec[data-ywpc-section="common"] .ywpc-toggle[aria-checked="true"] .ywpc-knob,
+  .ywpc-root.ywpc-compact .ywpc-grid12 .ywpc-toggle[aria-checked="true"] .ywpc-knob{transform:translateX(10px)}
+  .ywpc-sec[data-ywpc-section="common"] .ywpc-toggle[aria-checked="mixed"] .ywpc-knob,
+  .ywpc-root.ywpc-compact .ywpc-grid12 .ywpc-toggle[aria-checked="mixed"] .ywpc-knob{transform:translateX(5px)}
+  @media(max-width:279px){.ywpc-sec[data-ywpc-section="common"] .ywpc-shortcuts{grid-template-columns:1fr}}
   .ywpc-root .ywpc-edit-iconbtn,.ywpc-root .ywpc-member-remove{min-width:44px}
 }
 /* 思维链 5 项：DS1/DS2 同一行，KIMI 整行，Gemini 两项同一行（在手机档也保持）。 */
@@ -918,10 +926,17 @@ export const PRESET_CONTROLS_CSS = `
 .ywpc-compact .ywpc-sec-body{gap:5px;margin-top:5px}
 .ywpc-compact .ywpc-toggle,.ywpc-compact .ywpc-seg-btn{min-height:32px;padding:4px 7px}
 @media (max-width:520px){
-  .ywpc-root.ywpc-compact .ywpc-toggle,.ywpc-root.ywpc-compact .ywpc-seg-btn{min-height:36px;padding:4px 7px}
+  .ywpc-root.ywpc-compact .ywpc-toggle,.ywpc-root.ywpc-compact .ywpc-seg-btn{min-height:36px;padding:4px 6px}
+  .ywpc-root.ywpc-compact .ywpc-chip{min-height:36px;padding:4px 6px;gap:5px}
 }
-@media (max-width:359px){
-  /* 超窄屏保留旧首页单列可读性；普通 390/360 仍按十二格宽度排。 */
+@media (max-width:379px){
+  .ywpc-root.ywpc-compact .ywpc-grid12{gap:4px}
+  .ywpc-root.ywpc-compact .ywpc-grid12>.ywpc-cell[data-ywpc-w="3"]{grid-column:span 6}
+  .ywpc-root.ywpc-compact .ywpc-grid12 .ywpc-toggle{gap:4px;padding:4px 5px}
+  .ywpc-root.ywpc-compact .ywpc-grid12 .ywpc-toggle-label{font-size:11px}
+}
+@media (max-width:279px){
+  /* 仅在极窄屏（<280px）退回单列；320px～359px 手机均保持双列自适应。 */
   .ywpc-root .ywpc-home-grid>.ywpc-cell{grid-column:span 12}
 }
 /* 可视化布局画布（2026-11-14）：保存/取消常驻、分组横向分页、每块真实内容 +
@@ -1341,6 +1356,32 @@ export function createPresetControls(deps = {}) {
      - contentPickGroup：点组选项/组标题后，用紧凑列表选其中的具体一条；
      - contentEdit：编辑页草稿（draft 只在内存，保存成功才由主 index 写真实 prompt）。 */
   let contentReturnToHome = false;
+  let contentOrigin = null;
+
+  // Snapshot the list before the editor or multi-target chooser replaces it.
+  function rememberContentOrigin(button) {
+    if (compact || !root || contentEdit || contentPick) return;
+    const scroll = captureScroll();
+    const section = button?.closest('details[data-ywpc-section]');
+    const scroller = button && nearestScrollParentOf(button);
+    if (scroll && scroller && section) {
+      const id = section.getAttribute('data-ywpc-section');
+      const key = button.getAttribute('data-ywpc-edit-prompt');
+      const ordinal = [...section.querySelectorAll('[data-ywpc-edit-prompt]')].indexOf(button);
+      scroll.anchor = {
+        scroller, offset: button.getBoundingClientRect().top - scroller.getBoundingClientRect().top,
+        resolve() {
+          const group = [...root.querySelectorAll('details[data-ywpc-section]')]
+            .find(el => el.getAttribute('data-ywpc-section') === id);
+          const buttons = group?.querySelectorAll('[data-ywpc-edit-prompt]');
+          if (!group?.open || !buttons) return null;
+          const same = el => el?.getAttribute('data-ywpc-edit-prompt') === key;
+          return same(buttons[ordinal]) ? buttons[ordinal] : [...buttons].find(same);
+        },
+      };
+    }
+    contentOrigin = { token: captureToken(), sections: captureOpenSections(), members: captureOpenMemberDetails(), scroll };
+  }
   let contentPick = false;
   let contentPickQuery = '';
   let contentPickGroup = null;
@@ -3622,7 +3663,7 @@ export function createPresetControls(deps = {}) {
       if (editing || pinMode) return;
       event.stopPropagation();
       if (compact) deps.openPromptTargets?.(title, ids);
-      else enterContentTargets(title, ids);
+      else enterContentTargets(title, ids, { button });
     });
     return button;
   }
@@ -5385,6 +5426,7 @@ export function createPresetControls(deps = {}) {
       || (lastScenarioRef && lastScenarioRef !== token.scenario)) {
       refresh({ force: true, reason: 'content-pick-sync' });
     }
+    rememberContentOrigin();
     contentEdit = null;
     contentPick = true;
     contentPickQuery = '';
@@ -5430,7 +5472,7 @@ export function createPresetControls(deps = {}) {
     return out;
   }
 
-  function enterContentTargets(title, canonicalIds, { fromHome = false } = {}) {
+  function enterContentTargets(title, canonicalIds, { fromHome = false, button } = {}) {
     const m = model || buildModel();
     const targets = [];
     const seen = new Set();
@@ -5440,6 +5482,8 @@ export function createPresetControls(deps = {}) {
       seen.add(target.actual);
       targets.push(target);
     }
+    if (fromHome) contentOrigin = null;
+    else if (targets.length) rememberContentOrigin(button);
     if (targets.length === 1) {
       const opened = openContentEditorByCanonical(targets[0].canonical);
       if (opened && fromHome) contentReturnToHome = true;
@@ -5498,7 +5542,6 @@ export function createPresetControls(deps = {}) {
     }
     const key = contentDraftKey(token.name, target.actual);
     const saved = savedContentDraft(key);
-    const restore = captureScroll();
     contentEdit = {
       presetName: token.name,
       canonicalId: target.canonical,
@@ -5514,7 +5557,6 @@ export function createPresetControls(deps = {}) {
       stale: '',
       confirmAbandon: false,
       token,
-      restoreScroll: restore,
     };
     contentEdit.dirty = contentEdit.draft !== contentEdit.originalContent;
     contentPick = false;
@@ -5563,8 +5605,7 @@ export function createPresetControls(deps = {}) {
     const opts = options || {};
     if (opts.discardDraft) forgetContentDraft(contentDraftKeyOf(ed));
     contentEdit = null;
-    const returnedHome = finishContentFlow(opts.reason || 'content-edit-close', opts.returnToOrigin);
-    if (!returnedHome && ed.restoreScroll) restoreScroll(ed.restoreScroll);
+    finishContentFlow(opts.reason || 'content-edit-close', opts.returnToOrigin);
   }
 
   function finishContentFlow(reason, returnToOrigin) {
@@ -5575,8 +5616,17 @@ export function createPresetControls(deps = {}) {
     contentPickGroup = null;
     contentPickOpen = false;
     contentPickShowAll = false;
+    const origin = contentOrigin;
+    contentOrigin = null;
     if (returnHome) deps.returnToHome();
-    else refresh({ force: true, reason });
+    else {
+      refresh({ force: true, reason });
+      if (origin && root && tokenCurrent(origin.token)) {
+        restoreOpenSections(origin.sections, true);
+        restoreOpenMemberDetails(origin.members);
+        restoreScroll(origin.scroll);
+      }
+    }
     return returnHome;
   }
 
@@ -5726,6 +5776,7 @@ export function createPresetControls(deps = {}) {
       rememberContentDraft(contentDraftKeyOf(ed), ed.draft);
       contentEdit = null;
       contentReturnToHome = false;
+      contentOrigin = null;
       contentPick = false;
       contentPickQuery = '';
       contentPickGroup = null;
@@ -8794,7 +8845,7 @@ export function createPresetControls(deps = {}) {
       try {
         const scroller = anchor.scroller;
         if (!scroller || !root) return;
-        const target = root.querySelector(anchor.targetSelector);
+        const target = anchor.resolve ? anchor.resolve() : root.querySelector(anchor.targetSelector);
         if (!target) return;
         const box = scroller.getBoundingClientRect();
         const rect = target.getBoundingClientRect();
@@ -8807,7 +8858,10 @@ export function createPresetControls(deps = {}) {
     /* 浏览器 scroll anchoring 可能晚一帧再挪；只补一次，避免来回抖。 */
     try {
       const raf = win && typeof win.requestAnimationFrame === 'function' ? win.requestAnimationFrame : null;
-      if (raf) raf(() => { if (!disposed) apply(); });
+      const top = anchor.scroller.scrollTop;
+      if (raf) raf.call(win, () => {
+        if (!disposed && (!anchor.resolve || (!contentPick && !contentEdit && anchor.scroller.scrollTop === top))) apply();
+      });
     } catch (e) { /* 没有 rAF 就算了 */ }
   }
 
@@ -11903,6 +11957,7 @@ export function createPresetControls(deps = {}) {
       if (closedEditor && closedEditor.dirty) rememberContentDraft(contentDraftKeyOf(closedEditor), closedEditor.draft);
       contentEdit = null;
       contentReturnToHome = false;
+      contentOrigin = null;
       contentPick = false;
       contentPickQuery = '';
       contentPickGroup = null;
@@ -12046,6 +12101,7 @@ export function createPresetControls(deps = {}) {
     pickerQuery = '';
     if (contentEdit && contentEdit.dirty) rememberContentDraft(contentDraftKeyOf(contentEdit), contentEdit.draft);
     contentReturnToHome = false;
+    contentOrigin = null;
     contentPick = false;
     contentPickQuery = '';
     contentPickGroup = null;

@@ -42,8 +42,7 @@ Events
   I
 zy
 small_theater_1
-small_theater_2
-mutter`;
+small_theater_2`;
 
 // 仅供"自动识别容器"内部排除用：这些是 HTML 标签本身，绝不能把它们当"小剧场容器"自动填入。
 // ⚠️ 它不影响扫描——任何标签（包括 div/span/code）都能正常扫进树。
@@ -106,6 +105,8 @@ function indentLevel(line) {
 	return Math.max(1, Math.round(level));
 }
 
+// mutter is a stop marker, including in old user-saved trees. It never needs repair.
+const isStopTag=name=>name.trim().toLowerCase()==='mutter';
 function effectiveTagTree() {
 	let boundary = null;
 	try { boundary = tagBoundaryProvider?.(); } catch { }
@@ -122,7 +123,7 @@ function effectiveTagTree() {
 	return effective.join('\n');
 }
 function parseTagTree() {
-	const lines = effectiveTagTree().split('\n').filter(l => l.trim());
+	const lines = effectiveTagTree().split('\n').filter(l => l.trim() && !isStopTag(l));
 	const allTags = new Set();
 	const siblings = new Set();
 	const children = {}; // { parentName: Set of childNames }
@@ -187,7 +188,7 @@ function detectHtmlContainer(mes, treeNames, containerNames, excludeTags) {
 		if (r.depth !== 0) continue;
 		if (treeNames.has(r.name)) continue;
 		if (containerNames.has(r.name)) continue;
-		if (excludeTags.has(r.name.toLowerCase())) continue;
+		if (isStopTag(r.name) || excludeTags.has(r.name.toLowerCase())) continue;
 		const inner = mes.slice(r.startEnd, r.endPos);
 		if (HTML_SIG_TAGS.test(inner) || HTML_SIG_ATTRS.test(inner)) cands.push(r.name);
 	}
@@ -285,6 +286,7 @@ async function scanAndFill(replaceMode = false) {
 	let m;
 	while ((m = tagRe.exec(clean)) !== null) {
 		const name = m[1];
+		if(isStopTag(name))continue;
 		allTags.push({ name, isClose: m[0].startsWith('</'), pos: m.index });
 		tagCount[name] = (tagCount[name] || 0) + 1;
 	}
@@ -479,7 +481,7 @@ async function scanAndFill(replaceMode = false) {
 
 	// 补充模式：合并已有配置的标签树（全量替换模式则跳过此步）
 	if (!replaceMode) {
-		const existingLines = settings.tagTree.split('\n').filter(l => l.trim());
+		const existingLines = settings.tagTree.split('\n').filter(l => l.trim() && !isStopTag(l));
 		const indentStack = [];
 		for (const line of existingLines) {
 			const rawIndent = line.search(/\S/);
@@ -775,7 +777,7 @@ function maskOpaqueRegions(text) {
 const COMMON_AI_STRUCTURAL_TAGS = new Set([
 	'yuwen', 'think', 'thinking', 'reasoning', 'thought', 'critique',
 	'extra', 'scene', 'content', 'danmaku', 'choice', 'todo', 'remind',
-	'events', 'zy', 'small_theater_1', 'small_theater_2', 'mutter',
+	'events', 'zy', 'small_theater_1', 'small_theater_2',
 	'status', 'memory', 'diary', 'summary', 'plot', 'world', 'tips',
 ]);
 
@@ -789,7 +791,7 @@ function collectDynamicTagSet(maskedBody, baseTree, ctx) {
 	const addDynamic = (name, isTopLevel = true) => {
 		if (!name || typeof name !== 'string') return;
 		const low = name.toLowerCase();
-		if (HTML_TAG_SET.has(low)) return;
+		if (isStopTag(low) || HTML_TAG_SET.has(low)) return;
 		if (lowerToCanon.has(low)) return;
 		if (!/^[a-zA-Z_][a-zA-Z0-9_.-]{1,39}$/.test(name)) return;
 		lowerToCanon.set(low, name);
@@ -836,7 +838,7 @@ function collectDynamicTagSet(maskedBody, baseTree, ctx) {
 		const isClose = hm[1] === '/';
 		const nm = hm[2];
 		const low = nm.toLowerCase();
-		if (HTML_TAG_SET.has(low)) continue;
+		if (isStopTag(low) || HTML_TAG_SET.has(low)) continue;
 		// Check if tag sits on its own line or right at start/end of text (strong structural signal)
 		const before = maskedBody.slice(0, hm.index);
 		const after = maskedBody.slice(hm.index + hm[0].length);
@@ -894,7 +896,12 @@ function fixTagsInText(text, opts = {}) {
 	// 否则开启「补全整对丢失」时，wrapMissingTags 会把整段普通文字强包进 <scene>（真bug，自检抓出）
 	if (!text.includes('<')) return { text, fixed: 0, issues: [], summary: '' };
 	const baseTree = parseTagTree();
-	const { masked, restore } = maskOpaqueRegions(text);
+	const { masked: source, restore } = maskOpaqueRegions(text);
+    // Keep trailing stop markers after any missing closing tags we insert.
+    const end=source.search(/(?:<mutter(?:\s[^<>]*)?>[^<]*<\/mutter\s*>|<\/?mutter(?:\s[^<>]*)?\/?>)[^<]*$/i);
+    const masked=end<0?source:source.slice(0,end);
+    const tail=end<0?'':source.slice(end);
+    if(!masked.includes('<'))return {text,fixed:0,issues:[],summary:''};
 	const useDynamic = opts.dynamic !== false;
 	const dyn = useDynamic ? collectDynamicTagSet(masked, baseTree, opts.ctx || getContext()) : { tags: baseTree.allTags, siblings: baseTree.siblings, children: baseTree.children };
 	const { tags, siblings, children } = dyn;
@@ -914,6 +921,7 @@ function fixTagsInText(text, opts = {}) {
 	while ((pm = partialRe.exec(body)) !== null) {
 		const isClose = pm[1] === '/';
 		const partialName = pm[2];
+		if(isStopTag(partialName))continue;
 		const fullStr = pm[0]; // e.g., "</Adv" or "<Adva"
 
 		// 检查后面是否跟着 >（如果是，则是完整标签，跳过）
@@ -1157,7 +1165,7 @@ function fixTagsInText(text, opts = {}) {
 		fixed += wrapResult.added;
 	}
 
-	const finalText = restore(body);
+	const finalText = restore(body+tail);
 	return { text: finalText, fixed, issues, summary: formatTagIssuesSummary(issues, fixed) };
 }
 
@@ -1298,20 +1306,35 @@ function autoScanMessage(ctx, messageId, result, silentToast = false) {
 }
 
 function registerAutoFix() {
-	let pendingPostGenTimer = 0;
+	let pendingPostGenTimer = 0, pendingScan, shown;
+    // Do not retain a chat or message after the UI expires.
+    const visibleRef=()=>shown?.deref();
 	const cancelPending = () => {
+		pendingScan=undefined;
 		if (pendingPostGenTimer) { clearTimeout(pendingPostGenTimer); pendingPostGenTimer = 0; }
 	};
 	const clearPrompt = () => {
+        shown=undefined;
 		cancelPending();
 		try { tagPromptClearHandler?.(); } catch (_) {}
 	};
-	if (event_types.GENERATION_STARTED) eventSource.on(event_types.GENERATION_STARTED, clearPrompt);
+	if (event_types.GENERATION_STARTED) eventSource.on(event_types.GENERATION_STARTED, (_type,_opts,dryRun)=>{if(!dryRun)clearPrompt();});
 	if (event_types.CHAT_CHANGED) eventSource.on(event_types.CHAT_CHANGED, clearPrompt);
-	if (event_types.MESSAGE_SWIPED) eventSource.on(event_types.MESSAGE_SWIPED, clearPrompt);
-	if (event_types.MESSAGE_DELETED) eventSource.on(event_types.MESSAGE_DELETED, clearPrompt);
+	if (event_types.MESSAGE_SWIPED) eventSource.on(event_types.MESSAGE_SWIPED, invalidatePrompt);
+	if (event_types.MESSAGE_DELETED) eventSource.on(event_types.MESSAGE_DELETED, invalidatePrompt);
 
-	const runPostGenScan = async (messageId, capturedRef) => {
+	for(const type of new Set([event_types.MESSAGE_EDITED,event_types.MESSAGE_UPDATED].filter(Boolean)))
+        eventSource.on(type,invalidatePrompt);
+    function invalidatePrompt(){
+        if(pendingScan && !currentMessage(pendingScan.ref))cancelPending();
+        const ref=visibleRef();
+        if(ref && !currentMessage(ref)){
+            shown=undefined;
+            try { tagPromptClearHandler?.(); } catch (_) {}
+        }
+    }
+
+    const runPostGenScan = async (messageId, capturedRef) => {
 		if (window.__kimiMasterOn === false) return;
 		const wantPrompt = settings.postGenPromptEnabled !== false;
 		if (!settings.autoFixEnabled && !settings.autoScanEnabled && !wantPrompt) return;
@@ -1336,6 +1359,7 @@ function registerAutoFix() {
 			autoScanMessage(ctx, messageId, result, useInteractive);
 			if (useInteractive) {
 				const refForFix = captureMessage(ctx, messageId);
+                shown=typeof WeakRef==="function"?new WeakRef(refForFix):null;
 				const summary = result.summary || `检测到 ${result.fixed} 处标签缺损，是否补全？`;
 				tagPromptHandler({
 					messageId,
@@ -1376,13 +1400,31 @@ function registerAutoFix() {
 		const mes = ctx.chat[messageId];
 		if (!mes || mes.is_user || mes.is_system) return; // 只扫 AI 楼层
 		cancelPending();
-		const capturedRef = captureMessage(ctx, messageId);
-		// 短暂让出 220ms 等自动重Roll/半截楼判定落定；若触发重Roll会被 GENERATION_STARTED 立即取消，绝不白扫
-		pendingPostGenTimer = setTimeout(() => {
-			pendingPostGenTimer = 0;
-			void runPostGenScan(messageId, capturedRef);
-		}, 220);
-	});
+        const ref=captureMessage(ctx,messageId);
+        if(!ref)return;
+        pendingScan={id:messageId,ref};
+        pendingPostGenTimer=setTimeout(finishScan,220);
+    });
+
+    function finishScan(){
+        pendingPostGenTimer=0;
+        const job=pendingScan;
+        if(!job)return;
+        if(!currentMessage(job.ref) || window.__kimiMasterOn===false){cancelPending();return;}
+        if(!job.ended && tagScanGuard?.(job.id,job.ref.message)===false){
+            // Only the completion event can retry. Never poll a blocked generation.
+            pendingPostGenTimer=setTimeout(cancelPending,30000);
+            return;
+        }
+        pendingScan=undefined;
+        void runPostGenScan(job.id,job.ref);
+    }
+    if(event_types.GENERATION_ENDED)eventSource.on(event_types.GENERATION_ENDED,()=>{
+        if(!pendingScan || pendingScan.ended)return;
+        pendingScan.ended=true;
+        clearTimeout(pendingPostGenTimer);
+        pendingPostGenTimer=setTimeout(finishScan,220);
+    });
 }
 
 async function fixLastMessage() {

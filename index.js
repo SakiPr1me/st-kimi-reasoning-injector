@@ -1,5 +1,5 @@
 import { connectMessageHost, captureMessage, currentMessage, writeMessages } from './message-writes.js?b=1.46.634';
-import { createRegexBridge, matches as ywDisplayRule, contextControls, bindContextControls, trimCustomContextMessages, normalizeCustomContextRules, stripCustomTagsOutsideProtected } from './regex-bridge.js?b=1.46.636';
+import { createRegexBridge, matches as ywDisplayRule, contextControls, bindContextControls, trimCustomContextMessages, normalizeCustomContextRules, stripCustomTagsOutsideProtected } from './regex-bridge.js?b=1.46.639';
 import { recoverOfficial, directDisplay, extraPage, bindExtraPages } from './presentation.js?b=1.46.637';
 import { supported as isSupportedYwPanel, preparePanelStyles, decodeNativePayload, refreshPanelTypography, stopPanelTypography, buildNativeMountHtml, formatPanelBlocks, createPanelHost, mountNativePanels, releaseClosedPanels } from './native-panels.js?b=1.46.634';
 import { extension_settings } from "../../../extensions.js";
@@ -13,7 +13,7 @@ import { getLocalVariable, getGlobalVariable, setLocalVariable } from "../../../
 import { toggleDrawer, regexFromString } from "../../../utils.js";
 import * as tavernLib from "../../../../lib.js";
 import { fixMarkdown, power_user } from "../../../power-user.js";
-import { stTagMountSettings, setTagBoundaryProvider, setTagPromptHandler, setTagScanGuard } from "./tag-fixer.js?b=v1.46.638";
+import { stTagMountSettings, setTagBoundaryProvider, setTagPromptHandler, setTagScanGuard } from "./tag-fixer.js?b=v1.46.639";
 import { isSceneBoundaryMatcher, buildScenePlan, buildEffectiveScenePlan, normalizeSceneConfig, createSceneRuntime, makeOmitTagRegex } from './scene-boundary.js?b=1.46.633';
 import { inflateSync } from './vendor/inflate.js?b=1.46.617';
 function ywAsset(value) {
@@ -39,7 +39,7 @@ import { createCustomModelManager } from './custom-models.js?b=1.46.619';
 import { createSchemeSwitcher } from './scheme-api.js?b=v1.0.0';
 import { createSelfUpdater } from './self-update.js?b=v1.0.4';
 
-import { createPresetControls, deferCard, once as ywOnce } from './panel-loader.js?b=1.46.638';
+import { createPresetControls, deferCard, once as ywOnce } from './panel-loader.js?b=1.46.639';
 import { createTalkFloors } from './talk-floors.js?b=v1.1.1';
 import { createCompanion, COMPANION_DEFAULTS } from './companion.js?b=v2.0.5-638';
 import { applyConsoleHomeDefaults, HOME_ACTION_FAVORITES, HOME_SCHEME_IDS } from './console-home-defaults.js?b=v1.0.2';
@@ -203,7 +203,7 @@ function ywEnsureSwipesFallback(message) {
 import { setTranslator } from "./locale-bridge.js?b=1.46.601";
 setTranslator(t);
 connectMessageHost(ST_Script);
-const PLUGIN_VERSION = '1.46.638';
+const PLUGIN_VERSION = '1.46.639';
 const { RegexProvider, runRegexScript } = ST_Regex;
 console.log("[余温工具箱] v" + PLUGIN_VERSION + " 已加载（中/英/韩；兼容 ST 1.13 起（1.13.0 / 1.13.5 / 1.14.0 / …/ 1.19 逐档实证可加载，见 W142）× 旧WebView；标签修复拆分 tag-fixer.js）");
 const extensionName = "kimi_reasoning_injector";
@@ -5198,6 +5198,11 @@ function mountChapterPlays(view, plays, prior, signal, uid, anchorAfter) {
         });
         view.syncExtras?.();
     }
+    view.collapsePlay=()=>{
+        if(!view.expanded)return;
+        view.expanded=false;
+        reflect();
+    };
     ticket.addEventListener('click', () => switchChapterPage(stage, () => {
         view.expanded = !view.expanded;
         reflect();
@@ -5644,13 +5649,17 @@ function paintChapter(body, finished = false) {
         prior?.dispose();
         return;
     }
+    if(prior && !finished && !isGenerating && ST_Script.streamingProcessor?.isFinished!==false)ywRestoreNodes(prior,body,message);
     const panels = Array.from(body.querySelectorAll(chapterSelector)).filter(d => !d.closest(STORY_CONTENT_EXCLUDE) && d.querySelector(':scope > summary') && ywModuleOf(d));
     const stream = ST_Script.streamingProcessor;
     const isStreamingMsg = !finished && stream?.isFinished === false && Number(id) === Number(stream.messageId);
     if(isStreamingMsg)ywWatchFinish(body,message,stream,id);
     else {
         if(ywFinishing?.body===body)ywCancelFinish(true);
-        else if(ywEarlyHead?.body===body)ywClearEarlyHead(true);
+        else {
+            if(ywEarlyHead?.body===body)ywClearEarlyHead(true);
+            if(ywProgress?.body===body)ywDropProgress();
+        }
         if(ywNativeAvailable())
             ywRepairFloor(body,message,panels);
         if(!panels.length && !body.querySelector(ywSceneSelector+',content,.yw-content-end,.custom-yw-content-end')){
@@ -5702,6 +5711,7 @@ function paintChapter(body, finished = false) {
     }
     prior?.dispose();
     if (ywEarlyHead?.body === body) ywClearEarlyHead(true);
+    if (ywProgress?.body === body) ywDropProgress();
     body.querySelectorAll('.yw-folio,.yw-stage,.yw-play-close-bar,details.yw-empty').forEach(el => el.remove());
 
     const bar = document.createElement('div');
@@ -5757,7 +5767,7 @@ function paintChapter(body, finished = false) {
     // Smart default open:
     // - If user disabled default-open in toolbox -> -1 (closed)
     // - Else: danmaku (0) first (even when advance also exists), otherwise advance (1) if present, else -1
-    const defaultSlot = settings.chapterDefaultOpen === false
+    const defaultSlot = settings.chapterDefaultOpen === false || ywClosedTurns.has(message)
         ? -1
         : (realGroups.has(0) ? 0 : realGroups.has(1) ? 1 : -1);
     // An explicit user click (including closing to -1) survives repaints; before user interaction,
@@ -5791,6 +5801,7 @@ function paintChapter(body, finished = false) {
     }};
     view.nativePanels = orderedFolioPanels.filter(p=>p.dataset.ywNative==='1');
     view.classicPanels = orderedFolioPanels.filter(p=>view.panelSet.has(p) && p.dataset.ywNative!=='1');
+    view.source=message.mes;
     chapterViews.set(body, view);
     chapterVisibility?.observe(bar);
 
@@ -5801,7 +5812,13 @@ function paintChapter(body, finished = false) {
     bar.dataset.active = String(groups.has(selected) ? selected : -1);
     const reflectButtons = [];
     let trail = mountReadingTrail(view, realGroups, sameReply ? prior : null);
+    view.collapseTurn=()=>{
+        if(view.selected>=0)select(view.selected);
+        view.collapsePlay?.();
+        ywClosedTurns.add(message);
+    };
     function select(slot) {
+        ywClosedTurns.delete(message);
         view.userTouched = true;
         view.selected = view.selected === slot ? -1 : slot;
         glideChapterSwitch(bar, () => {
@@ -6287,8 +6304,10 @@ function observeChapterNodes(records) {
         const tgt = record.target;
         const tgtBody = tgt.nodeType === 1 ? tgt.closest?.('.mes_text') : null;
         if (tgtBody && tgt.closest('.yw-folio,.yw-stage,.yw-play-close-bar,.yw-mini-symbol,.yw-mini-trim,.yw-mini-plate')) continue;
-        if (tgtBody && (record.addedNodes.length || record.removedNodes.length)
-            && [...record.addedNodes, ...record.removedNodes].every(n => n.nodeType === 1 && n.matches?.('.yw-mini-symbol,.yw-mini-plate,.yw-mini-trim'))) continue;
+        if (tgtBody && record.addedNodes.length && !record.removedNodes.length
+            && [...record.addedNodes].every(n => n.nodeType === 1 && n.matches?.('.yw-mini-symbol,.yw-mini-plate,.yw-mini-trim'))) continue;
+        if (tgtBody && record.removedNodes.length && !record.addedNodes.length
+            && [...record.removedNodes].every(n => n.nodeType === 1 && n.dataset?.ywDisposed === '1')) continue;
         if (!tgtBody && tgt.closest?.('.mes') && [...record.addedNodes,...record.removedNodes].some(n=>n.matches?.('.edit_textarea,#curEditTextarea,.reasoning_edit_textarea,.kimi-tag-diff'))) {
             const body = tgt.closest('.mes').querySelector('.mes_text');
             if (body) {pendingChapterBodies.add(body);dirty=true;}
@@ -6505,6 +6524,32 @@ for (const type of [event_types.CHAT_CHANGED, event_types.GENERATION_ENDED, even
         }
     });
 }
+// Collapse just the preceding reply after a new, non-empty AI turn is delivered.
+const ywClosedTurns=new WeakSet();
+let ywSentTurn;
+if(event_types.MESSAGE_SENT)eventSource.on(event_types.MESSAGE_SENT,id=>{
+    ywSentTurn=undefined;
+    const chat=ST_Script.chat,user=chat?.[id];
+    if(!ywArtActive() || !user?.is_user || user.is_system || Number(id)!==chat.length-1)return;
+    for(let i=Number(id)-1;i>=0;i--){
+        if(!acceptsEdition(chat[i]))continue;
+        ywSentTurn={user,previous:chat[i],index:i,at:Number(id),swipe:chat[i].swipe_id};
+        break;
+    }
+});
+if(event_types.CHAT_CHANGED)eventSource.on(event_types.CHAT_CHANGED,()=>{ywSentTurn=undefined;});
+if(event_types.MESSAGE_RECEIVED)eventSource.on(event_types.MESSAGE_RECEIVED,(id,type)=>{
+    const sent=ywSentTurn,chat=ST_Script.chat,m=chat?.[id];
+    if(!sent || !ywArtActive() || Number(id)<=sent.at || !acceptsEdition(m) || !m.mes?.trim() ||
+        ['swipe','continue','append','appendFinal','first_message','impersonate'].includes(type))return;
+    ywSentTurn=undefined;
+    if(chat[sent.at]!==sent.user || chat[sent.index]!==sent.previous || sent.previous.swipe_id!==sent.swipe)return;
+    const row=document.querySelector('#chat .mes[mesid="'+sent.index+'"]');
+    if(row?.querySelector('.edit_textarea,#curEditTextarea,.yw-dbl-edit-input,.kimi-tag-diff'))return;
+    const view=chapterViews.get(row?.querySelector('.mes_text'));
+    if(view && view.message===sent.previous && view.swipe===sent.swipe)view.collapseTurn();
+    else if(!view)ywClosedTurns.add(sent.previous);
+});
 if (event_types.MESSAGE_RECEIVED) eventSource.on(event_types.MESSAGE_RECEIVED, id => {
     if (!randomEditionsEnabled()) return;
     const message = ST_Script.chat?.[id];
@@ -6519,7 +6564,7 @@ if (event_types.MESSAGE_RECEIVED) eventSource.on(event_types.MESSAGE_RECEIVED, i
     refreshEditionPicker?.();
 });
 for (const type of [event_types.CHAT_CHANGED, event_types.MESSAGE_DELETED, event_types.MESSAGE_SWIPED]) {
-    if (type) eventSource.on(type, () => { if (type===event_types.MESSAGE_SWIPED) {
+    if (type) eventSource.on(type, () => { ywDropProgress(); if (type===event_types.MESSAGE_SWIPED) {
             editionCache=new WeakMap();
             for(const el of document.querySelectorAll('#chat .mes_text')) pendingChapterBodies.add(el);
             scheduleChapterFlush();
@@ -6718,6 +6763,7 @@ function mountEditionPicker(root) {
 }
 const ywFormatters=new WeakSet();
 let scenePrintInstalled = false;
+const ywExecuted=new WeakMap();
 function ywNativeAvailable() {
     return typeof Element.prototype.attachShadow === 'function';
 }
@@ -6809,13 +6855,26 @@ const ywRegexBridge=createRegexBridge({
     keepFold:()=>!settings.yuwenStreamFold || !!readSceneBoundaryConfig()?.enabled,
     keepScene:ctx=>(editionForMessage(ST_Script.chat?.[ctx.messageId])?.scene ?? settings.sceneStyle)==='preset'
 });
-function installScenePrint() {
-    const formatter = window.SillyTavern?.getContext?.()?.messageFormatter;
-    if (!formatter?.stage?.AFTER_REGEX || !formatter.addHook) {scenePrintInstalled=false;return;}
+const ywFailedFormatters=new WeakSet();
+function installScenePrint(){
+    const formatter=window.SillyTavern?.getContext?.()?.messageFormatter;
+    if(!formatter || ywFailedFormatters.has(formatter)){scenePrintInstalled=false;return;}
+    try{ywRegisterFormatter(formatter);}
+    catch{
+        scenePrintInstalled=false;
+        if(typeof formatter==='object'||typeof formatter==='function')ywFailedFormatters.add(formatter);
+    }
+}
+function ywRegisterFormatter(formatter) {
+    if (!formatter?.stage?.BEFORE_REGEX || !formatter.stage.AFTER_REGEX || !formatter.addHook) {scenePrintInstalled=false;return;}
     if(ywFormatters.has(formatter)){scenePrintInstalled=true;return;}
     // Keep example code opaque even when the host runs the classic templates.
     const protectedCode=new Map();
-    formatter.addHook((text,ctx)=>{
+    // A partial registration has no unregister API in ST. Keep callbacks inert
+    // until the whole formatter (including the bridge) has been installed.
+    const add=(fn,opts)=>formatter.addHook((text,ctx)=>
+        ywFormatters.has(formatter) ? fn(text,ctx) : text,opts);
+    add((text,ctx)=>{
         if(!ywDirectEnabled(ctx)||!/[\x60~]/.test(text)||!/<(?:choice|Danmaku|Events|zy|scene|extra)\b/i.test(text))return text;
         const chunks=[];
         const salt='\uE000yw'+(++chapterSequence)+'x';
@@ -6828,16 +6887,21 @@ function installScenePrint() {
         }
         return safe;
     },{stage:formatter.stage.BEFORE_REGEX,order:5});
-    formatter.addHook((text,ctx)=>{
+    add((text,ctx)=>{
         if(!protectedCode.size)return text;
         return text.replace(/(\uE000yw\d+x)(\d+)\uE001/g,(m,salt,i)=>protectedCode.get(salt)?.[i-1]??m);
     },{stage:formatter.stage.AFTER_REGEX,order:9999});
 
-    formatter.addHook(ywRawPresentation,{stage:formatter.stage.AFTER_REGEX,order:40});
-    formatter.addHook(formatScenePrint, { stage: formatter.stage.AFTER_REGEX });
-    formatter.addHook(formatChapterIndex, { stage: formatter.stage.AFTER_REGEX });
-    if (formatter.stage.AFTER_MARKDOWN) formatter.addHook(markContentParagraphs, { stage: formatter.stage.AFTER_MARKDOWN });
-    ywRegexBridge.bind(formatter);
+    add(ywRawPresentation,{stage:formatter.stage.AFTER_REGEX,order:40});
+    add(formatScenePrint, { stage: formatter.stage.AFTER_REGEX });
+    add((text,ctx)=>{
+        const result=formatChapterIndex(text,ctx);
+        const m=ST_Script.chat?.[ctx.messageId];
+        if(m && !ctx.isUser && !ctx.isSystem && !ctx.isReasoning)ywExecuted.set(m,m.swipe_id??0);
+        return result;
+    }, { stage: formatter.stage.AFTER_REGEX });
+    if (formatter.stage.AFTER_MARKDOWN) add(markContentParagraphs, { stage: formatter.stage.AFTER_MARKDOWN });
+    ywRegexBridge.bind({stage:formatter.stage,addHook:add});
     ywFormatters.add(formatter);
     scenePrintInstalled = true;
 }
@@ -12776,7 +12840,7 @@ function createYwStreamHeadings() {
             current={stream,message,swipe,body};
         }
         const incoming=body.querySelector('details:is(.ywcot,.custom-ywcot)');
-        const scene=body.querySelector('.yw-scene,.custom-yw-scene');
+        const scene=body.querySelector('.yw-scene,.custom-yw-scene,.yw-front,.custom-yw-front');
         function keep(key,node) {
             const old=current[key];
             if (old?.node===node && node) return;
@@ -12928,7 +12992,10 @@ function ywArtActive(){return !!(settings.enabled && settings.chapterIndex && yw
 const YW_PAIR_LEFT = /<\/?(?:Danmaku|small_theater_[12]|zy|yuwen)\b/i;
 const YW_PAIR_RIGHT = /<(?:scene|content|Events|todo|remind)\b/i;
 function ywHasPairedTags(text) {
-    return typeof text === 'string' && YW_PAIR_LEFT.test(text) && YW_PAIR_RIGHT.test(text);
+    if(typeof text!=='string'||!YW_PAIR_LEFT.test(text)||!YW_PAIR_RIGHT.test(text))return false;
+    const raw=autoStopMaskCode(text).replace(/<!--[\s\S]*?(?:-->|$)|<(pre|code|script|style|think|reasoning)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi,'');
+    return YW_PAIR_LEFT.test(raw) && YW_PAIR_RIGHT.test(raw) &&
+        /<\/?(?:small_theater_[12]|zy|yuwen|scene|Events|todo|remind)\b/i.test(raw);
 }
 function ywResolvePreset(){
     // An imported global template can be the only surviving preset signal.
@@ -12976,6 +13043,17 @@ const YW_DRAW_CULL = `
         content-visibility:auto;
         overflow-clip-margin:100vmax;
     }
+}`;
+// Hide CSS placeholder artwork whenever a painted mini SVG child is present,
+// even if a host morpher temporarily strips the .yw-has-* helper classes.
+const YW_EARLY_ART_FALLBACK_CSS = `
+@supports selector(:has(> .yw-mini-plate)) {
+    #chat .mes_text :is(:has(> .yw-mini-plate),:has(> .yw-mini-trim)){position:relative;background-image:none!important}
+    #chat .mes_text :has(> .yw-mini-plate){transform:rotate(var(--slant,0deg))!important}
+    #chat .mes_text :has(> .yw-mini-plate)::before,#chat .mes_text :has(> .yw-mini-plate)::after{border-bottom:0!important}
+    #chat .mes_text :has(> .yw-mini-plate) > .yw-mini-trim{height:14px;inset-block:0;margin-block:auto}
+    #chat .mes_text :has(> .yw-mini-plate) > .yw-mini-plate{max-width:var(--mark);margin-inline:auto}
+    #chat [data-yw-fold^="folio-"] .mes_text details>summary:has(> .yw-mini-symbol)::before{content:none!important;display:none!important}
 }`;
 const YW_PLAY_CLOSE_CSS = `
 #chat .mes_text .yw-play-close-bar {
@@ -13030,14 +13108,17 @@ function ywSwapSheets(force=false) {
     let sheet=document.getElementById(id);
     if(!sheet){sheet=document.createElement('style');sheet.id=id;}
     if(force || sheet.dataset.story!==String(active)){
-        sheet.textContent=(active?KIMI_SETTINGS_CSS+(window.__TAURITAVERN__?'':YW_DRAW_CULL):ywUiOnly(KIMI_SETTINGS_CSS))+YW_PLAY_CLOSE_CSS+KIMI_MAIN_MENU_CSS;
+        sheet.textContent=(active?KIMI_SETTINGS_CSS+(window.__TAURITAVERN__?'':YW_DRAW_CULL)+YW_EARLY_ART_FALLBACK_CSS:ywUiOnly(KIMI_SETTINGS_CSS))+YW_PLAY_CLOSE_CSS+KIMI_MAIN_MENU_CSS;
         sheet.dataset.story=String(active);
     }
     if(!sheet.isConnected)document.head.append(sheet);
     if(!active)document.getElementById('kimi-ywcot-style')?.remove();
 }
 // The chat element survives ST conversation changes. The messages inside it may not.
-const ywRescues = new WeakMap();
+const ywRescues = new WeakMap(),ywEvidence=new WeakMap();
+function ywNote(message,reason){
+    if(message)ywEvidence.set(message,{swipe:message.swipe_id,reason});
+}
 let ywCheckFrame = 0;
 const ywHealth = { transitions:0, attempts:0, restored:0, limited:0 };
 function ywCheckMounts(){
@@ -13051,7 +13132,7 @@ function ywCheckMounts(){
             syncYuwenStreamFold();
         for(const body of chat.querySelectorAll('.mes[mesid] .mes_text')){
             const view=chapterViews.get(body);
-            if(acceptsEdition(ST_Script.chat?.[body.closest('.mes').getAttribute('mesid')]) && (!view || !body.contains(view.bar) || !body.contains(view.stage)))
+            if(acceptsEdition(ST_Script.chat?.[body.closest('.mes').getAttribute('mesid')]) && (!view || !body.contains(view.bar) || !body.contains(view.stage) || view.panels.some(p=>!p.isConnected)))
                 pendingChapterBodies.add(body);
         }
         scheduleChapterFlush();
@@ -13070,36 +13151,86 @@ function ywRescueLiteral(body,row,message,id){
     if((message.extra?.display_text!=null && message.extra.display_text!==raw) ||
         !/<(?:scene|Danmaku|choice|todo|remind|Events|zy|extra|small_theater_[12])>/i.test(raw) ||
         /`|~~~|<!--|<(?:pre|code|script|style|iframe|section|div|details|textarea)\b/i.test(raw))return;
-    if(body.hasAttribute('data-custom-mod') || body.querySelector(':not(p,br)'))return;
-    for(const el of body.querySelectorAll('p,br'))if(el.attributes.length)return;
+    if(body.closest('[data-custom-mod]') || body.querySelector(':not(p,br,strong,em,b,i,blockquote,ul,ol,li)'))return;
+    for(const el of body.querySelectorAll('*'))if(el.attributes.length)return;
     const clean=t=>t.replace(/[\r\n]/g,'').trim();
     const visible=body.textContent;
-    if(!visible.includes('<') || clean(visible)!==clean(raw))return;
+    if(!visible.includes('<'))return;
+    if(clean(visible)!==clean(raw)){ywNote(message,'显示内容与原文不符');return;}
     const n=Number(id);
     if(ST_Script.chat[n]!==message || document.querySelectorAll('#chat .mes[mesid="'+id+'"]').length!==1)return;
+    if(!ywTakeRecovery(message,'literal'))return;
+    try{
+        ST_Script.updateMessageBlock(n,message);
+        if(!body.isConnected || ST_Script.chat[n]!==message || !body.querySelector(chapterSelector+','+ywSceneSelector)){
+            ywNote(message,'未生成可识别模块');return;
+        }
+        ywHealth.restored++;
+        ywNote(message,'已重新排版');
+        void eventSource.emit(event_types.CHARACTER_MESSAGE_RENDERED,n,YW_SCENE_DISPLAY_RERENDER);
+    }catch{ywNote(message,'宿主重排失败');}
+}
+function ywTakeRecovery(message,kind){
+    const raw=message.mes;
     let state=ywRescues.get(message);
     if(!state || state.swipe!==message.swipe_id || state.raw!==raw){
         state={swipe:message.swipe_id,raw,count:0};
         ywRescues.set(message,state);
     }
-    if(state.count>=2){ywHealth.limited++;return;}
-    state.count++;ywHealth.attempts++;
-    try{
-        ST_Script.updateMessageBlock(n,message);
-        if(!body.isConnected || ST_Script.chat[n]!==message || !body.querySelector(chapterSelector+','+ywSceneSelector))return;
-        ywHealth.restored++;
-        void eventSource.emit(event_types.CHARACTER_MESSAGE_RENDERED,n,YW_SCENE_DISPLAY_RERENDER);
-        return true;
-    }catch{ return false; }
+    if(state.count>=2){ywHealth.limited++;ywNote(message,'已达重试上限');return false;}
+    state.count++;state.kind=kind;ywHealth.attempts++;
+    return true;
 }
-function ywRefreshLifecycle() {
+// Reattach only our detached nodes to their original live shell. Never recreate
+// an unseen module from a message that a later formatter may have filtered.
+function ywRestoreNodes(view,body,message){
+    if(window.__TAURITAVERN__ || view.message!==message || view.source!==message.mes ||
+        view.swipe!==message.swipe_id ||
+        !view.panels.some(p=>!p.isConnected))return;
+    const lost=view.panels.filter(p=>!p.isConnected);
+    const intact=body.contains(view.bar)&&body.contains(view.stage);
+    const anchor=view.contentBlock;
+    if(!intact && (!anchor || !body.contains(anchor) || !body.querySelector(ywSceneSelector) ||
+        [...body.querySelectorAll('.yw-folio,.yw-stage')].some(el=>el!==view.bar && el!==view.stage)))return;
+    if((message.extra?.display_text!=null && message.extra.display_text!==message.mes) ||
+        body.closest('[data-custom-mod]') || body.querySelector('[data-custom-mod],.yw-dbl-edit-input,[contenteditable=true],pre,code,iframe') ||
+        /`|~~~|<!--|<(?:pre|code|script|style|iframe|section|div|details|textarea)\b/i.test(message.mes) ||
+        lost.some(el=>el.parentNode || !(el.dataset.ywNative==='1'||el.matches('details.yw-play,details.custom-yw-play')) ||
+            el.querySelector('iframe,pre,code,script,form,[data-custom-mod],.yw-extra-host')) ||
+        body.querySelector(ywOldSelector+','+ywRawSelector) ||
+        [...body.querySelectorAll(chapterSelector)].some(el=>!view.panelSet.has(el)&&!el.matches('.yw-empty'))){
+        ywNote(message,'保留自定义或替代内容');return;
+    }
+    if(!ywTakeRecovery(message,'partial'))return;
+    if(!intact){
+        // Both the story and scene survived. Restore data nodes only and let paintChapter rebuild the controls.
+        for(const node of lost.slice().reverse())anchor.after(node);
+        ywHealth.restored++;ywNote(message,'已找回模块，重建画卷');
+        return;
+    }
+    const order=[view.bar,...view.folioNodes,view.stage,...view.playNodes,view.playClose].filter(Boolean);
+    for(const node of lost){
+        const idx=order.indexOf(node);
+        if(idx<=0)continue;
+        const prev=order.slice(0,idx).findLast(el=>body.contains(el));
+        prev?.after(node);
+    }
+    if(lost.every(el=>body.contains(el))){
+        ywHealth.restored++;ywNote(message,'已补回原面板');
+    }else ywNote(message,'缺少原挂载点');
+}
+function ywRefreshLifecycle(chatAlreadyQueued=false) {
     ywHealth.transitions++;
     installScenePrint();
     ywRegexBridge.sync();
     refreshYwContext?.();
     const before=ywLifeActive;
     ywPresetAwake=ywResolvePreset();
-    if(before===ywArtActive()){connectChatObserver();ywCheckMounts();return;}
+    if(before===ywArtActive()){
+        connectChatObserver();
+        if(!chatAlreadyQueued || !ywRestoringChat)ywCheckMounts();
+        return;
+    }
     syncYuwenStreamFold();
     if(before!==undefined)redrawChapterIndexes();
 }
@@ -13130,7 +13261,24 @@ function ywBindLifecycle(chat){
     connectChatObserver();
 }
 for(const type of new Set([event_types.OAI_PRESET_CHANGED_AFTER,event_types.PRESET_CHANGED,event_types.CHAT_CHANGED,event_types.APP_READY].filter(Boolean)))
-    eventSource.on(type,()=>queueMicrotask(ywRefreshLifecycle));
+    eventSource.on(type,()=>ywQueueLifecycle(type));
+
+let ywPendingLife=false,ywLateLife=0;
+function ywQueueLifecycle(type){
+    clearTimeout(ywLateLife);
+    if(!ywPendingLife){
+        ywPendingLife=true;
+        queueMicrotask(()=>{ywPendingLife=false;ywRefreshLifecycle(type===event_types.CHAT_CHANGED);});
+    }
+    // A preset may finish hydrating after its notification. One trailing check,
+    // discarded on any newer transition, with no polling or healthy-floor repaint.
+    if(settings.enabled && settings.chapterIndex && (type!==event_types.CHAT_CHANGED || !ywPresetAwake || !scenePrintInstalled))ywLateLife=setTimeout(()=>{
+        ywLateLife=0;
+        if(!settings.enabled || !settings.chapterIndex)return;
+        if(ywResolvePreset()!==ywPresetAwake)ywRefreshLifecycle();
+        else if(ywArtActive() && !scenePrintInstalled)installScenePrint();
+    },650);
+}
 
 function syncYuwenStreamFold() {
     ywRegexBridge.sync();
@@ -14611,12 +14759,17 @@ function ywClearEarlyHead(keepNodes = false) {
     if (!task) return;
     ywEarlyHead = undefined;
     task.aborted = true;
+    if (task.slotObserver) { task.slotObserver.disconnect(); task.slotObserver = null; }
+    task.watchedSlots?.clear();
     if (task.demand) { ywDone(task.demand); task.demand = null; }
     if (task.owner) { ywRelease(task.owner); task.owner = null; }
     if (!keepNodes && task.nodes) {
         for (const [kind, box] of task.nodes) {
             const parent = box.parentElement;
-            if (box.isConnected) box.remove();
+            if (box.isConnected) {
+                box.dataset.ywDisposed = '1';
+                box.remove();
+            }
             if (parent && !parent.querySelector(':scope > .yw-mini-' + kind)) {
                 parent.classList.remove('yw-has-' + kind);
             }
@@ -14653,11 +14806,45 @@ function ywEnsureEarlyHeadArt(body, message, stream, id) {
         if (live !== stream || live?.isFinished !== false) return;
         if (ST_Script.chat?.[id] !== message || message.swipe_id !== swipe || body.closest('.mes')!==row || row.getAttribute('mesid')!==String(id)) { ywClearEarlyHead(); return; }
         const curSummary = body.querySelector('details:is(.ywcot,.custom-ywcot)>summary');
+        const curSceneEl = body.querySelector('.yw-scene,.custom-yw-scene,.yw-front,.custom-yw-front,.yw-volume,.custom-yw-volume');
         let mutated = false;
+        const watchSlot = (slot, kind) => {
+            if (!task.slotObserver && typeof MutationObserver === 'function') {
+                task.slotObserver = new MutationObserver((recs) => {
+                    if (task.aborted || ywEarlyHead !== task || !body.isConnected || chapterViews.has(body)) return;
+                    const live = ST_Script.streamingProcessor;
+                    if (live !== stream || live?.isFinished !== false) return;
+                    let fixed = false;
+                    for (const rec of recs) {
+                        const s = rec.target;
+                        const kinds = task.watchedSlots?.get(s);
+                        if (!kinds || !s.isConnected) continue;
+                        for (const k of kinds) {
+                            if (s.querySelector(':scope > .yw-mini-' + k) && !s.classList.contains('yw-has-' + k)) {
+                                s.classList.add('yw-has-' + k);
+                                fixed = true;
+                            }
+                        }
+                    }
+                    if (fixed) ywStreamRecordHead?.(row);
+                });
+            }
+            if (!task.slotObserver) return;
+            let kinds = task.watchedSlots.get(slot);
+            if (!kinds) {
+                kinds = new Set();
+                task.watchedSlots.set(slot, kinds);
+                task.slotObserver.observe(slot, { attributes: true, attributeFilter: ['class'] });
+            }
+            kinds.add(kind);
+        };
         const place = (slot, raw, kind) => {
             if (!slot || !raw) return;
             let box = task.nodes.get(kind);
-            if (box && box.parentElement === slot && box.isConnected) return;
+            if (box && box.parentElement === slot && box.isConnected && slot.classList.contains('yw-has-' + kind)) {
+                watchSlot(slot, kind);
+                return;
+            }
             if (!box) {
                 box = document.createElement('span');
                 box.className = 'yw-mini-' + kind;
@@ -14666,15 +14853,20 @@ function ywEnsureEarlyHeadArt(body, message, stream, id) {
                 box.innerHTML = raw.replaceAll('UID', task.uid + kind + '-');
                 task.nodes.set(kind, box);
             }
+            delete box.dataset.ywDisposed;
             const existing = slot.querySelector(':scope > .yw-mini-' + kind);
-            if (existing && existing !== box) existing.remove();
+            if (existing && existing !== box) {
+                existing.dataset.ywDisposed = '1';
+                existing.remove();
+            }
             if (!slot.classList.contains('yw-has-' + kind)) slot.classList.add('yw-has-' + kind);
-            slot.prepend(box);
+            if (box.parentElement !== slot) slot.prepend(box);
+            watchSlot(slot, kind);
             mutated = true;
         };
-        const images = (sceneEl && sceneTheme && bookPrints[sceneTheme.id]) || {};
+        const images = (curSceneEl && sceneTheme && bookPrints[sceneTheme.id]) || {};
         const foldImages = foldTheme && bookPrints[foldTheme.id];
-        if (sceneEl && sceneTheme) ywSceneSlots(body, sceneTheme, images, place);
+        if (curSceneEl && sceneTheme) ywSceneSlots(body, sceneTheme, images, place);
         if (foldImages && curSummary) place(curSummary, foldImages.symbol, 'symbol');
         if (mutated) {
             applyYuwenFoldStyle(row);
@@ -14694,7 +14886,7 @@ function ywEnsureEarlyHeadArt(body, message, stream, id) {
     const demand = {};
     const task = ywEarlyHead = {
         stream, body, message, swipe, id, key, uid,
-        owner, demand, nodes: new Map(), ready: false, aborted: false,
+        owner, demand, nodes: new Map(), watchedSlots: new Map(), slotObserver: null, ready: false, aborted: false,
     };
 
     const commit = () => {
@@ -14748,7 +14940,44 @@ function ywWatchRoot(root,active){
     });
     for(let p=ywRootParent;p;p=p.parentElement)ywRootObserver.observe(p,{childList:true});
 }
+// A sibling survives the host replacing .mes_text and stays out of Markdown/copy.
+let ywProgress;
+function ywDropProgress(){
+    ywProgress?.node.remove();
+    ywProgress=undefined;
+}
+function ywModuleProgress(body,message,stream,id){
+    const raw=message.extra?.display_text ?? message.mes;
+    if(ywProgress && (ywProgress.body!==body || ywProgress.stream!==stream ||
+        ywProgress.swipe!==message.swipe_id || ywProgress.message!==message))ywDropProgress();
+    if(typeof raw!=='string'||!body.isConnected || stream.isFinished!==false ||
+        !ywArtActive() || !acceptsEdition(message) || message.extra?.display_text!=null && raw!==message.mes ||
+        body.closest('.mes')?.querySelector('.edit_textarea,#curEditTextarea,.kimi-tag-diff')){
+        ywDropProgress();return;
+    }
+    if(ywProgress && raw.length>=ywProgress.end && raw.slice(ywProgress.end-10,ywProgress.end).toLowerCase()==='</content>' &&
+        raw.indexOf('<content',ywProgress.end)<0){
+        if(!ywProgress.node.isConnected)body.after(ywProgress.node);
+        return;
+    }
+    if(!/<\/content\s*>/i.test(raw)){ywDropProgress();return;}
+    const visible=autoStopMaskCode(raw).replace(/<!--[\s\S]*?(?:-->|$)|<(yuwen|think|thinking|reasoning|pre|code|script|style)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi,m=>' '.repeat(m.length));
+    const end=visible.toLowerCase().lastIndexOf('</content>');
+    if(end<0 || !/<content(?:\s[^>]*)?>/i.test(visible.slice(0,end)) ||
+        /<content\b/i.test(visible.slice(end+10)) || !body.querySelector('content,.yw-content-end,.custom-yw-content-end')){
+        ywDropProgress();return;
+    }
+    if(ywProgress)return;
+    const node=document.createElement('div');
+    node.className='yw-module-progress';
+    node.setAttribute('role','status');
+    node.textContent='生成中...';
+    node.style.cssText='display:block;text-align:center!important;text-indent:0!important;font-size:.88em;line-height:1.8;opacity:.72;padding:.35em 0;pointer-events:none;user-select:none';
+    ywProgress={body,message,stream,swipe:message.swipe_id,node,end:end+10};
+    body.after(node);
+}
 function ywCancelFinish(keepEarlyNodes = false){
+    ywDropProgress();
     clearTimeout(ywFinishing?.timer);
     ywFinishing=undefined;
     ywClearEarlyHead(keepEarlyNodes);
@@ -14771,22 +15000,30 @@ function ywFinishStream(task) {
 }
 function ywWatchFinish(body,message,stream,id){
     if(ywFinishing?.body===body && ywFinishing.stream===stream && ywFinishing.message===message &&
-        ywFinishing.swipe===message.swipe_id && ywFinishing.id===id){ywFinishing.tries=0;return;}
+        ywFinishing.swipe===message.swipe_id && ywFinishing.id===id){
+        ywFinishing.tries=0;
+        if(!ywFinishing.timer && ywFinishing.check)ywFinishing.timer=setTimeout(ywFinishing.check,100);
+        ywModuleProgress(body,message,stream,id);
+        return;
+    }
     ywCancelFinish();
-    const task=ywFinishing={body,message,stream,id,swipe:message.swipe_id,tries:0};
+    const task=ywFinishing={body,message,stream,id,swipe:message.swipe_id,tries:0,timer:0,check:null};
+    ywModuleProgress(body,message,stream,id);
     function check(){
+        task.timer=0;
         if(ywFinishing!==task)return;
         if(!ywArtActive() || !body.isConnected || body.closest('.mes')?.getAttribute('mesid')!==id ||
             ST_Script.chat?.[id]!==message || message.swipe_id!==task.swipe)return ywCancelFinish();
         const live=ST_Script.streamingProcessor;
         if(live?.isFinished===false){
             if(live!==stream)return ywCancelFinish();
-            if(++task.tries>24)return ywCancelFinish(true);
+            if(++task.tries>24)return;
             task.timer=setTimeout(check,Math.min(1600,100+task.tries*60));
             return;
         }
         ywFinishStream(task);
     }
+    task.check=check;
     task.timer=setTimeout(check,100);
 }
 
@@ -19594,7 +19831,11 @@ function bindYwCheck(root) {
         add('美化接管',!state.enabled?'工具箱已关':!state.chapter?'使用原预设':state.active?'已开启':'当前预设未激活');
         add('原生渲染',!state.active?'未启用':ywNativeAvailable()?'可用':'内核不支持');
         add('正则桥接',({off:'关闭',active:'已连接',sync:'已连接',fallback:'宿主回退'})[state.regex]||'未确认');
-        add('格式化钩子',state.formatter?'已注册':'兼容路径');
+        add('宿主版本',state.hostVersion);
+        add('预设识别',state.awake?'已唤醒':'休眠');
+        add('格式化钩子',state.executed?'本楼已执行':state.formatter?'已注册，未确认执行':'兼容路径');
+        add('当前楼层恢复',state.reason+' · '+state.retries+' 次');
+        add('检测到覆盖或缺失',state.overwrite?'是':'未确认');
         add('切换检查 / 重试 / 已重排 / 限流', [state.health.transitions,state.health.attempts,state.health.restored,state.health.limited].join(' / '));
         add('画卷',({'no-floor':'无可检查回复',absent:'未挂载',ready:'已绘制',mounted:'已挂载'})[state.folio]);
         if (message) {
@@ -19612,7 +19853,7 @@ function bindYwCheck(root) {
                 let value=({native:'原生',classic:'经典',play:'已挂载',recovered:'已补回',unverified:'模板可见',shown:'已显示'})[status];
                 if (!value) value=!seen.length?'未检测到':state.stream?'生成中':partial?'疑似未闭合':'检测到标签';
                 if (seen.length && !state.stream && state.active && status==='absent') suspect=true;
-                add(labels[key],value);
+                add(labels[key],(seen.length?'原文有 → ':'原文无 → ')+value);
             }
             if (state.stream) note.push('生成结束后再检查一次。');
             else if (suspect) note.push('有标签尚未确认显示。请先定位到最新回复，再检查标签和展示正则。');
@@ -19642,7 +19883,11 @@ function bindYwCheck(root) {
 // Pull only. No message strings, DOM nodes, identifiers or exception text leave this boundary.
 export function getYuwenDiagnostics(){
     const chat=document.getElementById('chat');
-    const body=ywCheckRow(chat)?.querySelector('.mes_text');
+    const row=ywCheckRow(chat),body=row?.querySelector('.mes_text');
+    const msg=ST_Script.chat?.[row?.getAttribute('mesid')];
+    const item=ywRescues.get(msg),evidence=ywEvidence.get(msg);
+    const retries=item && item.swipe===msg?.swipe_id && item.raw===msg?.mes ? item.count:0;
+    const hostVersion=String(window.__TAURITAVERN__?.version || ST_Script.displayVersion || '').match(/^(?:SillyTavern |TauriTavern |v)?(\d{1,3}\.\d{1,3}\.\d{1,4})\b/)?.[1] || '未知';
     const view=body && chapterViews.get(body);
     const modules={};
     for(const kind of [...chapterKinds,...ywPlayKinds]){
@@ -19655,6 +19900,9 @@ export function getYuwenDiagnostics(){
         enabled:!!settings.enabled,chapter:!!settings.chapterIndex,active:ywArtActive(),
         observer:!!chat && chat===ywObserverChat && !!chatObserver,
         stream:ST_Script.streamingProcessor?.isFinished===false,
+        hostVersion,awake:ywPresetAwake,executed:!!msg && ywExecuted.has(msg) && ywExecuted.get(msg)===(msg.swipe_id??0),
+        retries,overwrite:retries>0,reason:msg?.extra?.display_text!=null && msg.extra.display_text!==msg.mes?'保留替代文本':
+            evidence && evidence.swipe===msg?.swipe_id?evidence.reason:'暂无恢复记录',
         formatter:scenePrintInstalled,health:Object.freeze({...ywHealth}),
         waiting:!!ywFinishing,regex:ywRegexBridge.state(),
         folio:!body?'no-floor':!view?.bar?.isConnected?'absent':view.bar.dataset.ready==='true'?'ready':'mounted',
