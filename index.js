@@ -1,3 +1,4 @@
+import { preparePanelStyles, decodeNativePayload, refreshPanelTypography, buildNativeMountHtml, formatPanelBlocks, createPanelHost, mountNativePanels, releaseClosedPanels } from './native-panels.js?b=1.46.614';
 import { extension_settings } from "../../../extensions.js";
 import { canUseVertexSupportRequest, vertexSupportHealth, vertexSupportGenerate, loadVertexInstallers } from "./yuwen-vertex-ui.js?b=v1.46.598";
 import { saveSettings, saveSettingsDebounced, substituteParams, eventSource, event_types, messageFormatting, stopGeneration, Generate, getRequestHeaders, is_send_press, saveChatConditional, appendMediaToMessage, addCopyToCodeBlocks, extractMessageBias, removeMacros, showSwipeButtons } from "../../../../script.js";
@@ -189,7 +190,7 @@ function ywEnsureSwipesFallback(message) {
 
 import { setTranslator } from "./locale-bridge.js?b=1.46.601";
 setTranslator(t);
-const PLUGIN_VERSION = '1.46.612';
+const PLUGIN_VERSION = '1.46.614';
 const { RegexProvider, runRegexScript } = ST_Regex;
 console.log("[余温工具箱] v" + PLUGIN_VERSION + " 已加载（中/英/韩；兼容 ST 1.13 起（1.13.0 / 1.13.5 / 1.14.0 / …/ 1.19 逐档实证可加载，见 W142）× 旧WebView；标签修复拆分 tag-fixer.js）");
 const extensionName = "kimi_reasoning_injector";
@@ -248,6 +249,7 @@ const defaultSettings = {
     chapterIndex: true,
     chapterIndexDefaultVersion: 3,
     chapterDefaultOpen: true,
+    nativePanels: true,
     sceneTitleFirstBig: true,
     sceneTitleFirstColor: true,
     editionFavorites: [],
@@ -4135,6 +4137,7 @@ async function ywDecodeEdition(theme) {
             json = new TextDecoder().decode(gunzipSync(bytes));
         }
         const a = JSON.parse(json);
+        if (!ywDemand.has(theme.id)) return;
         if (theme.id !== a.id || !a.art || !a.pendant || !a.css) throw Error('画境内容不完整');
         Object.assign(theme, {art:a.art, pendant:a.pendant, trail:a.trail});
         YUWEN_EDITION_CSS[a.id] = a.css;
@@ -4627,6 +4630,25 @@ const historyEditions = chapterChoices.slice(0, 173);
 historyEditions.splice(33, 0, chapterByKey.get('coast'));
 let editionCache = new WeakMap();
 let pendingEdition;
+// Speculative work is limited to the one selected drawing. Use the same
+// demand counter as a real mount, without installing CSS or owning a floor.
+let ywUpcoming;
+function ywDropUpcoming() {
+    if (!ywUpcoming) return;
+    ywDone(ywUpcoming);
+    ywUpcoming = undefined;
+    ywScheduleSweep();
+}
+function ywPrepareUpcoming(theme) {
+    if (!settings.enabled || !settings.chapterIndex || !theme || theme.art ||
+        document.hidden || navigator.connection?.saveData || ywUpcoming?.id===theme.id) return;
+    ywDropUpcoming();
+    const ticket = ywUpcoming = { id:theme.id };
+    ywNeed(ticket,[theme.id]);
+    ywLoad(theme.id).catch(()=>{}).finally(()=>{
+        if (ywUpcoming===ticket) ywDropUpcoming();
+    });
+}
 const editionField = 'yuwen_edition';
 function randomEditionsEnabled() {
     return settings.enabled && settings.chapterIndex && settings.linkChapterArt && settings.randomEditions;
@@ -4891,7 +4913,11 @@ const ywPageObserver = typeof IntersectionObserver === 'function' &&
             if (isIntersecting && target.isConnected && intersectionRect.height > 0) ywVisibleBooks.add(book);
             else ywVisibleBooks.delete(book);
         }
-        if (!ywVisibleBooks.has(ywWarmBook)) ywChooseBook(ywVisibleBooks.values().next().value);
+        if (!ywVisibleBooks.has(ywWarmBook)) {
+            let newest;
+            for (const book of ywVisibleBooks) if (!newest || book.floor()>newest.floor()) newest=book;
+            ywChooseBook(newest);
+        } else ywWarmBook.schedule();
     },{threshold:[0,0.01]}) : null;
 function ywChooseBook(book) {
     if (book === ywWarmBook) return;
@@ -4901,7 +4927,21 @@ function ywChooseBook(book) {
 }
 function mountPageCache(view) {
     if (!ywPageObserver || ywPageBars.has(view.bar)) return;
-    const panels = view.folioNodes.filter(panel=>view.panelSet.has(panel));
+    const panels = view.classicPanels;
+    // The first choice is usually the only interaction on a new reply.
+    const advance = panels.find(p=>p.matches('.yw-end-advance,.custom-yw-end-advance'));
+    let intent;
+    function prioritize(panel) {
+        if (!panel || panel.hasAttribute('data-yw-warm') || !panel.isConnected) return;
+        if (!panel.querySelector('iframe')?.contentWindow) return;
+        const warm = panels.filter(p=>p.hasAttribute('data-yw-warm'));
+        if (warm.length>=4) {
+            const victim = warm.reverse().find(p=>!p.open);
+            if (!victim) return;
+            victim.removeAttribute('data-yw-warm');
+        }
+        panel.setAttribute('data-yw-warm','');
+    }
     // Only the current book may protect a host-supplied pixel height. A theme
     // can set height:34px!important even on an iframe. Never measure the page or
     // write a height of our own. Preserve a pre-existing inline priority.
@@ -4943,6 +4983,9 @@ function mountPageCache(view) {
         wrappers.clear();
     }
     function syncFrames() {
+        for (const panel of panels) {
+            if (panel.hasAttribute('data-yw-warm') && !panel.querySelector('iframe')) panel.removeAttribute('data-yw-warm');
+        }
         const next = panels.filter(p=>p.hasAttribute('data-yw-warm') && p.isConnected)
             .map(p=>p.querySelector('iframe')).filter(Boolean).slice(0,4);
         if (next.length === protectedFrames.size && next.every(frame=>protectedFrames.has(frame))) return;
@@ -4976,6 +5019,15 @@ function mountPageCache(view) {
     const lifetime = new AbortController(), signal = lifetime.signal;
     const book = {
         disconnect() { lifetime.abort(); },
+        floor: () => Number(view.bar.closest('.mes')?.getAttribute('mesid')),
+        prepare(panel) {
+            if (signal.aborted || panel.hasAttribute('data-yw-warm') || !panels.includes(panel)) return;
+            intent = panel;
+            if (!ywVisibleBooks.has(book)) return;
+            ywChooseBook(book);
+            prioritize(panel);
+            syncFrames();
+        },
         schedule() {
             if (task || ywWarmBook !== book || signal.aborted) return;
             task = requestAnimationFrame(() => {
@@ -4983,10 +5035,15 @@ function mountPageCache(view) {
                 if (signal.aborted || ywWarmBook !== book || !view.bar.isConnected) return;
                 // The open page is already laid out. Protect it immediately
                 // alongside at most one new hidden frame per paint.
+                const prepared = intent && !intent.open && !intent.hasAttribute('data-yw-warm');
+                if (intent) prioritize(intent);
                 let count = panels.filter(p=>p.hasAttribute('data-yw-warm')).length;
                 if (count >= 4) { syncFrames(); return; }
-                let warmedHidden = false;
-                for (const panel of panels) {
+                let warmedHidden = !!(prepared && intent.hasAttribute('data-yw-warm'));
+                const order = panels.filter(p=>p.open);
+                if (advance && !advance.open) order.push(advance);
+                for (const panel of panels) if (!panel.open && panel!==advance) order.push(panel);
+                for (const panel of order) {
                     if (count >= 4) break;
                     if (panel.hasAttribute('data-yw-warm') || !panel.isConnected || (warmedHidden && !panel.open)) continue;
                     const frame = panel.querySelector('iframe');
@@ -5000,6 +5057,7 @@ function mountPageCache(view) {
             });
         },
         cool() {
+            intent = null;
             releaseHeights();
             cancelAnimationFrame(task);
             task = 0;
@@ -5008,6 +5066,14 @@ function mountPageCache(view) {
     };
     ywPageBars.set(view.bar,book);
     ywPageObserver.observe(view.bar);
+    // Some renderers attach the iframe well after its details wrapper.
+    // Observe only the currently mounted panels, never the full chat.
+    const arrivals = new MutationObserver(records=>{
+        if (ywWarmBook!==book || signal.aborted) return;
+        if (records.some(r=>[...r.addedNodes,...r.removedNodes].some(n=>
+            n.nodeType===1 && (n.tagName==='IFRAME' || n.querySelector('iframe'))))) book.schedule();
+    });
+    for (const panel of panels) arrivals.observe(panel,{subtree:true,childList:true});
     // Host frames may arrive after the markdown render pass.
     for (const panel of panels) panel.addEventListener('load',event=>{
         if (event.target.tagName === 'IFRAME') {
@@ -5016,6 +5082,7 @@ function mountPageCache(view) {
         }
     },{capture:true,signal});
     signal.addEventListener('abort',()=>{
+        arrivals.disconnect();
         ywPageObserver.unobserve(view.bar);
         releaseHeights();
         ywPageBars.delete(view.bar);
@@ -5076,7 +5143,7 @@ function switchChapterPage(bar, update, signal) {
     const height = Math.ceil(box.height - boxExtras - available);
     const min = parseFloat(style.minHeight) || 0;
     const book = ywPageBars.get(bar);
-    const hints = bar.matches('.yw-folio') ? ywPageHeightHints(body,box.width) : [];
+    const hints = book && bar.matches('.yw-folio') ? ywPageHeightHints(body,box.width) : [];
     const prior = ywChapterLock;
     // Preserve the drawing's complete transition and its return animation.
     update();
@@ -5218,7 +5285,8 @@ function ywPauseNewArt(el) {
 
 const ywNearFloors = typeof IntersectionObserver === 'function' ? new IntersectionObserver(entries=>{
     // Process exits first even on jumps from the bottom of a long chat.
-    for (const {target,isIntersecting} of entries.slice().sort((a,b)=>Number(a.isIntersecting)-Number(b.isIntersecting))) {
+    for (const {target,isIntersecting} of entries.slice().sort((a,b)=>Number(a.isIntersecting)-Number(b.isIntersecting) ||
+        (a.isIntersecting ? Number(b.target.parentElement?.getAttribute('mesid'))-Number(a.target.parentElement?.getAttribute('mesid')) : 0))) {
         const view=chapterViews.get(target);
         if (!target.isConnected) { view?.dispose(); ywNearFloors.unobserve(target); }
         else view?.visibility?.change(isIntersecting);
@@ -5236,6 +5304,45 @@ const chapterVisibility = typeof IntersectionObserver === 'function' ? new Inter
         }
     }
 }, {rootMargin:'80px'}) : null;
+// A background WebView can coalesce the exit and entry records. Re-sample
+// intersections after the document is visible; do not synthesize a scroll,
+// touch playback clocks, or restart animations paused by the host.
+const ywBookChecks = new Set();
+function ywResample(observer, node) {
+    if (!observer || !node?.isConnected) return;
+    observer.unobserve(node);
+    observer.observe(node);
+}
+let ywReturnFrame = 0;
+function ywRecheckViewport() {
+    if (document.hidden) {
+        cancelAnimationFrame(ywReturnFrame);
+        ywReturnFrame = 0;
+        return;
+    }
+    if (ywReturnFrame || !settings.enabled || !settings.chapterIndex) return;
+    ywReturnFrame = requestAnimationFrame(() => {
+        ywReturnFrame = 0;
+        if (document.hidden || !settings.enabled || !settings.chapterIndex) return;
+        const chat = document.getElementById('chat');
+        if (!chat) return;
+        for (const body of chat.querySelectorAll('.mes_text')) {
+            const view = chapterViews.get(body);
+            if (!view) continue;
+            ywResample(ywNearFloors, body);
+            ywResample(chapterVisibility, view.bar);
+            ywResample(chapterVisibility, view.stage);
+            for (const part of view.animated) ywResample(chapterVisibility, part);
+            if (ywPageBars.has(view.bar)) ywResample(ywPageObserver, view.bar);
+        }
+        for (const refresh of ywBookChecks) refresh();
+    });
+}
+document.addEventListener('visibilitychange', ywRecheckViewport);
+document.addEventListener('resume', ywRecheckViewport);
+window.addEventListener('pageshow', ywRecheckViewport);
+window.addEventListener('focus', ywRecheckViewport);
+
 const PLAY_SLOTS = [
     ['small_theater_1', '随机番外'],
     ['small_theater_2', '固定番外'],
@@ -5471,6 +5578,13 @@ function paintChapter(body, finished = false) {
     const panels = Array.from(body.querySelectorAll(chapterSelector)).filter(d => !d.closest(STORY_CONTENT_EXCLUDE));
     const stream = ST_Script.streamingProcessor;
     const isStreamingMsg = !finished && stream?.isFinished === false && Number(id) === Number(stream.messageId);
+    // Native pages are committed as a group. Building an interactive shell
+    // while ST is replacing .mes_text would discard it on the next chunk.
+    if (isStreamingMsg && settings.nativePanels!==false && !prior?.bar?.isConnected &&
+        panels.every(panel=>panel.dataset.ywNative==='1')) {
+        prior?.dispose();
+        return;
+    }
     const anchorPre = panels.find(panel => panel.querySelector(':scope > summary'));
     const contentBlock = findLastStoryContentBlock(body, anchorPre);
     const hasPairedContent = isStreamingMsg && !!contentBlock && hasPairedStoryContent(message.extra?.display_text ?? message.mes);
@@ -5485,6 +5599,7 @@ function paintChapter(body, finished = false) {
     if (sameReply && body.contains(prior.bar) && prior.bar.matches('.yw-folio') && body.contains(prior.stage) && prior.stage.matches('.yw-stage')
         && prior.empty.every(el => el.isConnected && el.matches('.yw-empty'))
         && prior.design === design && prior.panels.length === panels.length
+        && prior.nativePanels.every(el=>el.dataset.ywNative==='1') && prior.classicPanels.every(el=>el.dataset.ywNative!=='1')
         && panels.every((panel, i) => prior.panelSet.has(panel))) {
         // Zero-teardown O(1) DOM move if a later </content> appeared after initial render!
         if (contentBlock && prior.contentBlock !== contentBlock) {
@@ -5492,6 +5607,7 @@ function paintChapter(body, finished = false) {
             if (moveNodes.length) ywPlacePanels(contentBlock, moveNodes);
             prior.contentBlock = contentBlock;
         }
+
         // TT may refresh a panel in place without changing its node identity.
         for (const [panel,key] of prior.tabIds) {
             if (panel.id !== key) panel.id = key;
@@ -5586,6 +5702,8 @@ function paintChapter(body, finished = false) {
         }
         chapterViews.delete(body);
     }};
+    view.nativePanels = orderedFolioPanels.filter(p=>p.dataset.ywNative==='1');
+    view.classicPanels = orderedFolioPanels.filter(p=>view.panelSet.has(p) && p.dataset.ywNative!=='1');
     chapterViews.set(body, view);
     chapterVisibility?.observe(bar);
 
@@ -5636,8 +5754,9 @@ function paintChapter(body, finished = false) {
         }
         button.append(title, subtitle);
         bar.append(button);
+
         // An original V1210 note deletes itself inside the embedded page without rerendering the message.
-        if (slot === 1 && realGroups.has(slot) && items.length === 1) {
+        if (slot === 1 && view.classicPanels.includes(items[0]) && items.length === 1) {
             const panel = items[0];
             let noteObserver;
             const watchFrame = frame => {
@@ -5678,6 +5797,12 @@ function paintChapter(body, finished = false) {
             panel.addEventListener('toggle', reflect, options);
         }
         reflectButtons.push(reflect);
+        if (ywPageObserver && view.classicPanels.includes(items[0])) {
+            button.addEventListener('pointerdown',event=>{
+                if (event.isPrimary===false || event.button!==0) return;
+                ywPageBars.get(bar)?.prepare(items[0]);
+            },{passive:true,signal:controller.signal});
+        }
         button.addEventListener('click', () => {
             switchChapterPage(bar, () => select(slot), controller.signal);
         }, options);
@@ -5722,7 +5847,13 @@ function paintChapter(body, finished = false) {
         const visibleParts = body.querySelectorAll('.yw-volume,.custom-yw-volume,.yw-front,.custom-yw-front,.yw-scene,.custom-yw-scene,details.ywcot,details.custom-ywcot');
         for (const el of view.animated) if (!body.contains(el)) { chapterVisibility?.unobserve(el); view.animated.delete(el); }
         for (const el of visibleParts) if (!view.animated.has(el)) { view.animated.add(el); chapterVisibility?.observe(el); }
+        // Give expanded pages their real height before the initial bottom anchor
+        // is sampled. Hydrate closed siblings only when the floor is near.
+        if (view.nativePanels.length) mountNativePanels(view,nativePanelHost,chapterCss,ywCompactDanmaku,!inRange);
         if (!inRange) return;
+        // The host replaces the streamed body on each chunk. Only mount the heavy
+        // drawing when the native tail is committed, including slow token gaps.
+        if (!settled && !view.classicPanels.length && settings.nativePanels!==false && ST_Script.streamingProcessor?.isFinished===false) return;
         // ST can replace .mes_text on every chunk. Keep buttons, geometry and
         // iframe ownership live, but wait for this shell to survive a short gap.
         if (!settled && !painted && ST_Script.streamingProcessor?.isFinished === false) {
@@ -5745,6 +5876,7 @@ function paintChapter(body, finished = false) {
     };
     function evict() {
         ywParked.delete(view);
+        if (view.nativePanels.length) releaseClosedPanels(view);
         stamp = '';
         ywRelease(view);
         view.paint?.abort();
@@ -5782,7 +5914,7 @@ function paintChapter(body, finished = false) {
                 inRange=true;
                 ywParked.delete(view);
                 ywEvictFarArt(row);
-                mountPageCache(view);
+                if (view.classicPanels.length) mountPageCache(view);
                 view.syncArt();
             } else if (!near && inRange) suspend();
         }
@@ -5970,6 +6102,11 @@ function animateArt(root,mode='idle'){
   }
  }
  const observer=typeof IntersectionObserver === "function" ? new IntersectionObserver(records=>{if(signal.aborted)return;for(const rec of records){if(rec.isIntersecting)seen.add(rec.target);else seen.delete(rec.target);refresh(rec.target)}if(seen.size)reduced.addEventListener('change',onChange);else reduced.removeEventListener('change',onChange)},{rootMargin:'90px'}) : {observe(el){seen.add(el);refresh(el)},disconnect(){}};
+ if (observer.unobserve && entries.length) {
+  const check=()=>{for (const el of entries) ywResample(observer,el)};
+  ywBookChecks.add(check);
+  signal.addEventListener('abort',()=>ywBookChecks.delete(check),{once:true});
+ }
  for(const el of entries){observer.observe(el);const target=el===ticket?ticket:el.parentElement===summary?summary:scene;
   target.addEventListener('pointerenter',()=>animateArt(el,'hover'),{signal});
   target.addEventListener('click',()=>animateArt(el,'tap'),{signal});}
@@ -5981,18 +6118,28 @@ function animateArt(root,mode='idle'){
 
 const pendingChapterBodies = new Set();
 let chapterFlushTimer = 0;
+let ywRestoringChat = false;
 function scheduleChapterFlush() {
     if (chapterFlushTimer) return;
     const streaming = ST_Script.streamingProcessor?.isFinished === false;
     const run = () => {
         chapterFlushTimer = 0;
         const batch = Array.from(pendingChapterBodies);
+        const chat = ywRestoringChat && settings.enabled && settings.chapterIndex &&
+            ST_Script.streamingProcessor?.isFinished !== false && document.getElementById('chat');
+        ywRestoringChat = false;
+        // Take a single pre-batch snapshot. Correct only initial shell growth,
+        // synchronously, so no delayed callback can pull a reader back down.
+        const bottom = chat && chat.scrollTop > 0 &&
+            Math.abs(chat.scrollHeight-chat.clientHeight-chat.scrollTop)<5;
+        if (bottom) batch.reverse();
         pendingChapterBodies.clear();
         for (const body of batch) if (body?.isConnected) {
             const row=body.closest('.mes[mesid]');
             if (row) applyYuwenFoldStyle(row);
             paintChapter(body);
         }
+        if (bottom && chat.isConnected) chat.scrollTop = chat.scrollHeight;
     };
     chapterFlushTimer = streaming
         ? setTimeout(() => requestAnimationFrame(run), 64)
@@ -6016,6 +6163,11 @@ function observeChapterNodes(records) {
             if(body){ pendingChapterBodies.add(body); dirty=true; }
             continue;
         }
+        if (record.type==='attributes' && record.attributeName==='data-yw-payload') {
+            const body=record.target.closest('.mes_text');
+            if (body) { pendingChapterBodies.add(body); dirty=true; }
+            continue;
+        }
         if (record.type !== 'childList') continue;
         const tgt = record.target;
         const tgtBody = tgt.nodeType === 1 ? tgt.closest?.('.mes_text') : null;
@@ -6032,7 +6184,7 @@ function observeChapterNodes(records) {
                 dirty = true;
                 continue;
             }
-            let bodyDirty = false;
+            let bodyDirty = !!tgt.closest?.('.yw-native-panel');
             const added = record.addedNodes;
             for (let i = 0; i < added.length; i++) {
                 const node = added[i];
@@ -6040,7 +6192,7 @@ function observeChapterNodes(records) {
                 const cl = node.classList;
                 if (cl && (cl.contains('yw-folio') || cl.contains('yw-stage') || (node.tagName === 'DETAILS' && cl.contains('yw-empty')))) continue;
                 const tag = node.tagName;
-                if (tag === 'CONTENT' || tag === 'DETAILS' || tag === 'SUMMARY' || node.matches('.yw-volume,.custom-yw-volume,.yw-front,.custom-yw-front,.edit_textarea,#curEditTextarea,.reasoning_edit_textarea,.kimi-tag-diff') || cl?.contains('yw-content-end') || cl?.contains('custom-yw-content-end')
+                if (tag === 'CONTENT' || tag === 'DETAILS' || tag === 'SUMMARY' || cl?.contains('yw-native-panel') || node.matches('.yw-volume,.custom-yw-volume,.yw-front,.custom-yw-front,.edit_textarea,#curEditTextarea,.reasoning_edit_textarea,.kimi-tag-diff') || cl?.contains('yw-content-end') || cl?.contains('custom-yw-content-end')
                     || (node.firstElementChild && (node.querySelector('.yw-content-end,.custom-yw-content-end,content') || node.querySelector(chapterSelector)))) {
                     bodyDirty = true;
                     break;
@@ -6076,35 +6228,62 @@ function observeChapterNodes(records) {
     if (dirty) scheduleChapterFlush();
 }
 
+// Only claim known templates in the display pipeline. Never run regular expressions
+// over already emitted HTML, user scripts, code examples or reasoning blocks.
+function ywPanelMarkup(kind, raw, msg, page) {
+    const label = chapterLabel(kind, raw);
+    if (!label) return raw.replace(/<\/?(choice|todo|remind|Events)>/gi,'').trim() ? null : '';
+    const [title, subtitle, count] = label;
+    const note = count ? '<sup>' + count + '</sup>' : '';
+    const clues = chapterClues(kind, raw, count);
+    const theme = chapterTheme(msg);
+    let inner;
+    if (!page) {
+        inner = buildNativeMountHtml(kind, theme.id, kind === 'danmaku' ? raw.trim() : raw);
+    } else {
+        const style = chapterCss.replace('</style>', () => theme.page + (kind === 'danmaku' ? ywCompactDanmaku : '') + '\n</style>');
+        if (kind === 'advance') {
+            page = page.replace(/(<textarea id="raw-data"[^>]*>)([\s\S]*?)(<\/textarea>)/i, (_, a, body, c) =>
+                a + body.replace(/(^|\r?\n)(\s*-\s*\[)NSFW[^\]]*(\][：:])/gi, '$1$2NSFW$3') + c);
+        }
+        inner = page.replace('</head>', () => style + '\n</head>');
+    }
+    return '<details id="' + kind + '-details" class="yw-end yw-end-' + kind + ' yw-clues-' + clues + '"' +
+        (page ? '' : ' data-yw-native="1"') + (kind === 'danmaku' ? ' open' : '') + '>\n<summary><span>' +
+        title + '</span>' + note + '<i>' + subtitle + '</i></summary>\n' + inner + '\n</details>';
+}
+const ywTemplateAt = new RegExp(chapterPattern.source,'y');
 function formatChapterIndex(text, context) {
-    if (!settings.enabled || !settings.chapterIndex || context.isUser || context.isSystem || context.isReasoning
-        || !text.includes('-details"')) return text;
+    if (!settings.enabled || !settings.chapterIndex || context.isUser || context.isSystem || context.isReasoning) return text;
     const msg = ST_Script.chat?.[context.messageId];
     if (msg?.is_user || msg?.is_system || msg?.extra?.type === 'narrator') return text;
     if (text.includes('id="extra-details"') || text.includes('id="theater-details"')) text = formatChapterPlays(text);
-    return text.replace(chapterPattern, (original, kind, _open, page, raw, offset) => {
-        const start = original.indexOf('>', original.indexOf('<textarea id="raw-data"')) + 1;
-        const stamped = original.slice(0, start) + original.slice(start + raw.length);
-        if (!chapterTemplates.has(chapterStamp(stamped))) return original;
-        const prefix = text.slice(0, offset);
-        if ((prefix.match(/^\s*```/gm) || []).length % 2 || (prefix.match(/^\s*~~~/gm) || []).length % 2) return original;
-        const label = chapterLabel(kind, raw);
-        if (!label) return '';
-        const [title, subtitle, count] = label;
-        const note = count ? '<sup>' + count + '</sup>' : '';
-        const clues = chapterClues(kind, raw, count);
-        const style = chapterCss.replace('</style>', () => chapterTheme(msg).page + (kind === 'danmaku' ? ywCompactDanmaku : '') + '\n</style>');
-        let displayPage = page;
-        if (kind === 'advance') {
-            displayPage = displayPage.replace(/(<textarea id="raw-data"[^>]*>)([\s\S]*?)(<\/textarea>)/i, (_, a, bodyText, c) =>
-                a + bodyText.replace(/(^|\r?\n)(\s*-\s*\[)NSFW[^\]]*(\][：:])/gi, '$1$2NSFW$3') + c
-            );
-        }
-        const inner = displayPage.replace('</head>', () => style + '\n</head>');
-        return '<details id="' + kind + '-details" class="yw-end yw-end-' + kind + ' yw-clues-' + clues + '"' + (kind === 'danmaku' ? ' open' : '') + '>'
-            + '\n<summary><span>' + title + '</span>' + note + '<i>' + subtitle + '</i></summary>\n' + inner + '\n</details>';
+    const native = settings.nativePanels !== false && typeof Element.prototype.attachShadow === 'function';
+    const stream = ST_Script.streamingProcessor;
+    const streaming = stream?.isFinished === false && Number(stream.messageId) === Number(context.messageId);
+    if (!text.includes('-details"') && !(native && ((streaming && /<[a-z]{1,7}$/i.test(text)) || /<(?:Danmaku|choice|todo|remind|Events|zy)>/i.test(text)))) return text;
+    const official = native && (String(oai_settings?.preset_settings_openai || getCurrentPresetName() || '').includes('余温') ||
+        oai_settings?.extensions?.regex_scripts?.some?.(r => ['开幕场记美化','思维链隔离美化'].includes(r?.scriptName)));
+    return formatPanelBlocks(text, {
+        native, official, streaming, template: ywTemplateAt,
+        known: sample => chapterTemplates.has(chapterStamp(sample)),
+        render: (kind, raw, page) => ywPanelMarkup(kind, raw, msg, page)
     });
 }
+
+if (event_types.THEME_CHANGED) eventSource.on(event_types.THEME_CHANGED,refreshPanelTypography);
+let deferredPanelMode;
+const nativePanelHost = createPanelHost({
+    chat: () => ST_Script.chat, stream: () => ST_Script.streamingProcessor,
+    save: () => saveChatConditional(),
+    enabled: () => settings.enabled && settings.chapterIndex && settings.nativePanels !== false,
+    redraw(row) { const id=Number(row.getAttribute('mesid')); ST_Script.updateMessageBlock?.(id,ST_Script.chat[id]); },
+    refresh(body) {
+        pendingChapterBodies.add(body);
+        scheduleChapterFlush();
+    }
+});
+
 function redrawChapterIndexes(skipScenes = false) {
     for (const row of document.querySelectorAll('#chat .mes[mesid]')) {
         const id = Number(row.getAttribute('mesid'));
@@ -6130,22 +6309,44 @@ let refreshEditionPicker;
 if (event_types.GENERATION_STARTED) eventSource.on(event_types.GENERATION_STARTED, (type, options, dryRun) => {
     if (dryRun) return;
     pendingEdition = undefined;
-    if (!randomEditionsEnabled() || !['normal', 'regenerate', 'group_chat'].includes(type || 'normal')) return;
-    const previous = ST_Script.chat?.at(-1);
-    pendingEdition = {previous, pair: drawEdition(null)};
+    ywCancelCardRefresh();
+    ywDropUpcoming();
+    if (!['normal', 'regenerate', 'group_chat'].includes(type || 'normal')) return;
+    if (randomEditionsEnabled()) {
+        const previous = ST_Script.chat?.at(-1);
+        pendingEdition = {previous, pair: drawEdition(null)};
+    }
+    const upcoming=pendingEdition?.pair?.theme ?? chapterByKey.get(settings.chapterTheme)?.theme;
+    ywPrepareUpcoming(upcoming);
+    if (settings.enabled && settings.chapterIndex && settings.nativePanels!==false && !document.hidden)
+        preparePanelStyles(upcoming,chapterCss,ywCompactDanmaku);
 });
 for (const type of [event_types.CHAT_CHANGED, event_types.GENERATION_ENDED, event_types.GENERATION_STOPPED]) {
     if (type) eventSource.on(type, () => {
         pendingEdition = undefined;
+        ywDropUpcoming();
         if (type === event_types.CHAT_CHANGED) {
+            deferredPanelMode=undefined;
             editionCache=new WeakMap(); editionDeck.floor=undefined; editionDeck.cards=[]; editionDeck.last='';
             releaseChapterPosition?.();
+            refreshPanelTypography();
+            ywRestoringChat = true;
             for (const el of document.querySelectorAll('#chat .mes_text')) pendingChapterBodies.add(el);
             scheduleChapterFlush();
         }
         if (type === event_types.CHAT_CHANGED || !settings.enabled || !settings.chapterIndex) return;
-        const body = document.querySelector('#chat .mes[mesid="' + (ST_Script.chat.length - 1) + '"] .mes_text');
-        if (body) paintChapter(body, true);
+        const last=ST_Script.chat.length-1;
+        const body = document.querySelector('#chat .mes[mesid="' + last + '"] .mes_text');
+        const pending=deferredPanelMode;
+        deferredPanelMode=undefined;
+        if (body) {
+            if (pending && ST_Script.chat[last]===pending && !body.querySelector('.edit_textarea,#curEditTextarea')) {
+                ST_Script.updateMessageBlock?.(last,pending);
+                void eventSource.emit(event_types.CHARACTER_MESSAGE_RENDERED,last,YW_SCENE_DISPLAY_RERENDER);
+            }
+            for (const tail of body.querySelectorAll('[data-yw-incomplete="1"]')) tail.replaceWith(document.createTextNode(decodeNativePayload(tail.dataset.ywTail)));
+            paintChapter(body, true);
+        }
     });
 }
 if (event_types.MESSAGE_RECEIVED) eventSource.on(event_types.MESSAGE_RECEIVED, id => {
@@ -7028,7 +7229,7 @@ function mountEditionPicker(root) {
         const sceneChanged = modeChanged || indexChanged || beforeScene !== settings.sceneStyle;
         const foldChanged = modeChanged || indexChanged || beforeFold !== settings.yuwenFoldStyle;
         const artChanged = modeChanged || indexChanged || beforeArt !== chapterTheme();
-        if (modeChanged || indexChanged) pendingEdition=undefined;
+        if (modeChanged || indexChanged) { pendingEdition=undefined; ywDropUpcoming(); }
         if (modeChanged || indexChanged) editionCache=new WeakMap();
         syncContentIndent();
         refresh();
@@ -7196,6 +7397,19 @@ function mountEditionPicker(root) {
     };
     enabled.onchange = () => update(() => { settings.chapterIndex = enabled.checked; });
 
+    const nativeSwitch=find('native-panels');
+    if (nativeSwitch) {
+        nativeSwitch.checked=settings.nativePanels!==false;
+        nativeSwitch.onchange=()=>{
+            settings.nativePanels=nativeSwitch.checked;
+            saveSettingsDebounced();
+            if (settings.enabled && settings.chapterIndex) {
+                const stream=ST_Script.streamingProcessor;
+                if (stream?.isFinished===false) deferredPanelMode=ST_Script.chat?.[stream.messageId];
+                redrawChapterIndexes();
+            }
+        };
+    }
     const defOpenCb = find('default-open');
     const firstBigCb = find('first-big');
     const firstColorCb = find('first-color');
@@ -9876,16 +10090,28 @@ let ttSceneFoldMountRegistered = false;
 function registerTtSceneFoldMount() {
     if (ttSceneFoldMountRegistered) return true;
     const surface = window.__TAURITAVERN__?.api?.chatSurface;
-    if (!surface?.isManagedOwnershipRequired?.() || typeof surface.registerParticipant !== 'function') return false;
     try {
-        surface.registerParticipant('yuwen-scene-fold', {
-            didMount({ element, signal }) {
-                 
-                queueMicrotask(() => {
-                    if (!signal.aborted && element.isConnected) refreshTtSceneFolds([element]);
-                });
-            },
-        });
+        if (!surface?.isManagedOwnershipRequired?.() || typeof surface.registerParticipant !== 'function') return false;
+        const mounted=({content,element,signal,mesid})=>{
+            const target=content || element;
+            queueMicrotask(()=>{
+                if (signal?.aborted || !target?.isConnected) return;
+                const row=target.closest('.mes[mesid]') || target.querySelector('.mes[mesid]');
+                if (!row || (mesid!=null && Number(row.getAttribute('mesid'))!==Number(mesid))) return;
+                nativePanelHost.mounted(row,signal);
+                refreshTtSceneFolds([row]);
+            });
+        };
+        // ChatSurface v1 owns source claims. We only observe committed rows and
+        // never claim another extension's pre, iframe or runtime.
+        if (surface.protocolVersion===1) {
+            surface.registerParticipant({
+                id:'yuwen/panels', protocolVersion:1,
+                prepareContent() {}, didCommitContent:mounted,
+            });
+        } else {
+            surface.registerParticipant('yuwen-scene-fold',{didMount:mounted});
+        }
     } catch (error) {
         console.warn('[场记替换] 无法接入 TT 楼层挂载', error);
         return false;
@@ -16689,6 +16915,13 @@ const KIMI_SETTINGS_CSS = `
     height:auto!important; min-height:0!important; max-height:none!important;
 }
 #chat .mes_text details.yw-empty[data-yw-leaf] > div {line-height:1.6!important}
+#chat .mes_text details[data-yw-native="1"] [data-yw-kind] {
+    display:block!important; width:100%!important; min-width:0!important; max-width:100%!important;
+    padding:0!important; margin:0!important; height:auto!important; max-height:none!important;
+    border:0!important; background:none!important; transform:none!important; position:static!important;
+}
+#chat .mes_text [data-yw-incomplete="1"],
+#chat .mes_text details[data-yw-native="1"]:not([data-yw-leaf]) {display:none!important}
 #chat .mes_text details[data-yw-leaf]:is(.yw-end,.custom-yw-end) iframe {
     display:block!important; max-width:100%!important; max-height:none!important;
 }
@@ -19598,6 +19831,32 @@ function nsfwGuideSyncSoon(ms, allowClear) {
     } catch (e) { }
 }
  
+let ywCardRefresh;
+function ywCancelCardRefresh() {
+    if (!ywCardRefresh) return;
+    clearTimeout(ywCardRefresh.timer);
+    if (ywCardRefresh.idle != null) window.cancelIdleCallback?.(ywCardRefresh.idle);
+    ywCardRefresh = undefined;
+}
+function ywQueueCardRefresh() {
+    ywCancelCardRefresh();
+    const chat = ST_Script.chat;
+    const last = chat?.at(-1);
+    if (!last) return;
+    const job = ywCardRefresh = {};
+    const run = () => {
+        if (job !== ywCardRefresh) return;
+        ywCardRefresh = undefined;
+        if (chat!==ST_Script.chat || last!==chat.at(-1) || !settings.nsfwEnabled ||
+            settings.nsfwShowCards===false || document.querySelector('.yw-nsfw-editing')) return;
+        try { nsfwReattachAll(); } catch {}
+    };
+    job.timer = setTimeout(()=>{
+        if (window.requestIdleCallback) job.idle = window.requestIdleCallback(run, {timeout:450});
+        else run();
+    }, 300);
+}
+if (event_types.CHAT_CHANGED) eventSource.on(event_types.CHAT_CHANGED,ywCancelCardRefresh);
 let _nsfwCompleteTimer = 0;
 function nsfwCompleteLatestSoon(ms) {
     try {
@@ -19787,7 +20046,12 @@ eventSource.on(event_types.GENERATION_ENDED, () => {
     try {
         if (document && document.body) document.body.classList.remove('yw-nsfw-generating');
         try { nsfwMarkGeneratingFloor(false); } catch (e) { }
-        if (settings.nsfwEnabled) { const lidE = nsfwLastAssistantId(); if (lidE >= 0) [150, 500, 1100].forEach((ms) => setTimeout(() => { try { nsfwReattachAll([lidE]); } catch (e) { } }, ms)); nsfwCompleteLatestSoon(700); }    
+        if (settings.nsfwEnabled) {
+            // Coalesce redundant UI retries. The existing mutation observer
+            // handles late host rendering; writes retain their original timing.
+            if (settings.nsfwShowCards !== false) ywQueueCardRefresh();
+            nsfwCompleteLatestSoon(700);
+        }    
     } catch (e) { }
      
      
@@ -20127,6 +20391,7 @@ function connectChatObserver() {
         observeChapterNodes(mutations);
         const seen = new Set();
         for (const mut of mutations) {
+            if (mut.attributeName==='data-yw-payload') continue;
             if (mut.target.closest?.('.yw-folio,.yw-stage,.yw-mini-symbol,.yw-mini-plate,.yw-mini-trim')) continue;
             const mesEl = mut.target && mut.target.closest ? mut.target.closest(".mes") : null;
             if (!mesEl) continue;
@@ -20143,7 +20408,7 @@ function connectChatObserver() {
              
         }
     });
-    chatObserver.observe(chatEl, { subtree: true, childList: true, characterData: true, attributes:true, attributeFilter:["mesid"] });
+    chatObserver.observe(chatEl, { subtree: true, childList: true, characterData: true, attributes:true, attributeFilter:["mesid","data-yw-payload"] });
 }
 
  
@@ -21048,6 +21313,7 @@ function initSettingsPanel() {
                 </div>
             </div>
             <div class="yw-pref-row">
+                <label class="yw-pill-chk" title="直接显示弹幕、推进、世界支线和摘要。关闭后交回预设美化正则与酒馆助手。"><input type="checkbox" data-yw="native-panels"><span>四页签原生极速渲染</span></label>
                 <label class="yw-pill-chk" title="有弹幕默认开弹幕，无弹幕有推进默认开推进"><input type="checkbox" data-yw="default-open"><span>默认展开</span></label>
                 <label class="yw-pill-chk" title="开幕场记标题首字轻放大"><input type="checkbox" data-yw="first-big"><span>首字放大</span></label>
                 <label class="yw-pill-chk" title="开幕场记标题首字主色点染"><input type="checkbox" data-yw="first-color"><span>首字染色</span></label>
