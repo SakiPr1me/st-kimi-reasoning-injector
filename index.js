@@ -1,5 +1,5 @@
-import { recoverOfficial, installDisplayPass, directDisplay, extraPage, bindExtraPages } from './presentation.js?b=1.46.620';
-import { preparePanelStyles, decodeNativePayload, refreshPanelTypography, buildNativeMountHtml, formatPanelBlocks, createPanelHost, mountNativePanels, releaseClosedPanels } from './native-panels.js?b=1.46.620';
+import { recoverOfficial, installDisplayPass, directDisplay, extraPage, bindExtraPages } from './presentation.js?b=1.46.621';
+import { preparePanelStyles, decodeNativePayload, refreshPanelTypography, buildNativeMountHtml, formatPanelBlocks, createPanelHost, mountNativePanels, releaseClosedPanels } from './native-panels.js?b=1.46.621';
 import { extension_settings } from "../../../extensions.js";
 import { canUseVertexSupportRequest, vertexSupportHealth, vertexSupportGenerate, loadVertexInstallers } from "./yuwen-vertex-ui.js?b=v1.46.598";
 import { saveSettings, saveSettingsDebounced, substituteParams, eventSource, event_types, messageFormatting, stopGeneration, Generate, getRequestHeaders, is_send_press, saveChatConditional, appendMediaToMessage, addCopyToCodeBlocks, extractMessageBias, removeMacros, showSwipeButtons } from "../../../../script.js";
@@ -200,7 +200,7 @@ function ywEnsureSwipesFallback(message) {
 
 import { setTranslator } from "./locale-bridge.js?b=1.46.601";
 setTranslator(t);
-const PLUGIN_VERSION = '1.46.620';
+const PLUGIN_VERSION = '1.46.621';
 const { RegexProvider, runRegexScript } = ST_Regex;
 console.log("[余温工具箱] v" + PLUGIN_VERSION + " 已加载（中/英/韩；兼容 ST 1.13 起（1.13.0 / 1.13.5 / 1.14.0 / …/ 1.19 逐档实证可加载，见 W142）× 旧WebView；标签修复拆分 tag-fixer.js）");
 const extensionName = "kimi_reasoning_injector";
@@ -4772,11 +4772,12 @@ function switchChapterPage(bar, update, signal) {
 const playHeaders = { extra: 2958753588, theater: 3114580899 };
 // Match only the V1210 wrappers. Keep the HTML in its original renderer's code fence.
 function formatChapterPlays(text) {
-    const wrapper = /<style>[^<]*details\s*>\s*summary::-webkit-details-marker[^<]*<\/style>\s*<details id="(extra|theater)-details" style="[^>]+">\s*<summary [^>]*>[\s\S]*?<\/summary>\r?\n/g;
+    const wrapper = /(?:<style>[^<]*details\s*>\s*summary::-webkit-details-marker[^<]*<\/style>\s*)?<details\b[^>]*\bid="(extra|theater)-details"[^>]*>\s*<summary\b[^>]*>[\s\S]*?<\/summary>\r?\n?/gi;
     const piece = /<(small_theater_[12]|mutter)\b[^>]*>([\s\S]*?)<\/\1\s*>/gi;
     const edits = [];
     for (const match of text.matchAll(wrapper)) {
         const [header, kind] = match;
+        if (header.includes('data-custom-mod')) continue;
         if (chapterStamp(header) !== playHeaders[kind] && settings.nativePanels === false) continue;
         const prefix = text.slice(0, match.index);
         if ((prefix.match(/^\s*(?:```|~~~)/gm) || []).length % 2) continue;
@@ -4784,21 +4785,33 @@ function formatChapterPlays(text) {
         const rest = text.slice(start);
         let length, output;
         if (kind === 'extra') {
-            const page = /^(```\r?\n([\s\S]*?)\r?\n```)\s*<\/details>/.exec(rest);
-            if (!page) continue;
-            length = page[0].length;
-            output = settings.nativePanels!==false ? extraPage(page[2],chapterPlay) : page[2].trim() ? chapterPlay('extra', 'HTML番外', page[1]) : '';
+            const page = /^(```\r?\n([\s\S]*?)\r?\n```)\s*<\/details>/i.exec(rest);
+            if (page) {
+                length = page[0].length;
+                output = settings.nativePanels!==false ? extraPage(page[2],chapterPlay) : page[2].trim() ? chapterPlay('extra', 'HTML番外', page[1]) : '';
+            } else {
+                const plain = /^([\s\S]*?)\s*<\/details>/i.exec(rest);
+                if (!plain) continue;
+                length = plain[0].length;
+                output = settings.nativePanels!==false ? extraPage(plain[1],chapterPlay) : plain[1].trim() ? chapterPlay('extra', '文字番外', plain[1].trim()) : '';
+            }
         } else {
-            const end = /<\/(?:small_theater_[12]|mutter)\s*>\s*(<\/details>)/i.exec(rest);
-            if (!end) continue;
-            length = end.index + end[0].length;
-            const raw = rest.slice(0, length - end[1].length);
-            output = raw.replace(piece, (all, tag, value) => {
-                if (tag.toLowerCase() === 'mutter') return value.trim() ? header.replace('小剧场', '碎碎念').replace('Theater', 'Mutter') + all + '\n</details>' : '';
-                if (!value.trim()) return '';
-                const name = tag.endsWith('1') ? '随机番外' : '固定番外';
-                return chapterPlay(tag.toLowerCase(), name, value.trim());
-            });
+            const closeDetails = /<\/details>/i.exec(rest);
+            if (!closeDetails) continue;
+            length = closeDetails.index + closeDetails[0].length;
+            const raw = rest.slice(0, closeDetails.index);
+            const parts = [];
+            for (const m of raw.matchAll(piece)) {
+                const [all, tag, value] = m;
+                if (tag.toLowerCase() === 'mutter') {
+                    if (value.trim()) parts.push(header.replace('小剧场', '碎碎念').replace('Theater', 'Mutter') + all + '\n</details>');
+                } else if (value.trim()) {
+                    const name = tag.endsWith('1') ? '随机番外' : '固定番外';
+                    parts.push(chapterPlay(tag.toLowerCase(), name, value.trim()));
+                }
+            }
+            if (!parts.length) continue;
+            output = parts.join('\n\n');
         }
         edits.push({ start: match.index, end: start + length, output });
     }
@@ -5109,8 +5122,21 @@ function findLastStoryContentBlock(body, anchor) {
         }
         return null;
     };
-    return pickLast(body.querySelectorAll('.yw-content-end,.custom-yw-content-end'))
-        || pickLast(body.querySelectorAll('content'));
+    const marked = pickLast(body.querySelectorAll('.yw-content-end,.custom-yw-content-end'));
+    if (marked) return marked;
+    let cur = pickLast(body.querySelectorAll('content'));
+    if (!cur) return null;
+    // When HTML auto-closes <content> at the first </p> (e.g. old ST without AFTER_MARKDOWN or missing </content>),
+    // walk forward over consecutive story prose blocks so the beautification bar never cuts into the story.
+    const isStoryProse = el => {
+        if (!el || el === anchor) return false;
+        if (el.matches?.('.yw-folio,.yw-stage,.yw-end,.custom-yw-end,.yw-play,.custom-yw-play,.yw-empty,style,script,iframe')) return false;
+        return !!el.matches?.('p,blockquote,hr,h1,h2,h3,h4,h5,h6,ul,ol,content,.yw-aside,.custom-yw-aside,details.yw-critique,details.custom-yw-critique');
+    };
+    while (cur.nextElementSibling && isStoryProse(cur.nextElementSibling)) {
+        cur = cur.nextElementSibling;
+    }
+    return cur;
 }
 function hasPairedStoryContent(raw) {
     if (typeof raw !== 'string') return false;
@@ -5176,9 +5202,30 @@ function paintChapter(body, finished = false) {
                 return mk;
             }
         });
+        const escLegacy = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        directDisplay(legacyRaw, {
+            play: (tag, title, content) => {
+                const bodyHtml = /^\s*<div class="yw-extra-host"/.test(content)
+                    ? content
+                    : content.split(/\r?\n{2,}/).map(p => '<p>' + escLegacy(p.trim()).replace(/\r?\n/g, '<br>') + '</p>').join('');
+                const mk = chapterPlay(tag, title, bodyHtml);
+                if (mk) legacyPanels.push(mk);
+                return mk;
+            },
+            scene: () => null,
+            streaming: false,
+            fold: false,
+            autoFold: false,
+        });
         if (legacyPanels.length) {
-            body.querySelectorAll('details[id="danmaku-details"],details[id="advance-details"],details[id="events-details"],details[id="summary-details"]').forEach(d => {
-                if (!d.classList.contains('yw-end') && !d.closest(STORY_CONTENT_EXCLUDE)) d.remove();
+            body.querySelectorAll('details[id="danmaku-details"],details[id="advance-details"],details[id="events-details"],details[id="summary-details"],details[id="extra-details"],details[id="theater-details"]').forEach(d => {
+                if (!d.classList.contains('yw-end') && !d.classList.contains('yw-play') && !d.closest(STORY_CONTENT_EXCLUDE)) d.remove();
+            });
+            body.querySelectorAll('danmaku,choice,todo,remind,events,zy,extra,small_theater_1,small_theater_2').forEach(node => {
+                if (node.closest(STORY_CONTENT_EXCLUDE) || node.closest('.yw-end,.yw-play,.yw-folio,.yw-stage')) return;
+                const parent = node.parentElement;
+                node.remove();
+                if (parent && parent.tagName === 'P' && !parent.textContent.trim() && !parent.firstElementChild) parent.remove();
             });
             const tmp = document.createElement('div');
             tmp.innerHTML = legacyPanels.join('\n');
