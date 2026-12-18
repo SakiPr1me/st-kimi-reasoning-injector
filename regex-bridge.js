@@ -114,11 +114,24 @@ function identify(rule,digest,includeDisabled=false) {
         !(rule.minDepth===null || Number.isInteger(rule.minDepth)) ||
         !(rule.maxDepth===null || Number.isInteger(rule.maxDepth))) return;
     const {scriptName,placement,markdownOnly,promptOnly,minDepth,maxDepth,trimStrings,substituteRegex,runOnEdit,findRegex,replaceString}=rule;
-    const meta=JSON.stringify([scriptName,placement,markdownOnly,promptOnly,minDepth,maxDepth,trimStrings,substituteRegex,runOnEdit]);
+    // Official placements contain only integers and official trim lists are
+    // empty. Verify every field, including in-place edits, before reusing a hit.
     const old=verified.get(rule);
-    if(old && old.meta===meta && old.findRegex===findRegex && old.replaceString===replaceString)return old.kind;
+    if (old && old.findRegex===findRegex && old.replaceString===replaceString &&
+        old.name===scriptName && old.markdown===markdownOnly && old.prompt===promptOnly &&
+        old.min===minDepth && old.max===maxDepth && !trimStrings.length &&
+        old.slots.length===placement.length && !('toJSON' in placement) && !('toJSON' in trimStrings)) {
+        let same=true;
+        for(let i=0;i<placement.length;i++)if(placement[i]!==old.slots[i]){same=false;break;}
+        if(same)return old.kind;
+    }
+    const meta=JSON.stringify([scriptName,placement,markdownOnly,promptOnly,minDepth,maxDepth,trimStrings,substituteRegex,runOnEdit]);
     const kind=catalogue.get(digest(meta.slice(0,-1)+','+JSON.stringify(findRegex)+','+JSON.stringify(replaceString)+']'));
-    verified.set(rule,{meta,findRegex,replaceString,kind});
+    if (!trimStrings.length && placement.length<=16 && !('toJSON' in placement) && !('toJSON' in trimStrings) &&
+        placement.every(Number.isInteger))
+        verified.set(rule,{name:scriptName,markdown:markdownOnly,prompt:promptOnly,min:minDepth,max:maxDepth,
+            slots:placement.slice(),findRegex,replaceString,kind});
+    else verified.delete(rule);
     return kind;
 }
 export function matches(rule,digest) {

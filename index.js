@@ -1,4 +1,4 @@
-import { createRegexBridge, matches as ywDisplayRule } from './regex-bridge.js?b=1.46.628';
+import { createRegexBridge, matches as ywDisplayRule } from './regex-bridge.js?b=1.46.630';
 import { recoverOfficial, directDisplay, extraPage, bindExtraPages } from './presentation.js?b=1.46.628';
 import { supported as isSupportedYwPanel, preparePanelStyles, decodeNativePayload, refreshPanelTypography, stopPanelTypography, buildNativeMountHtml, formatPanelBlocks, createPanelHost, mountNativePanels, releaseClosedPanels } from './native-panels.js?b=1.46.628';
 import { extension_settings } from "../../../extensions.js";
@@ -201,7 +201,7 @@ function ywEnsureSwipesFallback(message) {
 
 import { setTranslator } from "./locale-bridge.js?b=1.46.601";
 setTranslator(t);
-const PLUGIN_VERSION = '1.46.629';
+const PLUGIN_VERSION = '1.46.630';
 const { RegexProvider, runRegexScript } = ST_Regex;
 console.log("[余温工具箱] v" + PLUGIN_VERSION + " 已加载（中/英/韩；兼容 ST 1.13 起（1.13.0 / 1.13.5 / 1.14.0 / …/ 1.19 逐档实证可加载，见 W142）× 旧WebView；标签修复拆分 tag-fixer.js）");
 const extensionName = "kimi_reasoning_injector";
@@ -6005,8 +6005,25 @@ function animateArt(root,mode='idle'){
 const pendingChapterBodies = new Set();
 let chapterFlushTimer = 0;
 let ywRestoringChat = false;
+// TT can report the same commit via ChatSurface and the DOM observer.
+function ywQueueChapter(body) {
+    if (pendingChapterBodies.has(body)) return;
+    const stream=ST_Script.streamingProcessor;
+    if (stream?.isFinished===false && settings.nativePanels!==false && !chapterViews.has(body)) {
+        const id=body.closest('.mes[mesid]')?.getAttribute('mesid');
+        const msg=id==null?null:ST_Script.chat?.[id];
+        // No interactive surface until native panels are committed. Classic,
+        // edited or mixed templates still take the normal batched mount path.
+        if (id!=null && Number(id)===Number(stream.messageId) && acceptsEdition(msg) &&
+            !body.querySelector('details:not([data-yw-native="1"],.ywcot,.custom-ywcot),.edit_textarea,#curEditTextarea,.kimi-tag-diff,.reasoning_edit_textarea')) {
+            ywWatchFinish(body,msg,stream,id);
+            return;
+        }
+    }
+    pendingChapterBodies.add(body);
+}
 function scheduleChapterFlush() {
-    if (chapterFlushTimer) return;
+    if (chapterFlushTimer || !pendingChapterBodies.size) return;
     const streaming = ST_Script.streamingProcessor?.isFinished === false;
     const run = () => {
         chapterFlushTimer = 0;
@@ -6067,7 +6084,7 @@ function observeChapterNodes(records) {
             const priorView = chapterViews.get(tgtBody);
             if (!priorView || !priorView.bar.isConnected || !priorView.bar.matches('.yw-folio')
                 || !priorView.stage?.isConnected || !priorView.stage.matches('.yw-stage')) {
-                pendingChapterBodies.add(tgtBody);
+                ywQueueChapter(tgtBody);
                 dirty = true;
                 continue;
             }
@@ -6165,7 +6182,7 @@ const nativePanelHost = createPanelHost({
     enabled: () => ywArtActive() && settings.nativePanels !== false,
     redraw(row) { const id=Number(row.getAttribute('mesid')); ST_Script.updateMessageBlock?.(id,ST_Script.chat[id]); },
     refresh(body) {
-        pendingChapterBodies.add(body);
+        ywQueueChapter(body);
         scheduleChapterFlush();
     }
 });
@@ -6250,6 +6267,7 @@ for (const type of [event_types.CHAT_CHANGED, event_types.GENERATION_ENDED, even
                 void eventSource.emit(event_types.CHARACTER_MESSAGE_RENDERED,last,YW_SCENE_DISPLAY_RERENDER);
             }
             for (const tail of body.querySelectorAll('[data-yw-incomplete="1"]')) tail.replaceWith(document.createTextNode(decodeNativePayload(tail.dataset.ywTail)));
+            pendingChapterBodies.delete(body);
             paintChapter(body, true);
         }
     });
@@ -6517,7 +6535,7 @@ function ywRawPresentation(text,context) {
             return ywComposeScene(choice,title,verse,parts);
         }
     });
-    if(streaming && message && !window.__TAURITAVERN__){
+    if(streaming && message){
         const start=text.indexOf('<content>');
         if(start>0 && start<32768){
             const prefix=text.slice(0,start), tail=text.slice(start+9);
@@ -8499,17 +8517,32 @@ function getPresetNames() {
 let sceneBoundaryUi = null;
 let scenePlanCache = null;
 let effectiveSceneCache = null;
+// resolveOrderList consumes identifier and enabled. Check both on every read,
+// including in-place edits. Preserve the general path for nested host formats.
+function ywSameOrder(order, snapshot) {
+    if (!snapshot || !Array.isArray(order) || order.length!==snapshot.length || Array.isArray(order[0]?.order)) return false;
+    for (let i=0;i<order.length;i++) {
+        const entry=order[i], saved=snapshot[i];
+        if (!entry || !saved || entry.identifier!==saved.id || entry.enabled!==saved.on) return false;
+    }
+    return true;
+}
 function effectiveScenePlan() {
     const name = getCurrentPresetName() || '';
     const config = readSceneBoundaryConfig();
     const prompts = oai_settings?.prompts;
     const order = getPromptScenario()?.order;
     const regexScripts = oai_settings?.extensions?.regex_scripts;
-    const signature = JSON.stringify([name, config, order]);
-    if (effectiveSceneCache?.signature === signature && effectiveSceneCache.prompts === prompts
-        && effectiveSceneCache.regexScripts === regexScripts) return effectiveSceneCache.plan;
+    const cached=effectiveSceneCache;
+    const signature=JSON.stringify([name,config]);
+    if (cached?.signature===signature && cached.prompts===prompts && cached.regexScripts===regexScripts &&
+        (cached.order ? ywSameOrder(order,cached.order) : cached.raw===JSON.stringify(order))) return cached.plan;
     const plan = buildEffectiveScenePlan({ prompts, order, regexScripts, config, resolvePromptId: ywResolvedPromptId });
-    effectiveSceneCache = { signature, prompts, regexScripts, plan };
+    const flat=Array.isArray(order) && !Array.isArray(order[0]?.order) && order.every(e=>
+        e && typeof e.identifier==='string' && typeof e.enabled==='boolean');
+    effectiveSceneCache = { signature, prompts, regexScripts, plan,
+        order:flat ? order.map(e=>({id:e.identifier,on:e.enabled})) : null,
+        raw:flat ? undefined : JSON.stringify(order) };
     return plan;
 }
 function readSceneBoundaryConfig() {
@@ -8673,7 +8706,10 @@ function registerTtSceneFoldMount() {
                 const row=target.closest('.mes[mesid]') || target.querySelector('.mes[mesid]');
                 if (!row || (mesid!=null && Number(row.getAttribute('mesid'))!==Number(mesid))) return;
                 nativePanelHost.mounted(row,signal);
-                refreshTtSceneFolds([row]);
+                // redrawSceneFolds excludes the live row. Avoid constructing the
+                // full preset plan and reading the regex provider for every token.
+                if (Number(row.getAttribute('mesid'))!==ST_Script.streamingProcessor?.messageId)
+                    refreshTtSceneFolds([row]);
             });
         };
         // ChatSurface v1 owns source claims. We only observe committed rows and
@@ -12626,9 +12662,15 @@ function syncYuwenStreamFold() {
         const rows = new Set();
         for (const change of changes) {
             if(change.attributeName==='data-yw-payload'||stable.ownSwap(change))continue;
+            // Only the TT source button needs character data. Most streaming
+            // changes are plain text nodes inside the growing paragraphs.
+            if (change.type==='characterData') {
+                if (ttFrontend && change.target.parentElement?.matches(sourceButton)) markSourceButton(change.target.parentElement);
+                continue;
+            }
             if (change.target.closest?.('.yw-folio,.yw-stage,.yw-mini-symbol,.yw-mini-plate,.yw-mini-trim')) continue;
-            if (change.type === 'characterData' || change.attributeName === 'data-kimi-frontend-source') {
-                const button = change.type === 'characterData' ? change.target.parentElement : change.target;
+            if (change.attributeName === 'data-kimi-frontend-source') {
+                const button = change.target;
                 if (button?.matches(sourceButton)) markSourceButton(button);
                 continue;
             }
@@ -14021,6 +14063,22 @@ function ywCancelFinish(){
     clearTimeout(ywFinishing?.timer);
     ywFinishing=undefined;
 }
+function ywFinishStream(task) {
+    if (!task || task!==ywFinishing) return;
+    const {body,message,id,stream,swipe}=task;
+    const live=ST_Script.streamingProcessor;
+    if (!ywArtActive() || !body.isConnected || body.closest('.mes[mesid]')?.getAttribute('mesid')!==id ||
+        ST_Script.chat?.[id]!==message || message.swipe_id!==swipe || (live && live!==stream)) {
+        ywCancelFinish();
+        return;
+    }
+    if (live?.isFinished===false) return;
+    ywCancelFinish();
+    pendingChapterBodies.delete(body);
+    for(const tail of body.querySelectorAll('[data-yw-incomplete="1"]'))
+        tail.replaceWith(document.createTextNode(decodeNativePayload(tail.dataset.ywTail)));
+    paintChapter(body,true);
+}
 function ywWatchFinish(body,message,stream,id){
     if(ywFinishing?.body===body && ywFinishing.stream===stream && ywFinishing.message===message &&
         ywFinishing.swipe===message.swipe_id && ywFinishing.id===id){ywFinishing.tries=0;return;}
@@ -14036,9 +14094,7 @@ function ywWatchFinish(body,message,stream,id){
             task.timer=setTimeout(check,Math.min(1600,100+task.tries*60));
             return;
         }
-        ywCancelFinish();
-        for(const tail of body.querySelectorAll('[data-yw-incomplete="1"]'))tail.replaceWith(document.createTextNode(decodeNativePayload(tail.dataset.ywTail)));
-        paintChapter(body,true);
+        ywFinishStream(task);
     }
     task.timer=setTimeout(check,100);
 }
@@ -14054,6 +14110,12 @@ function connectChatObserver() {
         const left=chatObserver.takeRecords();
         chatObserver.disconnect();chatObserver=null;
         if(active && left.length){ywFoldMutations?.(left);observeChapterNodes(left);}
+    }
+    // Finalize even when the normal generation event was missed. The event
+    // path cancels its ticket first. Never carry a commit over a swipe/change.
+    if ((ywObserverMode & 2) && !(mode & 2) && active && ywFinishing && chatEl===ywObserverChat) {
+        const closing=ywFinishing;
+        queueMicrotask(()=>ywFinishStream(closing));
     }
     ywObserverChat=chatEl;ywObserverMode=mode;
     if(!mode || !chatEl)return;
