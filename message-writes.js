@@ -1,8 +1,96 @@
 // One transaction per user action. The host may reuse its chat array after a chat change.
 let host = {}, epoch = 0;
+const FETCH_MARK = Symbol.for('yw.messageWrites.fetchReceipt');
+const activeReceipts = new Set();
+let receiptSeq = 0;
+
+function normChatId(id) {
+    return typeof id === 'string' ? id.replace(/\.jsonl$/i, '') : '';
+}
+function isGroupRef(ref) {
+    return ref?.group != null && ref.group !== '';
+}
+function extractBodyChatId(body, group) {
+    if (typeof body !== 'string') return '';
+    // Inspect only the leading JSON header fields (O(1), avoids parsing multi-MB chat bodies).
+    const head = body.slice(0, 1024);
+    const key = group ? '"id"' : '"file_name"';
+    const m = new RegExp(key + '\\s*:\\s*"((?:\\\\.|[^"\\\\])*)"').exec(head);
+    if (!m) return '';
+    try { return normChatId(JSON.parse('"' + m[1] + '"')); }
+    catch { return normChatId(m[1]); }
+}
+function ensureFetchReceiptObserver() {
+    const cur = globalThis.fetch;
+    if (typeof cur !== 'function' || cur[FETCH_MARK]) return;
+    const wrapped = function ywSaveReceiptFetch(input, init) {
+        if (!activeReceipts.size) return cur.apply(this, arguments);
+        const url = typeof input === 'string' ? input : (typeof input?.url === 'string' ? input.url : '');
+        const method = String(init?.method || input?.method || 'GET').toUpperCase();
+        const isSingle = method === 'POST' && /(?:^|\/)api\/chats\/save(?:[?#]|$)/.test(url);
+        const isGroup = !isSingle && method === 'POST' && /(?:^|\/)api\/chats\/group\/save(?:[?#]|$)/.test(url);
+        if (!isSingle && !isGroup) return cur.apply(this, arguments);
+        const bodyChatId = extractBodyChatId(init?.body, isGroup);
+        const liveCtx = context();
+        const matched = [];
+        for (const tx of activeReceipts) {
+            if (tx.group !== isGroup) continue;
+            if (!sameChat(tx.ref, liveCtx)) continue;
+            if (tx.chatId && host.getCurrentChatId && normChatId(host.getCurrentChatId()) !== tx.chatId) continue;
+            if (bodyChatId && tx.chatId && bodyChatId !== tx.chatId) continue;
+            matched.push(tx);
+        }
+        if (!matched.length) return cur.apply(this, arguments);
+        let promise;
+        try { promise = cur.apply(this, arguments); }
+        catch (err) {
+            for (const tx of matched) { tx.sawHttp = true; tx.attempts++; tx.lastOk = false; }
+            throw err;
+        }
+        return Promise.resolve(promise).then(res => {
+            const ok = Boolean(res?.ok);
+            for (const tx of matched) { tx.sawHttp = true; tx.attempts++; tx.lastOk = ok; }
+            return res;
+        }, err => {
+            for (const tx of matched) { tx.sawHttp = true; tx.attempts++; tx.lastOk = false; }
+            throw err;
+        });
+    };
+    wrapped[FETCH_MARK] = true;
+    try { globalThis.fetch = wrapped; } catch { /* read-only fetch environment: fall back to readback */ }
+}
+function beginSaveReceipt(ref) {
+    ensureFetchReceiptObserver();
+    const hadOverlap = activeReceipts.size > 0;
+    if (hadOverlap) {
+        for (const other of activeReceipts) other.overlap = true;
+    }
+    const tx = {
+        id: ++receiptSeq,
+        ref,
+        group: isGroupRef(ref),
+        chatId: normChatId(ref?.chatId),
+        overlap: hadOverlap,
+        sawHttp: false,
+        attempts: 0,
+        lastOk: null,
+    };
+    activeReceipts.add(tx);
+    return {
+        finish() {
+            activeReceipts.delete(tx);
+            if (!tx.sawHttp) return 'unknown';
+            if (tx.lastOk === false) return 'failed';
+            if (tx.lastOk === true && !tx.overlap) return 'confirmed';
+            return 'unknown';
+        },
+    };
+}
+
 export function connectMessageHost(script) {
     if (host === script) return;
     host = script;
+    ensureFetchReceiptObserver();
     if (host.event_types?.CHAT_CHANGED) host.eventSource.on(host.event_types.CHAT_CHANGED, () => { epoch++; });
 }
 const locked = new WeakSet();
@@ -16,6 +104,9 @@ export function captureMessage(ctx, id) {
 function sameChat(ref, ctx) {
     return !!ref && !!ctx && ref.epoch === epoch && ref.chat === ctx.chat && ref.chatId === ctx.chatId
         && ref.character === ctx.characterId && ref.group === ctx.groupId;
+}
+export function isSameChat(ref, ctx = context()) {
+    return sameChat(ref, ctx);
 }
 export function currentMessage(ref, expected = ref?.before, ctx = context()) {
     if (!sameChat(ref,ctx)) return false;
@@ -83,6 +174,87 @@ async function refresh(rows) {
     }
     if (missed) globalThis.toastr?.warning?.('部分楼层未刷新，请重新打开聊天核对。');
 }
+function withTimeout(promise, ms) {
+    if (!Number.isFinite(ms) || ms <= 0) return promise;
+    let timer = 0;
+    return Promise.race([
+        Promise.resolve(promise).finally(() => { if (timer) clearTimeout(timer); }),
+        new Promise((_, reject) => {
+            timer = setTimeout(() => reject(new Error('readback timeout')), ms);
+        }),
+    ]);
+}
+// ST can resolve with undefined on either success or failure.
+// Returns 'confirmed' | 'mismatch' | 'unconfirmed' | 'switched' so readback network
+// failures never wrongfully roll back a write that actually succeeded on disk.
+export async function verifySavedRows(valid, options = {}) {
+    if (!valid?.length) return 'confirmed';
+    const first = valid[0].ref;
+    if (!sameChat(first, context())) return 'switched';
+    if (first.chatId && normChatId(host.getCurrentChatId?.()) === normChatId(first.chatId)
+        && typeof host.getChatsFromFiles === 'function') {
+        const file = String(first.chatId), group = isGroupRef(first);
+        const timeoutMs = options.verifyTimeoutMs ?? 8000;
+        let files;
+        try {
+            files = await withTimeout(host.getChatsFromFiles([{ file_name: file }], group), timeoutMs);
+        } catch {
+            return sameChat(first, context()) ? 'unconfirmed' : 'switched';
+        }
+        const live = context();
+        if (!sameChat(first, live)) return 'switched';
+        let disk = files?.[file] ?? files?.[normChatId(file)];
+        if (group && disk?.[0]?.chat_metadata) disk = disk.slice(1);
+        // Real ST getChatsFromFiles swallows !response.ok and returns {}. Treat missing
+        // file payload as unconfirmed readback, NOT proven disk mismatch.
+        if (!Array.isArray(disk)) return 'unconfirmed';
+        const mismatched = valid.some(({ ref, text }) => {
+            const saved = disk[ref.id];
+            const sid = ref.swipe ?? 0;
+            if (currentMessage(ref, text, live)) {
+                return saved?.mes !== text ||
+                    (ref.message.swipes?.[sid] === text && saved?.swipes?.[sid] !== text);
+            }
+            // User switched swipe mid-save: still verify the edited branch on disk!
+            if (sameChat(ref, live) && live.chat[ref.id] === ref.message &&
+                ref.message.swipe_id !== ref.swipe && ref.message.swipes?.[sid] === text) {
+                return saved?.swipes?.[sid] !== text;
+            }
+            return false;
+        });
+        if (mismatched) return 'mismatch';
+    }
+    return 'confirmed';
+}
+// Unified save + verification pipeline for both writeMessages and native-panels.
+// Prefers zero-overhead HTTP 200 save receipt on ST, falls back to bounded readback.
+export async function runVerifiedSave(saveFn, valid, options = {}) {
+    const first = valid?.[0]?.ref || null;
+    const receipt = first ? beginSaveReceipt(first) : null;
+    let result;
+    try {
+        result = saveFn ? await saveFn() : false;
+    } catch {
+        receipt?.finish();
+        if (first && !sameChat(first, context())) return { status: 'switched' };
+        return { status: 'failed' };
+    }
+    const receiptStatus = receipt ? receipt.finish() : 'unknown';
+    if (result === false) {
+        if (first && !sameChat(first, context())) return { status: 'switched' };
+        return { status: 'failed' };
+    }
+    if (first && !sameChat(first, context())) return { status: 'switched' };
+    if (result === true && options.verify !== true) return { status: 'confirmed' };
+    if (receiptStatus === 'confirmed') return { status: 'confirmed' };
+    if (receiptStatus === 'failed') return { status: 'failed' };
+    if (!first) return { status: 'confirmed' };
+    if (options.verify !== false || result === undefined) {
+        const vr = await verifySavedRows(valid, options);
+        return { status: vr === 'mismatch' ? 'failed' : vr };
+    }
+    return { status: 'confirmed' };
+}
 // Returns only rows which still have the committed value. No retry against another chat.
 export async function writeMessages(rows, options={}) {
     const ctx = context();
@@ -100,30 +272,21 @@ export async function writeMessages(rows, options={}) {
     const release = lockMessages(valid.map(r=>r.ref.message));
     if (!release) { warn('上一项修改仍在保存，请稍后重试。'); return []; }
     const journal = [];
+    let outcome;
     try {
         for (const row of valid) stage(row.ref,row.text,journal,options);
         const save = ctx.saveChat?.bind(ctx) ?? host.saveChatConditional;
-        if (!save || (await save()) === false) throw new Error('save declined');
-        const first = valid[0].ref;
-        if (!sameChat(first,context())) return [];
-        // ST can swallow save failures. Read back once per manual transaction when supported.
-        if (options.verify !== false && first.chatId && host.getCurrentChatId?.() === first.chatId
-            && typeof host.getChatsFromFiles === 'function') {
-            const file = String(first.chatId), group = first.group != null && first.group !== '';
-            const files = await host.getChatsFromFiles([{file_name:file}],group);
-            if (!sameChat(first,context())) return [];
-            let disk = files?.[file];
-            if (group && disk?.[0]?.chat_metadata) disk=disk.slice(1);
-            if (!Array.isArray(disk) || valid.some(({ref,text})=>{
-                const saved=disk[ref.id];
-                return currentMessage(ref,text) && (saved?.mes!==text ||
-                    (ref.message.swipes?.[ref.swipe??0]===text && saved?.swipes?.[ref.swipe??0]!==text));
-            })) throw new Error('save not confirmed');
+        outcome = await runVerifiedSave(save, valid, options);
+        if (outcome.status === 'switched') return [];
+        if (outcome.status === 'unconfirmed') {
+            warn('保存结果暂未回读确认，已保留当前修改，请刷新核对聊天记录。');
+            return [];
         }
-    } catch {
-        if (sameChat(valid[0].ref,context())) rollbackFields(journal);
-        warn('保存未确认，请核对聊天后重试。');
-        return [];
+        if (outcome.status !== 'confirmed') {
+            if (sameChat(valid[0].ref,context())) rollbackFields(journal);
+            warn('保存未确认，请核对聊天后重试。');
+            return [];
+        }
     } finally { release(); }
     if (options.refresh !== false) await refresh(valid);
     const live = context();

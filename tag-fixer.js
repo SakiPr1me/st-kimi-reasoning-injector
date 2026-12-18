@@ -1,4 +1,4 @@
-import { captureMessage, currentMessage, writeMessages } from './message-writes.js?b=1.46.634';
+import { captureMessage, currentMessage, writeMessages } from './message-writes.js?b=1.46.643';
 import { extension_settings } from "../../../extensions.js";
 import { saveSettingsDebounced, messageFormatting, eventSource, event_types } from "../../../../script.js";
 import { t } from "./locale-bridge.js?b=1.46.601"; // 三语文案（index.js 导出；函数声明循环引用安全）

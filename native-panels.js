@@ -1,7 +1,7 @@
 // 余温工具箱 · 四大核心模块原生渲染引擎（弹幕 / 推进+备忘录+提醒 / 世界支线 / 摘要）
 // 彻底脱离酒馆助手 iframe，复用全部 440 套画境 .page 样式，Open Shadow DOM 隔离外部主题污染。
 
-import { lockMessages, rollbackFields } from './message-writes.js?b=1.46.634';
+import { lockMessages, rollbackFields, captureMessage, isSameChat, runVerifiedSave } from './message-writes.js?b=1.46.643';
 
 export const NATIVE_PANELS_VERSION = '1.1.0';
 
@@ -494,12 +494,13 @@ export function createPanelHost(adapter) {
                     const next=patchRecord(message.mes,action);
                     if (local==null || next==null) return warn('原文与当前条目不一致，请刷新这一楼再操作。');
                     const branch=swipe ?? 0;
-                    const changes=[[message,'mes',message.mes,next]];
+                    const beforeMes=message.mes;
+                    const changes=[];
                     const plan=(object,key)=>{
                         if (!object || changes.some(([o,k])=>object===o && key===k)) return true;
                         const value=object[key];
                         if (typeof value!=='string') return true;
-                        const edited=value===message.mes ? next : patchRecord(value,action);
+                        const edited=value===beforeMes ? next : patchRecord(value,action);
                         if (edited==null) return false;
                         changes.push([object,key,value,edited]);
                         return true;
@@ -507,14 +508,21 @@ export function createPanelHost(adapter) {
                     if ((message.swipes?.length && (!Number.isInteger(branch) || typeof message.swipes[branch]!=='string' || !plan(message.swipes,branch))) ||
                         !plan(message.extra,'display_text') || !plan(message.swipe_info?.[branch]?.extra,'display_text'))
                         return warn('分支或显示文本已经变化，未修改原文。');
+                    // Last field staged is the first restored on failure, matching message-writes.js.
+                    changes.push([message,'mes',beforeMes,next]);
+                    const ref=captureMessage(globalThis.SillyTavern?.getContext?.(),Number(row.getAttribute('mesid')));
+                    if(ref && ref.message!==message)return;
                     const release=lockMessages([message]);
                     if (!release) return warn('正在保存上一处修改，请稍后再试。');
-                    const branches=message.swipes, info=message.swipe_info?.[branch]?.extra;
+                    const branches=message.swipes, msgExtra=message.extra, info=message.swipe_info?.[branch]?.extra;
+                    const active=()=>message.swipe_id===swipe;
+                    const owned=()=>!active() || message.mes===beforeMes;
                     for (const change of changes) {
                         const obj=change[0];
-                        change.push(()=>obj===branches ? message.swipes===branches :
-                            obj===info ? message.swipe_info?.[branch]?.extra===info :
-                            message.swipe_id===swipe && (obj===message || obj===message.extra));
+                        change.push(obj===message ? active :
+                            obj===branches ? ()=>message.swipes===branches && owned() :
+                            obj===info ? ()=>message.swipe_info?.[branch]?.extra===info && owned() :
+                            ()=>active() && message.extra===msgExtra && owned());
                     }
                     const paint=payload=>{
                         if (!current()) return;
@@ -526,15 +534,23 @@ export function createPanelHost(adapter) {
                     try {
                         for (const [o,k,,after] of changes) o[k]=after;
                         paint(encodeNativePayload(local));
-                        if (await adapter.save()===false) throw new Error('save declined');
-                    } catch {
-                        rollbackFields(changes);
-                        if (message.swipe_id===swipe && message.mes===changes[0][2]) {
-                            paint(previous);
-                            const body=row.querySelector('.mes_text');
-                            if (body?.isConnected && !current() && adapter.chat()?.[row.getAttribute('mesid')]===message) adapter.redraw(row);
+                        const outcome=await runVerifiedSave(() => adapter.save(), ref ? [{ref,text:next}] : []);
+                        if (outcome.status==='switched') return;
+                        if (outcome.status==='unconfirmed') {
+                            warn('保存结果暂未回读确认，已保留当前修改，请刷新核对聊天记录。');
+                            return;
                         }
-                        warn('没能确认保存，请检查这一楼后重试。');
+                        if (outcome.status!=='confirmed') {
+                            if (!ref || isSameChat(ref)) {
+                                rollbackFields(changes);
+                                if (message.swipe_id===swipe && message.mes===beforeMes) {
+                                    paint(previous);
+                                    const body=row.querySelector('.mes_text');
+                                    if (body?.isConnected && !current() && adapter.chat()?.[row.getAttribute('mesid')]===message) adapter.redraw(row);
+                                }
+                            }
+                            warn('没能确认保存，请检查这一楼后重试。');
+                        }
                     } finally {
                         release();
                     }
