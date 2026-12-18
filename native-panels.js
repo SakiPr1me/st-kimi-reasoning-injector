@@ -131,7 +131,8 @@ function getBaseCssText(kind, chapterCss, compactDanmaku) {
     if (!txt) {
         txt = HOST_CSS
             + '\n' + (MODULE_BASE_CSS[kind] || '')
-            + '\n' + adaptBodyCss(chapterCss);
+            + '\n' + adaptBodyCss(chapterCss)
+            + (kind==='advance' ? "\n.yw-pbody .options-bg {font-family:'Songti SC','Noto Serif SC',SimSun,'Segoe UI Symbol','Segoe UI Emoji',serif}" : '');
         baseTextCache.set(key, txt);
     }
     return txt;

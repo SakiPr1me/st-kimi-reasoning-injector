@@ -1,4 +1,4 @@
-import { preparePanelStyles, decodeNativePayload, refreshPanelTypography, buildNativeMountHtml, formatPanelBlocks, createPanelHost, mountNativePanels, releaseClosedPanels } from './native-panels.js?b=1.46.614';
+import { preparePanelStyles, decodeNativePayload, refreshPanelTypography, buildNativeMountHtml, formatPanelBlocks, createPanelHost, mountNativePanels, releaseClosedPanels } from './native-panels.js?b=1.46.615';
 import { extension_settings } from "../../../extensions.js";
 import { canUseVertexSupportRequest, vertexSupportHealth, vertexSupportGenerate, loadVertexInstallers } from "./yuwen-vertex-ui.js?b=v1.46.598";
 import { saveSettings, saveSettingsDebounced, substituteParams, eventSource, event_types, messageFormatting, stopGeneration, Generate, getRequestHeaders, is_send_press, saveChatConditional, appendMediaToMessage, addCopyToCodeBlocks, extractMessageBias, removeMacros, showSwipeButtons } from "../../../../script.js";
@@ -190,7 +190,7 @@ function ywEnsureSwipesFallback(message) {
 
 import { setTranslator } from "./locale-bridge.js?b=1.46.601";
 setTranslator(t);
-const PLUGIN_VERSION = '1.46.614';
+const PLUGIN_VERSION = '1.46.615';
 const { RegexProvider, runRegexScript } = ST_Regex;
 console.log("[余温工具箱] v" + PLUGIN_VERSION + " 已加载（中/英/韩；兼容 ST 1.13 起（1.13.0 / 1.13.5 / 1.14.0 / …/ 1.19 逐档实证可加载，见 W142）× 旧WebView；标签修复拆分 tag-fixer.js）");
 const extensionName = "kimi_reasoning_injector";
@@ -4639,13 +4639,47 @@ function ywDropUpcoming() {
     ywUpcoming = undefined;
     ywScheduleSweep();
 }
+// A single detached drawing, never a second chat tree. No network request here.
+// The UID is reserved before parsing, so all paint-server references stay local.
+let ywStagedDrawing;
+function ywClearStaged() {
+    const slot=ywStagedDrawing;
+    if (!slot) return;
+    if (slot.idle) window.cancelIdleCallback?.(slot.idle);
+    clearTimeout(slot.expiry);
+    ywStagedDrawing=undefined;
+}
+function ywStageDrawing(theme) {
+    if (!theme?.art || document.hidden || !settings.enabled || !settings.chapterIndex ||
+        !window.requestIdleCallback || theme.art.length>240000 || navigator.connection?.saveData) return;
+    const slot=ywStagedDrawing={id:theme.id};
+    slot.idle=requestIdleCallback(deadline=>{
+        slot.idle=0;
+        if (ywStagedDrawing!==slot || document.hidden || !theme.art || deadline.timeRemaining()<5 ||
+            !settings.enabled || !settings.chapterIndex) return;
+        const uid='ywLeaf'+(++chapterSequence)+'-';
+        const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+        svg.innerHTML=ywPaletteLift(theme.id,theme.art).replaceAll('UID',uid);
+        slot.uid=uid;
+        slot.svg=svg;
+    });
+    slot.expiry=setTimeout(()=>{if (ywStagedDrawing===slot) ywClearStaged();},90000);
+}
+function ywTakeDrawing(theme,message) {
+    const slot=ywStagedDrawing;
+    if (!slot?.svg || slot.id!==theme.id || ST_Script.chat?.at(-1)!==message) return;
+    ywClearStaged();
+    return slot;
+}
+
 function ywPrepareUpcoming(theme) {
-    if (!settings.enabled || !settings.chapterIndex || !theme || theme.art ||
+    ywClearStaged();
+    if (!settings.enabled || !settings.chapterIndex || !theme ||
         document.hidden || navigator.connection?.saveData || ywUpcoming?.id===theme.id) return;
     ywDropUpcoming();
     const ticket = ywUpcoming = { id:theme.id };
     ywNeed(ticket,[theme.id]);
-    ywLoad(theme.id).catch(()=>{}).finally(()=>{
+    ywLoad(theme.id).then(()=>{if (ywUpcoming===ticket) ywStageDrawing(theme);}).catch(()=>{}).finally(()=>{
         if (ywUpcoming===ticket) ywDropUpcoming();
     });
 }
@@ -5623,7 +5657,8 @@ function paintChapter(body, finished = false) {
     bar.className = 'yw-folio';
     bar.dataset.edition = theme.id;
     theme.stops.forEach((height,index) => bar.style.setProperty('--y' + index, height + 'px'));
-    const uid = 'ywLeaf' + (++chapterSequence) + '-';
+    let staged = !isStreamingMsg && ywTakeDrawing(theme,message);
+    const uid = staged?.uid || 'ywLeaf' + (++chapterSequence) + '-';
     // Artwork is bundled with the extension. No message HTML enters the drawing.
 
     bar.innerHTML = '<svg viewBox="0 0 400 100" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width=".8" stroke-linejoin="round" stroke-linecap="round">'
@@ -5822,8 +5857,10 @@ function paintChapter(body, finished = false) {
     function decorate() {
         if (controller.signal.aborted || !bar.isConnected || !inRange || chapterViews.get(body)!==view) return;
         if (!painted) {
-            const drawing = ywPaletteLift(theme.id, theme.art);
-            art.innerHTML = drawing.replaceAll('UID',uid);
+            if (staged) {
+                art.replaceChildren(...staged.svg.childNodes);
+                staged=null;
+            } else art.innerHTML = ywPaletteLift(theme.id,theme.art).replaceAll('UID',uid);
             ywSyncBrook(theme, bar, art);
             pendant.innerHTML = theme.pendant.replaceAll('UID',uid+'p-');
             art.querySelectorAll('.spot').forEach(el=>el.classList.toggle('on',el.classList.contains('s'+view.selected)));
@@ -5875,6 +5912,7 @@ function paintChapter(body, finished = false) {
         if (ywPrepare(view,bar,wanted,wanted,'chat',decorate)) decorate();
     };
     function evict() {
+        staged=null;
         ywParked.delete(view);
         if (view.nativePanels.length) releaseClosedPanels(view);
         stamp = '';
@@ -6310,6 +6348,7 @@ if (event_types.GENERATION_STARTED) eventSource.on(event_types.GENERATION_STARTE
     if (dryRun) return;
     pendingEdition = undefined;
     ywCancelCardRefresh();
+    ywClearStaged();
     ywDropUpcoming();
     if (!['normal', 'regenerate', 'group_chat'].includes(type || 'normal')) return;
     if (randomEditionsEnabled()) {
@@ -6324,6 +6363,13 @@ if (event_types.GENERATION_STARTED) eventSource.on(event_types.GENERATION_STARTE
 for (const type of [event_types.CHAT_CHANGED, event_types.GENERATION_ENDED, event_types.GENERATION_STOPPED]) {
     if (type) eventSource.on(type, () => {
         pendingEdition = undefined;
+        ywStreamReset?.(); ywFoldFragment=undefined;
+        if (type!==event_types.GENERATION_ENDED) ywClearStaged();
+        else if (ywStagedDrawing) {
+            const slot=ywStagedDrawing;
+            clearTimeout(slot.expiry);
+            slot.expiry=setTimeout(()=>{if (ywStagedDrawing===slot) ywClearStaged();},1200);
+        }
         ywDropUpcoming();
         if (type === event_types.CHAT_CHANGED) {
             deferredPanelMode=undefined;
@@ -6380,6 +6426,18 @@ function repaintEdition(message) {
     void eventSource.emit(event_types.CHARACTER_MESSAGE_RENDERED, id, YW_SCENE_DISPLAY_RERENDER);
 }
 let ywUnmountPicker, ywCloseModal;
+function ywGalleryStyles() {
+    if (document.getElementById('yw-gallery-css')) return;
+    const sheet=document.createElement('link');
+    sheet.id='yw-gallery-css';
+    sheet.rel='stylesheet';
+    sheet.href=new URL('./gallery.css?b=1.46.615',import.meta.url).href;
+    sheet.onerror=()=>{
+        sheet.remove();
+        window.toastr?.warning?.('画廊样式未加载，重新打开面板可重试。');
+    };
+    document.head.append(sheet);
+}
 function mountEditionPicker(root) {
     if (!root) return;
     ywUnmountPicker?.();
@@ -6403,6 +6461,7 @@ function mountEditionPicker(root) {
         if (rootVisible === visible) return;
         rootVisible=visible;
         if (!visible) return dropPreview();
+        ywGalleryStyles();
         draw(); renderLiveStage(); sense();
     }
     const find = name => root.querySelector('[data-yw="' + name + '"]');
@@ -6586,6 +6645,10 @@ function mountEditionPicker(root) {
         const io = new IntersectionObserver(items=>onVisibility(items.some(e=>e.isIntersecting)));
         pickerWatchers.push(io); io.observe(root);
     } else rootVisible=true;
+    if (rootVisible) ywGalleryStyles();
+    root.closest('details')?.addEventListener('toggle',event=>{
+        if (event.target.open && root.getClientRects().length) ywGalleryStyles();
+    },{signal:pickerLife.signal});
     const chatBox = document.getElementById('chat');
     if (chatBox) {
         const mo = new MutationObserver(records=>{
@@ -14831,7 +14894,7 @@ const KIMI_SETTINGS_CSS = `
 :is(#chat,.mes)[data-yw-fold^="folio-"] .mes_text details:is(.ywcot,.custom-ywcot)>summary:not(:has(.kimi-ywcot-heading)) .ywcot-t,:is(#chat,.mes)[data-yw-fold^="folio-"] .mes_text details:is(.ywcot,.custom-ywcot)>summary:not(:has(.kimi-ywcot-heading)) .custom-ywcot-t{flex:1;min-width:0;display:flex;align-items:center;gap:10px}
 :is(#chat,.mes)[data-yw-fold^="folio-"] .mes_text details:is(.ywcot,.custom-ywcot)>summary:not(:has(.kimi-ywcot-heading)) .ywcot-t::after,:is(#chat,.mes)[data-yw-fold^="folio-"] .mes_text details:is(.ywcot,.custom-ywcot)>summary:not(:has(.kimi-ywcot-heading)) .custom-ywcot-t::after{content:'';height:15px;flex:1;background:currentColor;mask:var(--etch) left center/contain no-repeat;opacity:.65}
 @media(prefers-reduced-motion:no-preference){
-:is(#chat,.mes)[data-yw-fold^="folio-"] .mes_text details:is(.ywcot,.custom-ywcot)[open]>summary .kimi-ywcot-heading::after,:is(#chat,.mes)[data-yw-fold^="folio-"] .mes_text details:is(.ywcot,.custom-ywcot)[open]>summary .kimi-ywcot-heading::before{animation:yw-draw-strip .75s ease-out}
+:is(#chat,.mes)[data-yw-fold^="folio-"] .mes_text details:is(.ywcot,.custom-ywcot)[open]>summary .kimi-ywcot-heading::after,:is(#chat,.mes)[data-yw-fold^="folio-"] .mes_text details:is(.ywcot,.custom-ywcot)[open]>summary .kimi-ywcot-heading::before{animation:yw-draw-strip .75s ease-out;animation-delay:var(--yw-reveal-delay,0s)}
 }
 :is(#chat,.mes)[data-yw-fold^="folio-"] .mes_text details:is(.ywcot,.custom-ywcot)>.ywcot-b,:is(#chat,.mes)[data-yw-fold^="folio-"] .mes_text details:is(.ywcot,.custom-ywcot)>.custom-ywcot-b{border-inline-start:var(--rail) solid color-mix(in srgb,var(--tone) 54%,transparent)}
 :is(#chat,.mes)[data-yw-fold^="folio-"] .mes_text details:is(.ywcot,.custom-ywcot)>.kimi-ywcot-end {color:var(--tone)}
@@ -14931,89 +14994,89 @@ const KIMI_SETTINGS_CSS = `
 @media(prefers-reduced-motion:reduce){
 #chat .mes[data-yw-fold]:not([data-yw-fold^="folio-"]) .mes_text details:is(.ywcot,.custom-ywcot)>summary::after,#chat .mes[data-yw-fold]:not([data-yw-fold^="folio-"]) .mes_text details:is(.ywcot,.custom-ywcot)>summary .kimi-ywcot-heading::before,#chat .mes[data-yw-fold]:not([data-yw-fold^="folio-"]) .mes_text details:is(.ywcot,.custom-ywcot)>summary .kimi-ywcot-heading::after,#chat .mes_text :is(.yw-front,.custom-yw-front) *::after,#chat .mes_text :is(.yw-front,.custom-yw-front) *::before,#chat .mes_text :is(.yw-front,.custom-yw-front) *{transition:none!important;animation:none!important}
 }
-.yw-library {container-type:inline-size;min-width:0;margin:14px 0;padding-block:8px;border-block:1px solid var(--hair);--hair:color-mix(in srgb,currentColor 17%,transparent);--paper:color-mix(in srgb,currentColor 6%,transparent);--picked:color-mix(in srgb,#c49e63 33%,transparent);font-size:.92em}
-.yw-library [hidden]{display:none!important}
-.yw-library .yw-library-line,.yw-library .yw-segments {display:flex;justify-content:space-between;align-items:center;gap:6px;min-width:0;margin-block:6px}
-.yw-library .yw-segments{background:var(--paper);padding:2px;gap:1px;border-radius:6px}
-.yw-library .yw-segments[data-yw$="-positions"] {margin:0 0 9px auto;width:fit-content;max-width:100%}
-.yw-library button,.yw-library [data-yw=search],.yw-library select[data-yw]{font:inherit;color:inherit;cursor:pointer;min-width:0;min-height:34px;height:auto;width:auto;background:none;border:1px solid transparent;border-radius:5px;padding:4px 8px;margin:0;line-height:1.35;text-shadow:none;box-shadow:none}
-.yw-library button:disabled{opacity:.43;cursor:default}
-.yw-library button:not(:disabled):hover{background-color:var(--paper)}
-.yw-library button[aria-pressed=true],.yw-library button[aria-expanded=true]{background:var(--picked);border-color:var(--hair)}
-.yw-library [data-browse]{width:66%;border-color:var(--hair);text-align:left;display:flex;align-items:center;justify-content:space-between}
-.yw-library [data-browse]:after{content:'⌄';align-self:flex-start;opacity:.65}
-.yw-library .checkbox_label{margin-block:8px;align-items:baseline}
-.yw-library [data-yw=hint]{opacity:.75;display:block;line-height:1.6}
-.yw-library [data-yw=browser]{border-block:1px solid var(--hair);padding-block:4px;margin-block:10px}
-.yw-library [data-yw=search]{cursor:text;width:55%;border-color:var(--hair);background:var(--paper)}
-.yw-library select[data-yw]{width:45%;border-color:var(--hair);font-size:.95em}
-.yw-library select[data-yw=scope]{width:8em;max-width:44%}
-.yw-library select[data-yw] option{color:CanvasText;background:Canvas}
-.yw-library select[data-yw] option:disabled{color:GrayText}
-.yw-library .yw-random-line .checkbox_label{flex:1;min-width:0;align-items:center;margin:0}
-.yw-library [data-yw=items]{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
-.yw-library [data-yw=items]>div{position:relative;min-width:0}
-.yw-library button[data-edition]{display:flex;width:100%;height:100%;flex-direction:column-reverse;align-items:flex-start;justify-content:space-between;gap:6px;text-align:left;padding:8px 30px 5px 6px;font-size:.93em;overflow-wrap:anywhere}
-.yw-library [data-yw=items] img{display:block;width:calc(100% + 24px);max-width:none;aspect-ratio:4;object-fit:contain}
-.yw-library button[data-favorite]{position:absolute;right:0;top:0;display:grid;place-items:center;min-height:32px;width:32px;padding:0;font-size:14px;color:inherit;opacity:.7}
-.yw-library button[data-favorite][aria-pressed=true]{background:transparent;color:color-mix(in srgb,#e6a631 84%,currentColor);border-color:transparent;opacity:1}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 #chat .mes_text details.yw-empty[data-yw-leaf] > div{font-size:.82em;line-height:1.6;text-align:center;color:inherit;opacity:.76;padding:5px 0 9px}
-@container(min-width:530px){
-.yw-library [data-yw=items]{grid-template-columns:repeat(3,minmax(0,1fr))}
-}
-@container(max-width:300px){
-.yw-library button{padding-inline:5px;font-size:.93em}
-.yw-library .yw-library-line{gap:3px}
-}
-.yw-library *{box-sizing:border-box}
-.yw-library .yw-library-line,.yw-library .yw-segments{flex-wrap:wrap}
-.yw-library :is(button,select[data-yw],input[data-yw=search]){min-height:44px;max-width:100%;border-radius:9px;overflow-wrap:anywhere}
-.yw-library :is(button,input,select):focus-visible{outline:2px solid currentColor;outline-offset:-3px}
-.yw-library .yw-tools,.yw-library .yw-shelf,.yw-library .yw-turn{display:flex;align-items:center;gap:4px;margin-block:6px}
-.yw-library .yw-tools [data-yw=search],.yw-library .yw-shelf select[data-yw=group]{width:auto;flex:1;min-width:0}
-.yw-library .yw-shelf button,.yw-library .yw-turn button{padding-inline:6px;min-width:44px}
-.yw-library .yw-turn{justify-content:space-between;border-top:1px solid var(--hair)}
-.yw-library .yw-turn button{font-size:24px}
-.yw-library .yw-turn select[data-yw=jump]{width:6.4em;max-width:39%}
-.yw-library [data-yw=items]{gap:9px}
-.yw-library [data-yw=items]>div{border:1px solid var(--hair);border-radius:12px;background:var(--paper);isolation:isolate}
-.yw-library [data-yw=items] button[data-edition]{flex-direction:column;align-items:stretch;justify-content:flex-start;gap:4px;padding:7px 8px 6px;border-radius:11px;background:linear-gradient(165deg,color-mix(in srgb,var(--hue) 14%,transparent),transparent 90%);line-height:1.45}
-.yw-library [data-yw=items] button[data-edition][aria-pressed=true]{box-shadow:inset 0 0 0 2px color-mix(in srgb,var(--gilt) 70%,currentColor);background-color:var(--picked)}
-.yw-library [data-yw=items] button[data-edition]:hover{background-color:var(--paper)}
-.yw-library [data-yw=items] img{width:100%;height:auto;min-height:28px;max-height:64px}
-.yw-library [data-yw=items] span{font-size:14px;font-weight:550;min-height:22px;margin-bottom:3px}
-.yw-library [data-yw=items] small{font:12px/24px system-ui;opacity:.85;margin-top:auto;padding-right:34px}
-.yw-library [data-yw=items] small:before{content:'';display:inline-block;width:14px;height:8px;margin-right:5px;border-radius:6px;background:linear-gradient(100deg,var(--hue) 50%,var(--gilt) 50%)}
-.yw-library [data-yw=items] button[data-favorite]{inset:auto 0 0 auto;width:44px;min-height:44px;height:44px;opacity:.94}
-@container(max-width:335px){
-.yw-library .yw-shelf{display:grid;grid-template-columns:repeat(3,1fr)}
-.yw-library .yw-shelf select[data-yw=group]{grid-column:1/-1;width:100%}
-.yw-library [data-yw=items] small:before{display:none}
-.yw-library .yw-library-line{font-size:14px}
-.yw-library .yw-library-line>.yw-segments{flex-wrap:nowrap}
-}
-@container(max-width:255px){
-.yw-library [data-yw=items]{grid-template-columns:1fr}
-}
-.yw-library button[data-yw]{min-width:44px}
-.yw-library input::placeholder{color:inherit;opacity:.75}
-.yw-library .yw-here{background:linear-gradient(120deg,var(--paper),transparent);border-inline-start:2px solid #bf965f;padding:9px 8px;margin-block:8px;border-radius:3px 14px 14px 3px;font-size:14px;overflow-wrap:anywhere}
-.yw-library .yw-here>div{display:flex;gap:5px;flex-wrap:wrap;margin-top:6px}
-.yw-library .yw-here button{padding-inline:9px;font-size:14px}
-.yw-library .yw-here [aria-pressed=true]{background:var(--picked)}
-.yw-library [data-yw=pool-toggle]{width:100%;font-size:14px}
-.yw-library [data-yw=pool]{font-size:14px;padding:8px 0}
-.yw-library :is([data-yw=shelves],[data-yw=singles]){display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,110px),1fr));gap:5px;margin:8px 0}
-.yw-library [data-yw=singles]{max-height:236px;overflow:auto;overscroll-behavior:contain;grid-template-columns:repeat(2,minmax(0,1fr))}
-.yw-library [data-yw=pool] button{font-size:13px;line-height:1.4;white-space:normal;padding:6px}
-.yw-library [data-yw=pool] button[aria-pressed=true]{background:var(--picked);box-shadow:inset 0 0 0 1px #bc8f58}
-.yw-library label:has([data-yw=only]),.yw-library label:has([data-yw=random]){min-height:44px;display:flex;align-items:center;gap:6px;cursor:pointer}
-.yw-library input:is([data-yw=page],[data-yw=pool-query]){background:var(--paper);color:inherit;border:1px solid var(--hair);border-radius:10px;min-width:44px;width:100%;height:44px;padding:7px;font-size:16px}
-.yw-library input[data-yw=page]{width:52px;text-align:center}
-.yw-library .yw-turn button[data-yw=go]{font-size:14px;padding:4px}
-.yw-library .yw-turn{padding-top:7px;justify-content:center;flex-wrap:wrap}
-.yw-library .yw-turn small{white-space:nowrap;min-width:28px}
-.yw-library [data-yw=count]{display:block;margin:0 0 6px;text-align:center}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 #chat .mes_text .yw-folio:is([data-edition="kintsugi"],[data-edition="fate"],[data-edition="diadem"],[data-edition="prism"],[data-edition="apothecary"],[data-edition="sugar"],[data-edition="endgame"],[data-edition="wisteria"],[data-edition="iris"],[data-edition="mistbank"],[data-edition="mineral"],[data-edition="jinling"],[data-edition="dunhuang"],[data-edition="gusu"],[data-edition="setouchi"],[data-edition="kamakura"],[data-edition="genji"],[data-edition="hanafuda"],[data-edition="archive-margin"],[data-edition="archive-plate"],[data-edition="archive-film"],[data-edition="archive-lyric"],[data-edition="archive-atlas"],[data-edition="archive-vinyl"],[data-edition="archive-post"],[data-edition="archive-papillon"],[data-edition="archive-dusk"],[data-edition="archive-ballet"],[data-edition="archive-darkroom"],[data-edition="archive-couture"],[data-edition="archive-eclipse"],[data-edition="archive-shoal"],[data-edition="orrery"],[data-edition="dandelion"],[data-edition="exlibris"],[data-edition="yukimi"],[data-edition="faience"],[data-edition="archive-folio"],[data-edition="archive-ink"],[data-edition="archive-star"],[data-edition="archive-quill"],[data-edition="archive-edge"],[data-edition="archive-seal"],[data-edition="archive-kintsugi"],[data-edition="archive-rail"],[data-edition="archive-metro"],[data-edition="garden"],[data-edition="seasons"],[data-edition="rose"],[data-edition="lantern"],[data-edition="library"],[data-edition="web"],[data-edition="eden"],[data-edition="film"],[data-edition="clock"],[data-edition="specimen"],[data-edition="perfume"],[data-edition="greenhouse"],[data-edition="eucalyptus"],[data-edition="moss"],[data-edition="archive-leaf"],[data-edition="archive-tide"],[data-edition="archive-bamboo"],[data-edition="archive-voyage"],[data-edition="archive-briar"],[data-edition="archive-flora"]) .yw-gift{display:none!important}
 #chat .mes_text .yw-content-end,#chat .mes_text .custom-yw-content-end{display:none!important}
 #chat .mes_text .yw-stage .yw-program button[data-empty="true"]{opacity:.52}
@@ -15053,160 +15116,160 @@ const KIMI_SETTINGS_CSS = `
 @container(max-width:330px){
 .yw-chk-grid{grid-template-columns:1fr}
 }
-.yw-library{--accent:color-mix(in srgb,#c89c5e 84%,currentColor);--card:color-mix(in srgb,currentColor 3.6%,transparent);--card-bd:color-mix(in srgb,currentColor 12%,transparent);--pill-bg:color-mix(in srgb,currentColor 5.5%,transparent);border:0!important;padding:0!important;margin:0!important;display:flex;flex-direction:column;gap:5px;font-size:11.5px;font-family:system-ui,"PingFang SC","Microsoft YaHei",sans-serif;contain:layout style}
-.yw-library button{box-sizing:border-box;font-family:inherit;margin:0!important}
-.yw-library .yw-top-row{display:flex;align-items:center;justify-content:space-between;gap:5px;flex-wrap:wrap}
-.yw-library .yw-master-toggle{margin:0!important;padding:0!important;border:0!important;font-weight:600;font-size:12px;display:inline-flex!important;align-items:center!important;gap:5px;min-height:22px}
-.yw-library .yw-mode-seg{display:inline-flex;padding:1.5px;border-radius:7px;background:var(--pill-bg);border:1px solid var(--card-bd);gap:1.5px}
-.yw-library .yw-mode-seg button{border:0!important;background:transparent!important;color:inherit;height:19px!important;min-height:19px!important;padding:0 7px!important;border-radius:5px!important;font-size:10.5px!important;line-height:1!important;cursor:pointer;white-space:nowrap}
-.yw-library .yw-mode-seg button[aria-pressed=true]{background:var(--picked)!important;color:var(--accent);font-weight:600}
-.yw-library .yw-here{display:flex!important;flex-direction:row!important;align-items:center!important;flex-wrap:wrap;gap:4px 5px!important;padding:4px 7px!important;border-radius:8px!important;background:var(--card)!important;border:1px solid var(--card-bd)!important;min-height:26px}
-.yw-library .yw-here-dot{width:6.5px;height:6.5px;border-radius:50%;flex:none}
-.yw-library .yw-here strong{flex:1 1 80px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px!important;font-weight:600;color:var(--accent)}
-.yw-library .yw-here-acts{display:inline-flex!important;flex-wrap:wrap!important;gap:3px!important;flex:none}
-.yw-library .yw-here-acts button{height:19px!important;min-height:19px!important;padding:0 5.5px!important;border-radius:5px!important;border:1px solid var(--card-bd)!important;background:var(--pill-bg)!important;color:inherit;font-size:10px!important;line-height:1!important;cursor:pointer;white-space:nowrap}
-.yw-library .yw-here-acts button[aria-pressed=true]{background:var(--picked)!important;border-color:color-mix(in srgb,#c89c5e 65%,transparent)!important;color:var(--accent);font-weight:600}
-.yw-library .yw-pref-row{display:flex;align-items:center;flex-wrap:wrap;gap:3.5px}
-.yw-library .yw-pill-chk{display:inline-flex!important;align-items:center!important;gap:3.5px;margin:0!important;padding:0 6px;height:20px;border-radius:999px;background:var(--pill-bg);border:1px solid var(--card-bd);font-size:10.5px;cursor:pointer;user-select:none}
-.yw-library .yw-pill-chk input{margin:0!important;width:11px;height:11px}
-.yw-library .yw-mix-btn{margin-left:auto;height:20px!important;min-height:20px!important;padding:0 7px!important;border-radius:999px!important;border:1px dashed var(--card-bd)!important;background:transparent!important;color:inherit;font-size:10.5px!important;line-height:1!important;cursor:pointer;opacity:.88}
-.yw-library .yw-mix-btn[data-active=true]{border-style:solid!important;border-color:color-mix(in srgb,#c89c5e 65%,transparent)!important;background:var(--picked)!important;color:var(--accent);font-weight:600;opacity:1}
-.yw-library .yw-stage-shell{padding:6px 7px;border-radius:9px;background:var(--card);border:1px solid color-mix(in srgb,#c89c5e 30%,var(--card-bd));display:flex;flex-direction:column;gap:5px}
-.yw-library .yw-mix-box,.yw-library .yw-mix-bottom{display:flex;flex-direction:column;gap:5px}
-.yw-library .yw-suit-stage-bar{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
-.yw-library .yw-stage-meta{display:inline-flex;align-items:center;gap:5px;min-width:0;font-size:11px}
-.yw-library .yw-stage-meta strong{font-size:11px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.yw-library .yw-stage-acts{display:inline-flex;gap:3px;flex:none}
-.yw-library .yw-stage-acts button{height:19px!important;min-height:19px!important;padding:0 6px!important;border-radius:5px!important;border:1px solid var(--card-bd)!important;background:var(--pill-bg)!important;color:inherit;font-size:10px!important;line-height:1!important;cursor:pointer;white-space:nowrap}
-.yw-library .yw-stage-acts .yw-st-apply{background:var(--picked)!important;border-color:color-mix(in srgb,#c89c5e 65%,transparent)!important;color:var(--accent);font-weight:600}
-.yw-library .yw-stage-acts button[aria-pressed=true]{background:color-mix(in srgb,#d9a94e 22%,transparent)!important;border-color:color-mix(in srgb,#d9a94e 62%,transparent)!important;color:#d9a94e}
-.yw-library .yw-mix-slots{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
-.yw-library .yw-mix-slot{position:relative;border-radius:7px;border:1px solid var(--card-bd);background:var(--pill-bg);transition:border-color .15s,background .15s;overflow:hidden}
-.yw-library .yw-mix-slot[data-active=true]{background:var(--picked);border-color:color-mix(in srgb,#c89c5e 75%,transparent);color:var(--accent)}
-.yw-library .yw-slot-pick{width:100%!important;display:flex!important;flex-direction:column!important;align-items:flex-start!important;justify-content:center!important;gap:2px;padding:4px 20px 4px 6px!important;height:auto!important;min-height:34px!important;border:0!important;border-radius:0!important;background:transparent!important;color:inherit;cursor:pointer;text-align:left}
-.yw-library .yw-slot-pick:after{content:none!important;display:none!important}
-.yw-library .yw-slot-pick span{font-size:9.5px;opacity:.65;line-height:1.1}
-.yw-library .yw-slot-pick em{font-style:normal;font-size:10.5px;font-weight:600;line-height:1.2;width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.yw-library .yw-slot-rst{position:absolute;top:2.5px;right:2.5px;width:15px!important;height:15px!important;min-width:15px!important;min-height:15px!important;padding:0!important;border:0!important;border-radius:50%!important;background:color-mix(in srgb,currentColor 8%,transparent)!important;color:inherit;font-size:10px!important;line-height:1!important;display:inline-flex!important;align-items:center!important;justify-content:center!important;cursor:pointer;opacity:.6;z-index:2}
-.yw-library .yw-slot-rst:hover{opacity:1;background:color-mix(in srgb,#c89c5e 28%,transparent)!important}
-.yw-library .yw-mix-stage{padding:8px 10px;border-radius:8px;background:color-mix(in srgb,var(--SmartThemeBlurTintColor,#1b212d) 78%,transparent);border:1px solid color-mix(in srgb,currentColor 14%,transparent);overflow:hidden}
-.yw-library .yw-pv-host,.yw-library .yw-pv-host .mes,.yw-library .yw-pv-host .mes_text{display:block!important;width:100%!important;min-width:0!important;max-width:none!important;flex:none!important;padding:0!important;margin:0!important;border:0!important;background:transparent!important;box-shadow:none!important;gap:0!important;position:static!important;overflow:visible!important}
-.yw-library .yw-pv-host .mes_text{font-family:"Songti SC",SimSun,Georgia,serif!important;font-size:13px!important;line-height:1.55!important;text-align:left!important;color:var(--SmartThemeBodyColor,inherit)!important}
-.yw-library .yw-mix-live-host{display:flex!important;flex-direction:column!important;gap:5px!important}
-.yw-library .yw-live-part{position:relative;width:100%;pointer-events:none}
-.yw-library .yw-live-fold{zoom:.86}
-.yw-library .yw-live-fold details.ywcot{margin:0!important;width:100%!important}
-.yw-library .yw-live-fold details.ywcot>summary{min-height:26px!important;padding:2px 2px!important;width:100%!important}
-.yw-library .yw-live-scene{zoom:.74}
-.yw-library .yw-live-scene :is(.yw-scene,.yw-volume){margin:0!important;padding-block:2px!important;max-width:none!important;width:100%!important}
-.yw-library .yw-live-scene :is(.yw-o-emblem,.yw-sc-art){max-width:64px!important;max-height:52px!important}
-.yw-library .yw-pv-mini-scene-scale :is(.yw-o-emblem,.yw-sc-art){max-width:56px!important;max-height:46px!important}
-.yw-library .yw-live-preset-chip{font:10px/1.4 system-ui,sans-serif;opacity:.62;padding:3px 7px;border-radius:5px;border:1px dashed var(--card-bd);text-align:center}
-.yw-library .yw-live-folio{display:flex;flex-direction:column;align-items:center;gap:2px;padding-top:4px;border-top:1px dashed color-mix(in srgb,currentColor 10%,transparent)}
-.yw-library .yw-live-folio img{width:100%!important;max-width:300px!important;height:auto!important;display:block}
-.yw-library .yw-live-tabs{display:grid;grid-template-columns:repeat(4,1fr);width:100%;max-width:290px;text-align:center;font:10px/1.2 "Songti SC",SimSun,serif;color:var(--hue,inherit);opacity:.82;letter-spacing:.08em}
-.yw-library .yw-mix-save-row{display:flex;align-items:center;gap:4px}
-.yw-library .yw-mix-save-row input{flex:1 1 80px;min-width:0;height:22px!important;min-height:22px!important;padding:1px 6px!important;margin:0!important;border-radius:6px!important;border:1px solid var(--card-bd)!important;background:var(--pill-bg)!important;color:inherit;font-size:10.5px!important}
-.yw-library .yw-mix-act-btn,.yw-library .yw-mix-save-btn{height:22px!important;min-height:22px!important;padding:0 7px!important;border-radius:6px!important;border:1px solid var(--card-bd)!important;background:var(--pill-bg)!important;color:inherit;font-size:10px!important;line-height:1!important;cursor:pointer;white-space:nowrap}
-.yw-library .yw-mix-act-btn{border-color:color-mix(in srgb,#c89c5e 52%,transparent)!important;color:var(--accent)}
-.yw-library .yw-mix-save-btn{background:var(--picked)!important;border-color:color-mix(in srgb,#c89c5e 65%,transparent)!important;color:var(--accent);font-weight:600}
-.yw-library .yw-mix-foot{display:flex;align-items:center;justify-content:space-between;gap:6px;padding-top:4px;border-top:1px dashed var(--card-bd);font-size:10.5px}
-.yw-library .yw-mix-foot .checkbox_label{display:inline-flex!important;align-items:center!important;gap:4px!important;margin:0!important;font-size:10.5px!important}
-.yw-library .yw-mix-foot input[type=checkbox]{width:12px!important;height:12px!important;margin:0!important}
-.yw-library .yw-mix-foot-acts{display:inline-flex;gap:4px;flex:none}
-.yw-library .yw-mini-link{height:19px!important;min-height:19px!important;padding:0 6px!important;border-radius:5px!important;border:1px solid var(--card-bd)!important;background:var(--pill-bg)!important;color:inherit;font-size:10px!important;line-height:1!important}
-.yw-library .yw-segments{display:inline-flex!important;gap:3px!important;flex-wrap:wrap!important;margin:0!important;padding:0!important;background:transparent!important}
-.yw-library .yw-segments button{height:19px!important;min-height:19px!important;padding:0 6px!important;border-radius:5px!important;border:1px solid var(--card-bd)!important;background:var(--pill-bg)!important;font-size:10px!important;line-height:1!important}
-.yw-library .yw-segments button[aria-pressed=true]{background:var(--picked)!important;color:var(--accent);font-weight:600}
-.yw-library .yw-pool-box{padding:5px 7px;border-radius:8px;background:color-mix(in srgb,#c89c5e 7%,transparent);border:1px solid color-mix(in srgb,#c89c5e 22%,transparent);display:flex;flex-direction:column;gap:4px}
-.yw-library .yw-pool-hd{display:flex;align-items:baseline;justify-content:space-between;gap:6px;font-size:10.5px}
-.yw-library .yw-pool-hd>span{font-weight:600;color:var(--accent);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.yw-library .yw-pool-hd>small{opacity:.55;flex:none;font-size:9.5px}
-.yw-library .yw-pool-pills{display:flex;flex-wrap:wrap;gap:3px}
-.yw-library .yw-pool-pills button{height:19px!important;min-height:19px!important;padding:0 6px!important;border-radius:999px!important;border:1px solid var(--card-bd)!important;background:var(--pill-bg)!important;color:inherit;font-size:10px!important;line-height:1!important;cursor:pointer;white-space:nowrap}
-.yw-library .yw-pool-pills button[aria-pressed=true]{background:var(--picked)!important;border-color:color-mix(in srgb,#c89c5e 70%,transparent)!important;color:var(--accent);font-weight:600}
-.yw-library .yw-browser{padding:0!important;margin:0!important;background:transparent!important;border:0!important;display:flex;flex-direction:column;gap:5px}
-.yw-library .yw-ctx-bar{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:4px 7px;border-radius:7px;background:color-mix(in srgb,#c89c5e 16%,transparent);border:1px solid color-mix(in srgb,#c89c5e 42%,transparent);font-size:10.5px;color:var(--accent);font-weight:600}
-.yw-library .yw-ctx-acts{display:inline-flex;gap:3px;flex:none}
-.yw-library .yw-ctx-acts button{height:19px!important;min-height:19px!important;padding:0 6px!important;border-radius:5px!important;border:1px solid color-mix(in srgb,#c89c5e 50%,transparent)!important;background:var(--card)!important;color:inherit;font-size:10px!important;line-height:1!important}
-.yw-library .yw-search-bar{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
-.yw-library .yw-search-wrap{position:relative;flex:1 1 92px;min-width:84px}
-.yw-library .yw-search-wrap input[data-yw=search]{width:100%!important;height:21px!important;min-height:21px!important;padding:1px 18px 1px 7px!important;margin:0!important;border-radius:6px!important;font-size:10.5px!important}
-.yw-library .yw-search-wrap button[data-yw=clear]{position:absolute;right:2px;top:50%;transform:translateY(-50%);width:16px!important;height:16px!important;min-width:16px!important;min-height:16px!important;padding:0!important;border:0!important;background:transparent!important;font-size:12px;line-height:1;opacity:.6;cursor:pointer}
-.yw-library .yw-shelf{display:inline-flex!important;flex-wrap:wrap!important;gap:2.5px!important;margin:0!important;flex:none}
-.yw-library .yw-shelf button{height:21px!important;min-height:21px!important;padding:0 6px!important;border-radius:6px!important;border:1px solid var(--card-bd)!important;background:var(--pill-bg)!important;color:inherit;font-size:10px!important;line-height:1!important;white-space:nowrap;cursor:pointer}
-.yw-library .yw-cat-pills{display:flex!important;flex-wrap:wrap!important;gap:3px!important;margin:0!important;padding:0!important;border:0!important}
-.yw-library .yw-cat-pills[hidden]{display:none!important}
-.yw-library .yw-cat-pills button{height:19px!important;min-height:19px!important;padding:0 6.5px!important;border-radius:999px!important;border:1px solid var(--card-bd)!important;background:var(--pill-bg)!important;color:inherit;font-size:10px!important;line-height:1!important;cursor:pointer;white-space:nowrap}
-.yw-library .yw-cat-pills button[aria-pressed=true],.yw-library .yw-shelf button[aria-pressed=true]{background:var(--picked)!important;border-color:color-mix(in srgb,#c89c5e 65%,transparent)!important;color:var(--accent);font-weight:600}
-.yw-library .yw-items-grid{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:5px!important;transition:opacity .16s ease}
-.yw-library .yw-tile{position:relative;display:flex!important;flex-direction:column!important;gap:0!important;background:var(--card)!important;border:1px solid var(--card-bd)!important;border-radius:8px!important;overflow:hidden;transition:border-color .15s}
-.yw-library .yw-tile[data-selected=true]{border-color:color-mix(in srgb,#c89c5e 75%,transparent)!important;box-shadow:0 0 0 1px color-mix(in srgb,#c89c5e 28%,transparent)}
-.yw-library .yw-tile.yw-located-flash{border-color:#e8b968!important;box-shadow:0 0 0 2px color-mix(in srgb,#e8b968 45%,transparent)!important}
-.yw-library .yw-tile-main{width:100%!important;padding:20px 5px 3px!important;border:0!important;border-radius:0!important;background:transparent!important;box-shadow:none!important;display:block!important;cursor:pointer;text-align:left;color:inherit}
-.yw-library .yw-tile-main[aria-pressed=true]{border:0!important;background:transparent!important;box-shadow:none!important}
-.yw-library .yw-tile-main > img{width:100%!important;height:auto!important;display:block;border-radius:4px;aspect-ratio:auto!important}
-.yw-library .yw-corner-acts{position:absolute;top:2.5px;right:3px;display:inline-flex;gap:2px;z-index:2}
-.yw-library .yw-micro{width:16px!important;height:16px!important;min-width:16px!important;min-height:16px!important;padding:0!important;border-radius:50%!important;border:1px solid transparent!important;background:color-mix(in srgb,currentColor 6.5%,transparent)!important;color:inherit;font-size:9.5px!important;line-height:1!important;display:inline-flex!important;align-items:center!important;justify-content:center!important;cursor:pointer;opacity:.62;transition:opacity .15s,background .15s}
-.yw-library .yw-micro.yw-m-pv{width:auto!important;min-width:0!important;padding:0 5px!important;border-radius:999px!important;border:1px solid color-mix(in srgb,#c89c5e 52%,transparent)!important;background:color-mix(in srgb,#c89c5e 16%,transparent)!important;color:var(--accent)!important;font-size:9px!important;font-weight:600;opacity:.88}
-.yw-library .yw-tile:hover .yw-micro,.yw-library .yw-micro[aria-pressed=true]{opacity:1}
-.yw-library .yw-m-fav[aria-pressed=true]{background:color-mix(in srgb,#d9a94e 26%,transparent)!important;border-color:color-mix(in srgb,#d9a94e 68%,transparent)!important;color:#d9a94e!important}
-.yw-library .yw-m-excl[aria-pressed=true]{background:color-mix(in srgb,#d96b6b 22%,transparent)!important;border-color:color-mix(in srgb,#d96b6b 68%,transparent)!important;color:#e07474!important}
-.yw-library .yw-tile-info{display:flex!important;align-items:center!important;justify-content:space-between!important;gap:4px!important;padding:2px 6px 5px!important;margin:0!important;min-height:0!important;height:auto!important;line-height:1.2!important}
-.yw-library [data-yw=items] span{min-height:0!important;margin-bottom:0!important;height:auto!important}
-.yw-library [data-yw=items] small:before{display:none!important;content:none!important}
-.yw-library .yw-tile-name{font-size:10.5px!important;font-weight:500!important;line-height:1.2!important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;min-width:0;min-height:0!important;margin:0!important;padding:0!important;flex:1}
-.yw-library .yw-tile-meta-r{display:inline-flex!important;align-items:center!important;gap:4px!important;flex:none;min-height:0!important;margin:0!important;padding:0!important;line-height:1.2!important}
-.yw-library .yw-dots{display:inline-flex!important;gap:2px!important;align-items:center!important;min-height:0!important;margin:0!important;padding:0!important}
-.yw-library .yw-dots i{display:inline-block;width:6px;height:6px;border-radius:50%;border:1px solid color-mix(in srgb,currentColor 20%,transparent)}
-.yw-library .yw-tag{font-size:9.5px!important;font-weight:400!important;line-height:1.2!important;padding:0!important;margin:0!important;min-height:0!important;height:auto!important;border:0!important;border-radius:0!important;background:none!important;box-shadow:none!important;opacity:.56;white-space:nowrap}
-.yw-library .yw-pv-mini-box{width:100%;border-radius:6px;background:color-mix(in srgb,var(--SmartThemeBlurTintColor,#1b212d) 70%,transparent);border:1px solid color-mix(in srgb,var(--hue,#c89c5e) 22%,transparent);overflow:hidden;pointer-events:none;position:relative}
-.yw-library .yw-pv-mini-fold-box{height:38px;padding:3px 6px;display:flex;align-items:center}
-.yw-library .yw-pv-mini-fold-scale{width:100%!important;zoom:.74}
-.yw-library .yw-pv-mini-fold-scale details.ywcot{margin:0!important;width:100%!important}
-.yw-library .yw-pv-mini-fold-scale details.ywcot>summary{min-height:24px!important;padding:2px 2px!important;width:100%!important}
-.yw-library .yw-pv-mini-scene-box{height:70px;padding:4px 6px}
-.yw-library .yw-pv-mini-scene-scale{width:100%!important;zoom:.50}
-.yw-library .yw-pv-mini-scene-scale :is(.yw-scene,.yw-volume){margin:0!important;padding-block:2px!important;max-width:none!important;width:100%!important}
-.yw-library .yw-tile-info.yw-mix-tile-info{flex-direction:column!important;align-items:flex-start!important;gap:2px!important;padding:2px 6px 5px!important}
-.yw-library .yw-mix-parts{display:block!important;margin:0!important;padding:0!important;font-size:9.5px!important;line-height:1.25!important;opacity:.64;width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.yw-library .yw-empty-mix{grid-column:1 / -1;padding:12px 10px;border-radius:8px;border:1px dashed var(--card-bd);text-align:center;display:flex;flex-direction:column;align-items:center;gap:6px;font-size:11px;opacity:.8}
-.yw-library .yw-empty-mix button{height:22px!important;min-height:22px!important;padding:0 10px!important;border-radius:6px!important;border:1px solid color-mix(in srgb,#c89c5e 60%,transparent)!important;background:var(--picked)!important;color:var(--accent);font-size:10.5px!important;font-weight:600;cursor:pointer}
-.yw-library .yw-turn{position:relative;display:flex!important;align-items:center!important;justify-content:center!important;flex-wrap:wrap!important;gap:4px 8px!important;margin:2px 0 0!important;padding-top:4px!important;border-top:0!important}
-.yw-library .yw-turn-nav{display:inline-flex!important;align-items:center!important;justify-content:center!important;gap:4px!important}
-.yw-library .yw-turn button{width:24px!important;min-width:24px!important;height:21px!important;min-height:21px!important;padding:0!important;border-radius:5px!important;border:1px solid var(--card-bd)!important;background:var(--pill-bg)!important;color:inherit;font-size:10px!important;line-height:1!important;display:inline-flex!important;align-items:center!important;justify-content:center!important;cursor:pointer}
-.yw-library .yw-turn button svg{display:block;pointer-events:none}
-.yw-library .yw-page-box{display:inline-flex;align-items:center;gap:3px;font-size:10.5px;margin:0 2px}
-.yw-library .yw-turn input[data-yw=page]{width:2.8em!important;min-width:2.8em!important;height:21px!important;min-height:21px!important;padding:0 3px!important;border-radius:5px!important;border:1px solid var(--card-bd)!important;background:var(--pill-bg)!important;text-align:center;font-size:10.5px!important}
-.yw-library .yw-turn-cnt{position:absolute;right:2px;font-size:9.5px;opacity:.5;white-space:nowrap}
-@container(max-width:343px){
-.yw-library .yw-turn{display:flex!important;justify-content:center!important}
-.yw-library .yw-turn-cnt{position:static;width:100%;text-align:center}
-}
-.yw-modal-mask{position:fixed;inset:0;z-index:99990;background:rgba(8,10,16,.66);backdrop-filter:blur(6px);display:flex;align-items:center;justify-content:center;padding:12px}
-.yw-modal-card{width:min(650px,96vw);height:min(82vh,740px);background:var(--SmartThemeBlurTintColor,#1b212d);color:var(--SmartThemeBodyColor,#ece5d8);border:1px solid color-mix(in srgb,currentColor 18%,transparent);border-radius:12px;box-shadow:0 20px 50px rgba(0,0,0,.45);display:flex;flex-direction:column;overflow:hidden;font-family:system-ui,"PingFang SC","Microsoft YaHei",sans-serif}
-.yw-modal-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:7px 11px;border-bottom:1px solid color-mix(in srgb,currentColor 12%,transparent)}
-.yw-modal-meta{display:inline-flex;align-items:center;gap:6px;font-size:12px}
-.yw-modal-meta strong{font-size:12px;font-weight:600}
-.yw-modal-meta small{opacity:.55;font-size:10.5px}
-.yw-modal-meta .yw-dots{display:inline-flex;gap:2.5px;align-items:center}
-.yw-modal-meta .yw-dots i{display:inline-block;width:6.5px;height:6.5px;border-radius:50%;border:1px solid color-mix(in srgb,currentColor 20%,transparent)}
-.yw-modal-meta .yw-tag{font-size:9.5px;line-height:1.15;padding:1px 5px;border-radius:999px;background:color-mix(in srgb,currentColor 8%,transparent);opacity:.78}
-.yw-modal-nav{display:inline-flex;gap:4px}
-.yw-modal-nav button,.yw-modal-foot button{height:22px!important;min-height:22px!important;padding:0 8px!important;border-radius:6px!important;border:1px solid color-mix(in srgb,currentColor 16%,transparent)!important;background:color-mix(in srgb,currentColor 6%,transparent)!important;color:inherit;font-family:inherit!important;font-size:10.5px!important;line-height:1!important;cursor:pointer;white-space:nowrap}
-.yw-modal-frame{flex:1 1 auto;width:100%;border:0;background:transparent}
-.yw-modal-foot{display:flex;align-items:center;justify-content:flex-end;gap:5px;flex-wrap:wrap;padding:7px 11px;border-top:1px solid color-mix(in srgb,currentColor 12%,transparent)}
-.yw-modal-foot .yw-m-primary{margin-right:auto;background:color-mix(in srgb,#c89c5e 24%,transparent);border-color:color-mix(in srgb,#c89c5e 68%,transparent);color:color-mix(in srgb,#c89c5e 88%,currentColor);font-weight:600}
-.yw-modal-foot button[aria-pressed=true]{background:color-mix(in srgb,#c89c5e 22%,transparent);border-color:color-mix(in srgb,#c89c5e 65%,transparent);font-weight:600}
-@media(pointer:coarse){
-.yw-library .yw-micro{width:20px!important;height:20px!important;min-width:20px!important;min-height:20px!important;font-size:10.5px!important;opacity:.76}
-.yw-library .yw-tile-main{padding-top:23px!important}
-}
-@container(max-width:343px){
-.yw-library .yw-turn{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
-.yw-library .yw-turn [data-yw=page]{grid-column:1/3;grid-row:2;width:100%}
-.yw-library .yw-turn :is([data-yw=total],[data-yw=go]){grid-row:2;text-align:center}
-}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 #chat .mes_text .yw-folio .yw-roamer {
     transform:translate(var(--port,200px),var(--height,36px));
     transition:transform 1.12s cubic-bezier(.3,.05,.19,1),opacity .46s;
@@ -15293,22 +15356,22 @@ const KIMI_SETTINGS_CSS = `
 }
 #chat .mes_text :is(.yw-folio,.yw-stage).yw-rest svg,
 #chat .mes_text :is(.yw-folio,.yw-stage).yw-rest svg * { animation-play-state:paused!important }
-/* 每页张数。容器收窄时将计数移至下一行，导航保持完整。 */
-.yw-library .yw-turn{display:flex!important;flex-wrap:wrap!important;justify-content:space-between!important;align-items:center!important;gap:6px!important;min-width:0}
-.yw-library .yw-turn .yw-turn-cnt{position:static!important;width:auto;min-width:0;flex:1 1 32px;text-align:center;overflow-wrap:anywhere;white-space:normal}
-.yw-library .yw-turn .yw-turn-nav{flex:none;gap:3px!important}
-.yw-library .yw-turn .yw-per-page{display:inline-flex!important;flex:0 0 auto;align-items:center;gap:4px;margin:0 0 0 auto!important;white-space:nowrap;font-size:11px;line-height:1.2;color:inherit}
-.yw-library .yw-turn select[data-yw=page-size]{box-sizing:border-box!important;display:block;width:60px!important;max-width:60px!important;min-width:0!important;height:27px!important;min-height:0!important;padding:1px 2px!important;margin:0!important;font:inherit!important;color:inherit;border-radius:7px;border:1px solid var(--card-bd,currentColor);background:color-mix(in srgb,currentColor 5%,transparent);appearance:auto!important;cursor:pointer}
-.yw-library .yw-turn select[data-yw=page-size] option{color:CanvasText;background:Canvas}
-.yw-library .yw-turn button{height:27px!important;width:27px!important}
-.yw-library .yw-turn [data-yw=page-size]:focus-visible{outline:2px solid currentColor;outline-offset:2px}
-.yw-library [data-yw=items][aria-busy=true]{pointer-events:none;min-height:80px;opacity:.75}
-.yw-library [data-yw=mix-stage][aria-busy=true]:empty{min-height:104px}
+
+
+
+
+
+
+
+
+
+
+
 .yw-library [aria-busy=true]:empty:after,#chat .yw-folio[aria-busy=true]:before{content:"画境载入中…";font-size:11px;opacity:.7;align-self:center;justify-self:center}
 #chat .yw-folio[aria-busy=true]:before{position:absolute;inset:15% 0 auto;text-align:center;pointer-events:none}
 .yw-retry-edition{grid-column:1/-1;position:relative;z-index:2;color:inherit;background:transparent;border:1px solid currentColor;border-radius:8px;padding:6px}
 #chat .mes_text .yw-rest,#chat .mes_text .yw-rest *,#chat .mes_text .yw-rest *:before,#chat .mes_text .yw-rest *:after{animation-play-state:paused!important}
-@media(max-width:480px){.yw-library .yw-turn .yw-turn-cnt{order:3;flex-basis:100%;line-height:1.1}.yw-library .yw-turn .yw-per-page{gap:2px}.yw-library .yw-turn button{height:30px!important}}
+
 
 @media(prefers-reduced-motion:reduce){
 #chat .mes_text :is(.yw-folio,.yw-stage) svg,#chat .mes_text :is(.yw-folio,.yw-stage) svg *{animation:none!important;transition:none!important}
@@ -15695,7 +15758,7 @@ const KIMI_SETTINGS_CSS = `
 @media(prefers-reduced-motion:no-preference){
 #chat .mes[data-yw-fold^="thread"] .mes_text details:is(.ywcot,.custom-ywcot)>summary::before{transition:transform .75s cubic-bezier(.2,.7,.25,1)!important}
 #chat .mes[data-yw-fold^="thread"] .mes_text details:is(.ywcot,.custom-ywcot)[open]>summary::before{transform:translateY(-2px)!important}
-#chat .mes[data-yw-fold^="thread"] .mes_text details:is(.ywcot,.custom-ywcot)[open]>summary .kimi-ywcot-heading::after{animation:yw-draw-strip .88s ease-out}
+#chat .mes[data-yw-fold^="thread"] .mes_text details:is(.ywcot,.custom-ywcot)[open]>summary .kimi-ywcot-heading::after{animation:yw-draw-strip .88s ease-out;animation-delay:var(--yw-reveal-delay,0s)}
 }
 #chat .mes_text :is(.yw-front,.custom-yw-front):is(.yw-front-thread,.custom-yw-front-thread):is(.yw-sc-mirror,.custom-yw-sc-mirror) .yw-sc-thread,#chat .mes_text :is(.yw-front,.custom-yw-front):is(.yw-front-thread,.custom-yw-front-thread):is(.yw-sc-mirror,.custom-yw-sc-mirror) .custom-yw-sc-thread{grid-template-columns:minmax(0,1fr) auto!important;justify-items:end}
 #chat .mes_text :is(.yw-front,.custom-yw-front):is(.yw-front-thread,.custom-yw-front-thread):is(.yw-sc-mirror,.custom-yw-sc-mirror) :is(.yw-sc-thread,.custom-yw-sc-thread) .yw-sc-art,#chat .mes_text :is(.yw-front,.custom-yw-front):is(.yw-front-thread,.custom-yw-front-thread):is(.yw-sc-mirror,.custom-yw-sc-mirror) :is(.yw-sc-thread,.custom-yw-sc-thread) .custom-yw-sc-art{grid-column:2}
@@ -15718,7 +15781,7 @@ const KIMI_SETTINGS_CSS = `
 @media(prefers-reduced-motion:no-preference){
 #chat .mes[data-yw-fold^="prologue"] .mes_text details:is(.ywcot,.custom-ywcot)>summary::before{transition:transform .75s cubic-bezier(.2,.7,.25,1)!important}
 #chat .mes[data-yw-fold^="prologue"] .mes_text details:is(.ywcot,.custom-ywcot)[open]>summary::before{transform:rotate(30deg)!important}
-#chat .mes[data-yw-fold^="prologue"] .mes_text details:is(.ywcot,.custom-ywcot)[open]>summary .kimi-ywcot-heading::after{animation:yw-draw-strip .88s ease-out}
+#chat .mes[data-yw-fold^="prologue"] .mes_text details:is(.ywcot,.custom-ywcot)[open]>summary .kimi-ywcot-heading::after{animation:yw-draw-strip .88s ease-out;animation-delay:var(--yw-reveal-delay,0s)}
 }
 #chat .mes_text :is(.yw-front,.custom-yw-front):is(.yw-front-prologue,.custom-yw-front-prologue) .yw-sc-prologue,#chat .mes_text :is(.yw-front,.custom-yw-front):is(.yw-front-prologue,.custom-yw-front-prologue) .custom-yw-sc-prologue{grid-template-columns:minmax(0,1fr)!important;justify-items:center}
 #chat .mes_text :is(.yw-front,.custom-yw-front):is(.yw-front-prologue,.custom-yw-front-prologue) :is(.yw-sc-prologue,.custom-yw-sc-prologue) .yw-sc-art,#chat .mes_text :is(.yw-front,.custom-yw-front):is(.yw-front-prologue,.custom-yw-front-prologue) :is(.yw-sc-prologue,.custom-yw-sc-prologue) .custom-yw-sc-art{width:100%!important;background:var(--dawn-mark) center/contain no-repeat,var(--dawn-line) 10% center/30% auto no-repeat,var(--dawn-line) 90% center/30% auto no-repeat!important}
@@ -15745,7 +15808,7 @@ const KIMI_SETTINGS_CSS = `
 @media(prefers-reduced-motion:no-preference){
 #chat .mes[data-yw-fold^="alchemy"] .mes_text details:is(.ywcot,.custom-ywcot)>summary::before{transition:transform .75s cubic-bezier(.2,.7,.25,1)!important}
 #chat .mes[data-yw-fold^="alchemy"] .mes_text details:is(.ywcot,.custom-ywcot)[open]>summary::before{transform:rotate(45deg)!important}
-#chat .mes[data-yw-fold^="alchemy"] .mes_text details:is(.ywcot,.custom-ywcot)[open]>summary .kimi-ywcot-heading::after{animation:yw-draw-strip .88s ease-out}
+#chat .mes[data-yw-fold^="alchemy"] .mes_text details:is(.ywcot,.custom-ywcot)[open]>summary .kimi-ywcot-heading::after{animation:yw-draw-strip .88s ease-out;animation-delay:var(--yw-reveal-delay,0s)}
 }
 #chat .mes_text :is(.yw-front,.custom-yw-front):is(.yw-front-alchemy,.custom-yw-front-alchemy):is(.yw-sc-mirror,.custom-yw-sc-mirror) .yw-sc-alchemy,#chat .mes_text :is(.yw-front,.custom-yw-front):is(.yw-front-alchemy,.custom-yw-front-alchemy):is(.yw-sc-mirror,.custom-yw-sc-mirror) .custom-yw-sc-alchemy{grid-template-columns:minmax(0,1fr) auto!important;justify-items:end}
 #chat .mes_text :is(.yw-front,.custom-yw-front):is(.yw-front-alchemy,.custom-yw-front-alchemy):is(.yw-sc-mirror,.custom-yw-sc-mirror) :is(.yw-sc-alchemy,.custom-yw-sc-alchemy) .yw-sc-art,#chat .mes_text :is(.yw-front,.custom-yw-front):is(.yw-front-alchemy,.custom-yw-front-alchemy):is(.yw-sc-mirror,.custom-yw-sc-mirror) :is(.yw-sc-alchemy,.custom-yw-sc-alchemy) .custom-yw-sc-art{grid-column:2}
@@ -15772,7 +15835,7 @@ const KIMI_SETTINGS_CSS = `
 @media(prefers-reduced-motion:no-preference){
 #chat .mes[data-yw-fold^="range"] .mes_text details:is(.ywcot,.custom-ywcot)>summary::before{transition:transform .75s cubic-bezier(.2,.7,.25,1)!important}
 #chat .mes[data-yw-fold^="range"] .mes_text details:is(.ywcot,.custom-ywcot)[open]>summary::before{transform:scale(1.1)!important}
-#chat .mes[data-yw-fold^="range"] .mes_text details:is(.ywcot,.custom-ywcot)[open]>summary .kimi-ywcot-heading::after{animation:yw-draw-strip .88s ease-out}
+#chat .mes[data-yw-fold^="range"] .mes_text details:is(.ywcot,.custom-ywcot)[open]>summary .kimi-ywcot-heading::after{animation:yw-draw-strip .88s ease-out;animation-delay:var(--yw-reveal-delay,0s)}
 }
 #chat .mes_text :is(.yw-front,.custom-yw-front):is(.yw-front-range,.custom-yw-front-range):is(.yw-sc-mirror,.custom-yw-sc-mirror) .yw-sc-range,#chat .mes_text :is(.yw-front,.custom-yw-front):is(.yw-front-range,.custom-yw-front-range):is(.yw-sc-mirror,.custom-yw-sc-mirror) .custom-yw-sc-range{grid-template-columns:minmax(0,1fr) auto!important;justify-items:end}
 #chat .mes_text :is(.yw-front,.custom-yw-front):is(.yw-front-range,.custom-yw-front-range):is(.yw-sc-mirror,.custom-yw-sc-mirror) :is(.yw-sc-range,.custom-yw-sc-range) .yw-sc-art,#chat .mes_text :is(.yw-front,.custom-yw-front):is(.yw-front-range,.custom-yw-front-range):is(.yw-sc-mirror,.custom-yw-sc-mirror) :is(.yw-sc-range,.custom-yw-sc-range) .custom-yw-sc-art{grid-column:2}
@@ -15800,7 +15863,7 @@ const KIMI_SETTINGS_CSS = `
 @media(prefers-reduced-motion:no-preference){
 #chat .mes[data-yw-fold^="streamlet"] .mes_text details:is(.ywcot,.custom-ywcot)>summary::before{transition:transform .75s cubic-bezier(.2,.7,.25,1)!important}
 #chat .mes[data-yw-fold^="streamlet"] .mes_text details:is(.ywcot,.custom-ywcot)[open]>summary::before{transform:translateX(4px)!important}
-#chat .mes[data-yw-fold^="streamlet"] .mes_text details:is(.ywcot,.custom-ywcot)[open]>summary .kimi-ywcot-heading::after{animation:yw-draw-strip .88s ease-out}
+#chat .mes[data-yw-fold^="streamlet"] .mes_text details:is(.ywcot,.custom-ywcot)[open]>summary .kimi-ywcot-heading::after{animation:yw-draw-strip .88s ease-out;animation-delay:var(--yw-reveal-delay,0s)}
 }
 #chat .mes_text :is(.yw-front,.custom-yw-front):is(.yw-front-streamlet,.custom-yw-front-streamlet):is(.yw-sc-mirror,.custom-yw-sc-mirror) .yw-sc-streamlet,#chat .mes_text :is(.yw-front,.custom-yw-front):is(.yw-front-streamlet,.custom-yw-front-streamlet):is(.yw-sc-mirror,.custom-yw-sc-mirror) .custom-yw-sc-streamlet{grid-template-columns:minmax(0,1fr) auto!important;justify-items:end}
 #chat .mes_text :is(.yw-front,.custom-yw-front):is(.yw-front-streamlet,.custom-yw-front-streamlet):is(.yw-sc-mirror,.custom-yw-sc-mirror) :is(.yw-sc-streamlet,.custom-yw-sc-streamlet) .yw-sc-art,#chat .mes_text :is(.yw-front,.custom-yw-front):is(.yw-front-streamlet,.custom-yw-front-streamlet):is(.yw-sc-mirror,.custom-yw-sc-mirror) :is(.yw-sc-streamlet,.custom-yw-sc-streamlet) .custom-yw-sc-art{grid-column:2}
@@ -18000,7 +18063,7 @@ const KIMI_SETTINGS_CSS = `
 #chat .mes[data-yw-fold="metroR"] .mes_text details>summary.yw-has-symbol::before{display:none!important}
 #chat .mes_text :is(.yw-front-metro,.custom-yw-front-metro).yw-has-trim{position:relative;padding-bottom:14px}
 #chat .mes_text :is(.yw-front-metro,.custom-yw-front-metro) > .yw-mini-trim{inset:auto 0 0;height:12px;max-width:318px;margin:auto}
-`;
+`.replace(/\.(kimi-ywcot-(?:enhanced|envelope|time|end|heading|title-layout|(?:first|last|tokens)-label))\b/g,':is(.$1,.custom-$1)');
 
 function applyYuwenFoldStyle(chat) {
 
@@ -18129,7 +18192,7 @@ function readYuwenTime(branch) {
 }
 
 function restoreYuwenThinkingTitle(layout) {
-    const heading = layout.querySelector('.kimi-ywcot-heading');
+    const heading = layout.querySelector(':is(.kimi-ywcot-heading,.custom-kimi-ywcot-heading)');
     if (heading) layout.replaceWith(...heading.childNodes);
     else layout.remove();
 }
@@ -18147,7 +18210,7 @@ function renderYuwenThinkingMetrics(branch, fold, title) {
         const notes = fold.querySelector(':scope > :is(.custom-ywcot-b, .ywcot-b)')?.textContent.trim();
         if (notes) metrics.push(['tokens', 'Tokens', estimateTokens(notes).toLocaleString() + 't']);
     }
-    let layout = title.querySelector(':scope > .kimi-ywcot-title-layout');
+    let layout = title.querySelector(':scope > :is(.kimi-ywcot-title-layout,.custom-kimi-ywcot-title-layout)');
     if (!metrics.length) {
         if (layout) restoreYuwenThinkingTitle(layout);
         return;
@@ -18167,7 +18230,7 @@ function renderYuwenThinkingMetrics(branch, fold, title) {
         layout.append(heading, badges);
         title.appendChild(layout);
     }
-    const badges = layout.querySelector('.kimi-ywcot-time');
+    const badges = layout.querySelector(':is(.kimi-ywcot-time,.custom-kimi-ywcot-time)');
     const signature = JSON.stringify(metrics);
     if (badges.dataset.metrics === signature) return;
     badges.dataset.metrics = signature;
@@ -18187,7 +18250,7 @@ function hideYuwenFoldEnvelope(fold) {
     const last = walker.lastChild();
 
     function hideTag(node, pattern, neighbor) {
-        if (!node || node.parentElement.closest('pre, code, .kimi-ywcot-envelope')) return;
+        if (!node || node.parentElement.closest('pre, code, :is(.kimi-ywcot-envelope,.custom-kimi-ywcot-envelope)')) return;
         const segment = node.parentElement;
         let text = node.data;
         const segments = [];
@@ -18653,7 +18716,7 @@ body[data-generating="true"] #chat.kimi-tt-ywcot-stable > .mes.last_mes .mes_tex
 #chat :where(.mes):is([data-yw-fold="briarR"],[data-yw-fold="balletR"],[data-yw-fold="heronR"]) details:is(.ywcot,.custom-ywcot) .kimi-ywcot-heading { flex-direction:row-reverse }
 #chat :where(.mes):is([data-yw-fold="briarR"],[data-yw-fold="balletR"],[data-yw-fold="heronR"]) details:is(.ywcot,.custom-ywcot) .kimi-ywcot-heading::after { transform:scaleX(-1) }
 @media (prefers-reduced-motion:no-preference) {
-    #chat :where(.mes)[data-yw-fold^="lantern"] details:is(.ywcot,.custom-ywcot)[open]>summary::before { transform-origin:50% 0; animation:yw-palace-knot .66s ease-out }
+    #chat :where(.mes)[data-yw-fold^="lantern"] details:is(.ywcot,.custom-ywcot)[open]>summary::before { transform-origin:50% 0; animation:yw-palace-knot .66s ease-out ;animation-delay:var(--yw-reveal-delay,0s)}
     @keyframes yw-palace-knot { 0% { rotate:-9deg } 42% { rotate:6deg } 73% { rotate:-3deg } 100% { rotate:0deg } }
 }
 @container (max-width:260px) {
@@ -18816,12 +18879,12 @@ body[data-generating="true"] #chat.kimi-tt-ywcot-stable > .mes.last_mes .mes_tex
 #chat :where(.mes)[data-yw-fold^="chime"] details:is(.ywcot,.custom-ywcot) .kimi-ywcot-heading::after { content:""; width:31px; height:14px; mask:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2090%2038%22%3E%3Cpath%20d%3D%22M2%2017C34%2017%2031%205%2056%206Q75%206%2070%2015Q65%2022%2061%2014M19%2024C40%2022%2057%2030%2080%2018M37%2031Q56%2028%2077%2033%22%20stroke%3D%22black%22%20stroke-linejoin%3D%22round%22%20stroke-linecap%3D%22round%22%20fill%3D%22none%22%20stroke-width%3D%222.5%22%2F%3E%3C%2Fsvg%3E") center/contain no-repeat; background:currentColor; opacity:.48 }
 #chat :where(.mes)[data-yw-fold="chimeR"] details:is(.ywcot,.custom-ywcot) .kimi-ywcot-heading { flex-direction:row-reverse }
 @media (prefers-reduced-motion:no-preference) {
-    body[data-generating="true"] #chat :where(.mes)[data-yw-fold^="sandglass"] .mes.last_mes .mes_text details:is(.ywcot,.custom-ywcot)>summary::before { background:radial-gradient(circle at 50% 50%,currentColor 0 1px,transparent 1.2px) center/100% 5px repeat-y,var(--yw-metal); mask:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2060%2084%22%3E%3Cg%20transform%3D%22translate(-30%20-18)%22%3E%3Cpath%20d%3D%22M36%2024H84M36%2096H84M40%2029H80C80%2051%2063%2051%2063%2060S80%2069%2080%2091H40C40%2069%2057%2069%2057%2060S40%2051%2040%2029ZM36%2031V89M84%2031V89%22%20stroke%3D%22black%22%20stroke-linejoin%3D%22round%22%20stroke-linecap%3D%22round%22%20fill%3D%22none%22%20stroke-width%3D%222%22%2F%3E%3Cpath%20d%3D%22M45%2041Q55%2037%2074%2041C72%2048%2061%2052%2060%2058C57%2051%2049%2050%2045%2041M44%2087Q60%2074%2076%2087Z%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E") center/contain no-repeat,linear-gradient(black,black) center 61%/1px 5px no-repeat; animation:yw-sand-fall .64s linear infinite }
+    body[data-generating="true"] #chat :where(.mes)[data-yw-fold^="sandglass"] .mes.last_mes .mes_text details:is(.ywcot,.custom-ywcot)>summary::before { background:radial-gradient(circle at 50% 50%,currentColor 0 1px,transparent 1.2px) center/100% 5px repeat-y,var(--yw-metal); mask:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2060%2084%22%3E%3Cg%20transform%3D%22translate(-30%20-18)%22%3E%3Cpath%20d%3D%22M36%2024H84M36%2096H84M40%2029H80C80%2051%2063%2051%2063%2060S80%2069%2080%2091H40C40%2069%2057%2069%2057%2060S40%2051%2040%2029ZM36%2031V89M84%2031V89%22%20stroke%3D%22black%22%20stroke-linejoin%3D%22round%22%20stroke-linecap%3D%22round%22%20fill%3D%22none%22%20stroke-width%3D%222%22%2F%3E%3Cpath%20d%3D%22M45%2041Q55%2037%2074%2041C72%2048%2061%2052%2060%2058C57%2051%2049%2050%2045%2041M44%2087Q60%2074%2076%2087Z%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E") center/contain no-repeat,linear-gradient(black,black) center 61%/1px 5px no-repeat; animation:yw-sand-fall .64s linear infinite ;animation-delay:var(--yw-stream-delay,0s)}
     @keyframes yw-sand-fall { to { background-position:50% calc(50% + 5px) } }
     #chat :where(.mes)[data-yw-fold^="eclipse"] details:is(.ywcot,.custom-ywcot) .kimi-ywcot-heading::before { transition:box-shadow .55s ease-in-out }
-    #chat :where(.mes)[data-yw-fold^="shoal"] details:is(.ywcot,.custom-ywcot)[open] .kimi-ywcot-heading::after { animation:yw-eddy .88s ease-out }
+    #chat :where(.mes)[data-yw-fold^="shoal"] details:is(.ywcot,.custom-ywcot)[open] .kimi-ywcot-heading::after { animation:yw-eddy .88s ease-out ;animation-delay:var(--yw-reveal-delay,0s)}
     @keyframes yw-eddy { 0% { scale:.76 .3; opacity:.28 } 50% { scale:1 1.2; opacity:.85 } }
-    #chat :where(.mes)[data-yw-fold^="chime"] .mes_text details:is(.ywcot,.custom-ywcot)[open]>summary::before { animation:yw-sway 1.1s ease-in-out }
+    #chat :where(.mes)[data-yw-fold^="chime"] .mes_text details:is(.ywcot,.custom-ywcot)[open]>summary::before { animation:yw-sway 1.1s ease-in-out ;animation-delay:var(--yw-reveal-delay,0s)}
     @keyframes yw-sway { 16% { rotate:10deg } 42% { rotate:-7deg } 67% { rotate:4deg } 86% { rotate:-2deg } }
 }
 #chat :where(.mes)[data-yw-fold^="chime"] .mes_text details:is(.ywcot,.custom-ywcot)>summary::before { margin-inline:6px 0 }
@@ -18840,7 +18903,7 @@ body[data-generating="true"] #chat.kimi-tt-ywcot-stable > .mes.last_mes .mes_tex
 #chat :where(.mes)[data-yw-fold^="tarot"] { --yw-flourish:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2066%2044%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%0A%20%20%20%20%3Cpath%20d%3D%22M2%2022q31-28%2062%200-31%2028-62%200Z%22%20stroke-width%3D%223%22%2F%3E%0A%20%20%20%20%3Ccircle%20cx%3D%2233%22%20cy%3D%2222%22%20r%3D%2211%22%2F%3E%3Cpath%20d%3D%22M33%2014q2%207%207%208-6%201-7%208-1-7-7-8%206-1%207-8Z%22%20fill%3D%22black%22%2F%3E%0A%20%20%20%20%3Cpath%20d%3D%22M33%201v4M19%203l3%204M47%203l-3%204M33%2043v-4m-14%202%203-4m25%204-3-4%22%20stroke-width%3D%222.8%22%2F%3E%3C%2Fsvg%3E") }
 #chat :where(.mes)[data-yw-fold^="alchemy"] { --yw-flourish:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2072%2060%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%0A%20%20%20%20%3Cpath%20d%3D%22m9%2054%2027-43%2026%2043M7%2038q28%2020%2058%200M8%2032q28%2018%2056%200M36%2015v30m-4-29h8%22%20stroke-width%3D%223%22%2F%3E%0A%20%20%20%20%3Ccircle%20cx%3D%2236%22%20cy%3D%227%22%20r%3D%225%22%20stroke-width%3D%223%22%2F%3E%3Cpath%20d%3D%22m57%207%202%207%207%202-7%202-2%207-2-7-7-2%207-2Z%22%20fill%3D%22black%22%2F%3E%3C%2Fsvg%3E") }
 @media (prefers-reduced-motion:no-preference) {
-    #chat :where(.mes)[data-yw-fold^="shoal"] .mes_text details:is(.ywcot,.custom-ywcot)[open]>summary:not(:has(.kimi-ywcot-heading))::after { animation:yw-eddy .88s ease-out }
+    #chat :where(.mes)[data-yw-fold^="shoal"] .mes_text details:is(.ywcot,.custom-ywcot)[open]>summary:not(:has(.kimi-ywcot-heading))::after { animation:yw-eddy .88s ease-out ;animation-delay:var(--yw-reveal-delay,0s)}
     #chat :where(.mes)[data-yw-fold^="eclipse"] .mes_text details:is(.ywcot,.custom-ywcot)>summary:not(:has(.kimi-ywcot-heading))::before { transition:box-shadow .55s ease-in-out }
 }
 
@@ -18869,11 +18932,122 @@ body[data-generating="true"] #chat.kimi-tt-ywcot-stable > .mes.last_mes .mes_tex
 #chat .kimi-ywcot-end button::before { content:""; width:7px; height:7px; box-sizing:border-box; margin-bottom:3px;
     border:solid currentColor; border-width:1px 0 0 1px; transform:rotate(45deg); }
 @media (pointer:coarse) { #chat .kimi-ywcot-end button { min-height:44px; } }
-`;
+`.replace(/\.(kimi-ywcot-(?:enhanced|envelope|time|end|heading|title-layout|(?:first|last|tokens)-label))\b/g,':is(.$1,.custom-$1)');
 
  
+// ST replaces the message HTML. Restore only the completed, sanitized heading
+// nodes of this exact stream. TT and ST fade-in own a morph tree: never splice it.
+function createYwStreamHeadings() {
+    let current;
+    const reject='iframe,script,style,textarea,input,button,video,audio,pre,code,object,embed,[contenteditable],.TH-render';
+    function reset() { current=undefined; }
+    function sync(row,branch) {
+        const stream=ST_Script.streamingProcessor;
+        if (!stream || !branch || !settings.chapterIndex || window.__TAURITAVERN__ || power_user?.stream_fade_in ||
+            Number(stream.messageId)!==Number(row.getAttribute('mesid'))) return;
+        if (stream.isFinished && !current) return;
+        const body=row.querySelector('.mes_text');
+        if (!body || body.querySelector('.edit_textarea,#curEditTextarea,.kimi-tag-diff')) return reset();
+        const {message,swipe}=branch;
+        if (current?.stream!==stream || current.message!==message || current.swipe!==swipe || current.body!==body) {
+            current={stream,message,swipe,body};
+        }
+        const incoming=body.querySelector('details:is(.ywcot,.custom-ywcot)');
+        const scene=body.querySelector('.yw-scene,.custom-yw-scene');
+        function keep(key,node) {
+            const old=current[key];
+            if (old?.node===node && node) return;
+            if (!node || node.closest('content,pre,code,.mes_reasoning,blockquote,.TH-render,details:not(.ywcot,.custom-ywcot)') ||
+                node.querySelector(reject) || (key==='fold' && (!node.querySelector(':scope > .ywcot-b,:scope > .custom-ywcot-b') ||
+                    !node.querySelector('summary .ywcot-t,summary .custom-ywcot-t')))) {
+                current[key]=null;
+                return;
+            }
+            // Compare the fresh host output, before adding our own metrics or footer.
+            const signature=snapshot(node);
+            if (old && !old.node.isConnected && old.signature===signature && snapshot(old.node)===old.last &&
+                !old.node.querySelector('iframe,.TH-render,script,video,audio,[contenteditable]')) {
+                // Reattaching the very same DOM node can restart CSS animations.
+                // Advance only our own fold keyframes, without querying animations.
+                if (key==='fold') {
+                    const now=performance.now();
+                    if (old.node.open && old.reveal!=null) old.node.style.setProperty('--yw-reveal-delay',(old.reveal-now)+'ms');
+                    if (row.dataset.ywFold?.startsWith('sandglass')) old.node.style.setProperty('--yw-stream-delay',(old.since-now)+'ms');
+                }
+                node.replaceWith(old.node);
+                return;
+            }
+            current[key]={node,signature,since:performance.now()};
+        }
+        if (scene || body.querySelector('content,.yw-content-end,.custom-yw-content-end') || /<scene>/i.test(message.mes)) keep('fold',incoming);
+        else current.fold=null;
+        keep('scene',scene);
+    }
+    function snapshot(node) {
+        const html=node.outerHTML;
+        return node.tagName==='DETAILS' ? html.replace(/^<details[^>]*>/,tag=>tag.replace(/ open=""/,'')) : html;
+    }
+    function record(row) {
+        if (!current || !row.contains(current.body)) return;
+        const fold=current.fold;
+        if (fold && fold.open!==fold.node.open) {
+            fold.open=fold.node.open;
+            fold.reveal=fold.open ? performance.now() : null;
+            fold.node.style.removeProperty('--yw-reveal-delay');
+        }
+        for (const part of [current.fold,current.scene]) if (part && current.body.contains(part.node)) part.last=snapshot(part.node);
+    }
+    return {sync,record,reset};
+}
+
+// TT 2.5.1 invalidates block ownership on any outside mutation. Decorate a
+// completed V1210 fold inside the existing formatting hook, before sanitization.
+// Keep only the most recent fragment. Never parse or store the story body.
+let ywFoldFragment;
+function ywPreparedFold(html,context) {
+    const stream=ST_Script.streamingProcessor;
+    if ((!window.__TAURITAVERN__ && !power_user?.stream_fade_in) || !settings.enabled || !settings.yuwenStreamFold ||
+        context.isUser || context.isSystem || context.isReasoning || !stream || stream.isFinished ||
+        Number(stream.messageId)!==Number(context.messageId) || !html.includes('ywcot')) return html;
+    const message=ST_Script.chat?.[context.messageId];
+    if (!message || message.is_user || message.is_system) return html;
+    const start=html.search(/<details(?:\s+open(?:="")?)?\s+class="(?:custom-)?ywcot"\s+title="点开看思考过程"/i);
+    if (start<0 || /<(?:pre|code|script|textarea|iframe|details)\b/i.test(html.slice(0,start))) return html;
+    const until=html.indexOf('</details>',start);
+    if (until<0 || until-start>96000) return html;
+    const source=html.slice(start,until+10);
+    if (!source.includes('ywcot-b') || !source.includes('ywcot-t') ||
+        /<(?:script|iframe|textarea|object|embed|template|input|img|svg|video|audio|link|style|button)\b|<details\b[^>]*>[\s\S]*<details\b/i.test(source)) return html;
+    const branch={message,swipe:String(message.swipe_id??0)};
+    const key=[branch.swipe,settings.yuwenShowTokens,settings.yuwenShowFirstText,settings.yuwenShowLast,
+        t('yuwenFoldClose'),JSON.stringify(readYuwenTime(branch))].join('|');
+    if (ywFoldFragment?.stream!==stream || ywFoldFragment.source!==source || ywFoldFragment.key!==key || ywFoldFragment.message!==message) {
+        // Template contents remain inert. Host sanitization still runs afterwards.
+        const tpl=document.createElement('template');
+        tpl.innerHTML=source;
+        const fold=tpl.content.firstElementChild;
+        const title=fold?.querySelector(':scope > summary');
+        if (!title || tpl.content.childElementCount!==1 || !fold.matches('details.ywcot,details.custom-ywcot')) return html;
+        hideYuwenFoldEnvelope(fold);
+        ensureYwFoldFooter(fold);
+        if (YUWEN_METRIC_OPTIONS.some(([key])=>settings[key])) renderYuwenThinkingMetrics(branch,fold,title);
+        ywFoldFragment={stream,message,key,source,markup:fold.outerHTML};
+    }
+    return html.slice(0,start)+ywFoldFragment.markup+html.slice(until+10);
+}
+function ensureYwFoldFooter(fold) {
+    if (!fold.matches('.kimi-ywcot-enhanced,.custom-kimi-ywcot-enhanced')) fold.classList.add('kimi-ywcot-enhanced');
+    if (fold.querySelector(':scope > :is(.kimi-ywcot-end,.custom-kimi-ywcot-end)')) return;
+    const footer=document.createElement('div');
+    footer.className='kimi-ywcot-end';
+    const button=document.createElement('button');
+    button.type='button';
+    button.textContent=t('yuwenFoldClose');
+    footer.append(button);
+    fold.append(footer);
+}
+
 function installYuwenFoldFormatting() {
-    if (!window.__TAURITAVERN__) return;
     const formatter = window.SillyTavern?.getContext?.()?.messageFormatter;
     const stage = formatter?.stage?.AFTER_MARKDOWN;
     if (!stage || typeof formatter.addHook !== 'function' || yuwenFoldFormatters.has(formatter)) return;
@@ -18900,10 +19074,21 @@ function installYuwenFoldFormatting() {
             return state.open ? withoutOpen.replace(/^<details/i, '$& open') : withoutOpen;
         });
     }, { stage, order: formatter.order?.LATEST ?? 100 });
+    formatter.addHook((html,context)=>{
+        if (!settings.enabled || !settings.yuwenStreamFold || context.isUser || context.isSystem || context.isReasoning ||
+            !html.includes('ywcot')) return html;
+        // V1210's regex delimiters have finished their job. Keep their text,
+        // not the two comment nodes around escaped tags in the sanitized body.
+        if (html.includes('<!--YWCOT-->') && html.includes('title="点开看思考过程"')) {
+            html=html.replace(/(<div class="(?:custom-)?ywcot-b">)<!--YWCOT-->([\s\S]*?)<!--\/YWCOT-->(<\/div><\/details>)/g,
+                (_,open,content,close)=>open+content+close);
+        }
+        return ywPreparedFold(html,context);
+    },{stage,order:(formatter.order?.LATEST ?? 100)+1});
     yuwenFoldFormatters.add(formatter);
 }
 
-let stopYuwenStreamFold;
+let stopYuwenStreamFold, ywStreamReset;
 function syncYuwenStreamFold() {
     stopYuwenStreamFold?.();
     stopYuwenStreamFold = undefined;
@@ -18919,12 +19104,12 @@ function syncYuwenStreamFold() {
     const canFold = settings.enabled && settings.yuwenStreamFold;
     chat.classList.toggle('kimi-tt-ywcot-stable', !!canFold && !!window.__TAURITAVERN__);
     const canShowMetrics = settings.enabled && YUWEN_METRIC_OPTIONS.some(([key]) => settings[key]);
-    if (!canShowMetrics) chat.querySelectorAll('.kimi-ywcot-title-layout').forEach(restoreYuwenThinkingTitle);
+    if (!canShowMetrics) chat.querySelectorAll(':is(.kimi-ywcot-title-layout,.custom-kimi-ywcot-title-layout)').forEach(restoreYuwenThinkingTitle);
     if (!canFold) {
         yuwenFoldStates = new WeakMap();
-        chat.querySelectorAll('details.kimi-ywcot-enhanced').forEach(fold => {
-            fold.classList.remove('kimi-ywcot-enhanced');
-            fold.querySelector(':scope > .kimi-ywcot-end')?.remove();
+        chat.querySelectorAll('details:is(.kimi-ywcot-enhanced,.custom-kimi-ywcot-enhanced)').forEach(fold => {
+            fold.classList.remove('kimi-ywcot-enhanced','custom-kimi-ywcot-enhanced');
+            fold.querySelector(':scope > :is(.kimi-ywcot-end,.custom-kimi-ywcot-end)')?.remove();
         });
     }
     if (!settings.enabled) return;
@@ -18935,7 +19120,7 @@ function syncYuwenStreamFold() {
         document.head.appendChild(style);
     }
     if (canFold) installYuwenFoldFormatting();
-    const controlSelector = YUWEN_FOLD_SELECTOR + ' > summary, ' + YUWEN_FOLD_SELECTOR + ' > .kimi-ywcot-end button';
+    const controlSelector = YUWEN_FOLD_SELECTOR + ' > summary, ' + YUWEN_FOLD_SELECTOR + ' > :is(.kimi-ywcot-end,.custom-kimi-ywcot-end) button';
     const listeners = new AbortController();
     const options = { capture: true, signal: listeners.signal };
     let press;
@@ -18944,6 +19129,7 @@ function syncYuwenStreamFold() {
     function setExpanded(fold, open, fromFooter) {
         const branch = yuwenFoldBranch(fold.closest('.mes'));
         if (branch) yuwenFoldStates.set(branch.message, { swipe: branch.swipe, open });
+        fold.style.removeProperty('--yw-reveal-delay');
         fold.open = open;
         if (fromFooter) {
             const title = fold.querySelector(':scope > summary');
@@ -19001,31 +19187,26 @@ function syncYuwenStreamFold() {
             button.toggleAttribute('data-kimi-frontend-source', frontend);
         }
     }
+    const stable=createYwStreamHeadings();
+    ywStreamReset=stable.reset;
     function refreshRow(row) {
         applyYuwenFoldStyle(row);
+        const branch=yuwenFoldBranch(row);
+        stable.sync(row,branch);
         if (ttFrontend) row.querySelectorAll(sourceButton).forEach(markSourceButton);
         const fold = row.querySelector(YUWEN_FOLD_SELECTOR);
-        if (!fold) return;
+        if (!fold) { stable.record(row); return; }
         const title = fold.querySelector(':scope > summary');
         if (!title) return;
         hideYuwenFoldEnvelope(fold);
-        const branch = yuwenFoldBranch(row);
         if (canFold) {
             const state = branch && yuwenFoldStates.get(branch.message);
             if (state && state.swipe !== branch.swipe) yuwenFoldStates.delete(branch.message);
             if (state && state.swipe === branch.swipe && fold.open !== state.open) fold.open = state.open;
-            fold.classList.add('kimi-ywcot-enhanced');
-            if (!fold.querySelector(':scope > .kimi-ywcot-end')) {
-                const footer = document.createElement('div');
-                footer.className = 'kimi-ywcot-end';
-                const button = document.createElement('button');
-                button.type = 'button';
-                button.textContent = t('yuwenFoldClose');
-                footer.appendChild(button);
-                fold.appendChild(footer);
-            }
+            ensureYwFoldFooter(fold);
         }
         if (canShowMetrics) renderYuwenThinkingMetrics(branch, fold, title);
+        stable.record(row);
     }
     const observer = new MutationObserver(changes => {
         const rows = new Set();
@@ -19051,6 +19232,7 @@ function syncYuwenStreamFold() {
     observer.observe(chat, { childList: true, subtree: true, attributes: true, characterData: ttFrontend,
         attributeFilter: ttFrontend ? ['mesid', 'swipeid', 'open', 'data-kimi-frontend-source'] : ['mesid', 'swipeid', 'open'] });
     stopYuwenStreamFold = () => {
+        stable.reset(); ywStreamReset=undefined; ywFoldFragment=undefined;
         listeners.abort();
         observer.disconnect();
     };
@@ -21183,8 +21365,9 @@ function getYwUnifiedConsole() {
             checkbox.addEventListener('change', update);
             return () => { checkbox.removeEventListener('change', update); label.remove(); if (typeof actorMount === 'function') actorMount(); else if (actorMount?.cleanup) actorMount.cleanup(); else actorMount?.destroy?.(); };
         },
-        onOpenChange: (open, detail) => actor?.setPanelOpen(open, detail?.rect || center.getPanelRect?.()),
+        onOpenChange: (open, detail) => { if (open) { ywEnsureLegacyTheme(); if (detail?.page==='settings') ywGalleryStyles(); } actor?.setPanelOpen(open, detail?.rect || center.getPanelRect?.()); },
     });
+
     actor = createCompanion({ document, window, getSettings: () => settings, saveSettings: saveSettingsDebounced,
         onActivate: () => { if (center.isOpen()) center.close(); else center.open(); }, onStateChange: () => {
             const input = document.getElementById(extensionName + '_companion_enabled');
@@ -21227,6 +21410,9 @@ function bindYwUnifiedConsole(panelScope) {
         }
         if (typeof cleanup === 'function') cleanup();
     });
+    runtime.presets.refresh(); runtime.actor.refresh(); runtime.center.refresh();
+}
+function ywEnsureLegacyTheme() {
     if (!document.getElementById('ywcc-legacy-theme')) {
         const style = document.createElement('style'); style.id = 'ywcc-legacy-theme';
         const _cs0 = KIMI_SETTINGS_CSS.indexOf(':is(.yw-scene,' + '.custom-yw-scene) {');
@@ -21236,7 +21422,6 @@ function bindYwUnifiedConsole(panelScope) {
         style.textContent = _uiOnlyCss.replaceAll('#kimi_reasoning_injector_settings', '#ywcc-root');
         document.head.appendChild(style);
     }
-    runtime.presets.refresh(); runtime.actor.refresh(); runtime.center.refresh();
 }
 
 function initSettingsPanel() {
