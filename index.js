@@ -203,7 +203,7 @@ function ywEnsureSwipesFallback(message) {
 import { setTranslator } from "./locale-bridge.js?b=1.46.601";
 setTranslator(t);
 connectMessageHost(ST_Script);
-const PLUGIN_VERSION = '1.46.639';
+const PLUGIN_VERSION = '1.46.640';
 const { RegexProvider, runRegexScript } = ST_Regex;
 console.log("[余温工具箱] v" + PLUGIN_VERSION + " 已加载（中/英/韩；兼容 ST 1.13 起（1.13.0 / 1.13.5 / 1.14.0 / …/ 1.19 逐档实证可加载，见 W142）× 旧WebView；标签修复拆分 tag-fixer.js）");
 const extensionName = "kimi_reasoning_injector";
@@ -4269,8 +4269,13 @@ function editionForMessage(message) {
         if (saved && editionCache.get(message) !== pair) editionCache.set(message, pair);
         return pair;
     }
-    if (pendingEdition && ST_Script.chat?.at(-1) === message && pendingEdition.previous !== message) {
+    if (pendingEdition && !Object.hasOwn(pendingEdition,'branch') && ST_Script.chat?.at(-1) === message && pendingEdition.previous !== message) {
         editionCache.set(message, pendingEdition.pair);
+        return pendingEdition.pair;
+    }
+    if(pendingEdition?.previous===message && Object.hasOwn(pendingEdition,'branch') &&
+        pendingEdition.branch===message.swipe_id && ST_Script.chat?.at(-1)===message){
+        editionCache.set(message,pendingEdition.pair);
         return pendingEdition.pair;
     }
     // Unmarked history uses the original date, never the mutable text or current time.
@@ -6172,8 +6177,16 @@ function animateArt(root,mode='idle'){
 
  const entries=[],add=(slot,raw,kind)=>{
   if(!slot||!raw)return;
-  const box=document.createElement('span');box.className='yw-mini-'+kind;box.setAttribute('aria-hidden','true');box.innerHTML=raw.replaceAll('UID',uid+kind+'-');
-  slot.querySelector(':scope > .yw-mini-'+kind)?.remove();slot.classList.add('yw-has-'+kind);slot.prepend(box);entries.push(box);
+  const prior=slot.querySelector(':scope > .yw-mini-'+kind);
+  let box=prior;
+  if(!box || ywEarlyMarkup.get(box)!==raw || !box.firstElementChild){
+   box=document.createElement('span');box.className='yw-mini-'+kind;box.setAttribute('aria-hidden','true');
+   box.innerHTML=raw.replaceAll('UID',uid+kind+'-');
+   prior?.remove();slot.prepend(box);
+  }else{
+   ywEarlyMarkup.delete(box);delete box.dataset.ywEarly;
+  }
+  slot.classList.add('yw-has-'+kind);entries.push(box);
   signal.addEventListener('abort',()=>{box.remove();slot.classList.remove('yw-has-'+kind)},{once:true});
  };
  const scene=ywSceneSlots(body,sceneTheme,images,add);
@@ -6466,10 +6479,19 @@ if (event_types.GENERATION_STARTED) eventSource.on(event_types.GENERATION_STARTE
     ywCancelCardRefresh();
     ywClearStaged();
     ywDropUpcoming();
-    if (!['normal', 'regenerate', 'group_chat'].includes(type || 'normal')) return;
+    if (!['normal','regenerate','group_chat','swipe','continue'].includes(type || 'normal')) return;
     if (randomEditionsEnabled()) {
         const previous = ST_Script.chat?.at(-1);
-        pendingEdition = {previous, pair: drawEdition(null)};
+        if ((type==='swipe'||type==='continue') && acceptsEdition(previous)) {
+            // ST reuses the message object for a new swipe. Pick before the
+            // first heading and leave saved branches and explicit mixes intact.
+            const info=previous.swipe_info?.[previous.swipe_id ?? 0]?.extra;
+            const pinned=previous.extra?.[editionField] || info?.[editionField] ||
+                previous.extra?.yuwen_mix || info?.yuwen_mix;
+            const pair=type==='swipe' && !pinned ? drawEdition(previous) : editionForMessage(previous);
+            editionCache.set(previous,pair);
+            pendingEdition={previous,pair,branch:previous.swipe_id};
+        } else pendingEdition = {previous, pair: drawEdition(null)};
     }
     const upcoming=pendingEdition?.pair?.theme ?? chapterByKey.get(settings.chapterTheme)?.theme;
     ywPrepareUpcoming(upcoming);
@@ -6479,7 +6501,7 @@ if (event_types.GENERATION_STARTED) eventSource.on(event_types.GENERATION_STARTE
 for (const type of [event_types.CHAT_CHANGED, event_types.GENERATION_ENDED, event_types.GENERATION_STOPPED]) {
     if (type) eventSource.on(type, () => {
         pendingEdition = undefined;
-        ywCancelFinish();
+        ywCancelFinish(type===event_types.GENERATION_ENDED);
         ywStreamReset?.(); ywFoldFragment=undefined; ywHeaderMemo=undefined;
         if (type!==event_types.GENERATION_ENDED) ywClearStaged();
         else if (ywStagedDrawing) {
@@ -6554,12 +6576,13 @@ if (event_types.MESSAGE_RECEIVED) eventSource.on(event_types.MESSAGE_RECEIVED, i
     if (!randomEditionsEnabled()) return;
     const message = ST_Script.chat?.[id];
     if (!acceptsEdition(message) || !message.mes?.trim()) return;
-    const marked = message.extra?.[editionField] ?? message.swipe_info?.[message.swipe_id ?? 0]?.extra?.[editionField];
-    const receivedWithoutStart = !pendingEdition && !chapterByKey.has(marked) && message === newestEditionMessage();
-    const pair = receivedWithoutStart ? drawEdition(message) : editionForMessage(message);
-    const repaint = receivedWithoutStart && editionCache.has(message) && editionCache.get(message) !== pair;
-    rememberEdition(message, pair);
-    if (repaint) repaintEdition(message);
+    // The final frame commits the actual displayed pair. Never roll again
+    // when a missing start event or early stop left only the render cache.
+    const info=message.swipe_info?.[message.swipe_id ?? 0]?.extra;
+    const known=pendingEdition || editionCache.has(message) || message.extra?.[editionField] ||
+        info?.[editionField] || message.extra?.yuwen_mix || info?.yuwen_mix;
+    const pair=!known && message===newestEditionMessage() ? drawEdition(message) : editionForMessage(message);
+    if(pair)rememberEdition(message,pair);
     pendingEdition = undefined;
     refreshEditionPicker?.();
 });
@@ -14754,13 +14777,14 @@ let ywObserverChat, ywObserverMode, ywFoldMutations;
 // Observe only direct child lists along the mount path. Keep the surviving
 // ancestors subscribed if the host removes and reinserts #chat in separate tasks.
 let ywRootObserver,ywRootParent,ywFinishing,ywEarlyHead;
+const ywEarlyMarkup=new WeakMap();
 function ywClearEarlyHead(keepNodes = false) {
     const task = ywEarlyHead;
     if (!task) return;
     ywEarlyHead = undefined;
     task.aborted = true;
     if (task.slotObserver) { task.slotObserver.disconnect(); task.slotObserver = null; }
-    task.watchedSlots?.clear();
+    task.slots.clear();
     if (task.demand) { ywDone(task.demand); task.demand = null; }
     if (task.owner) { ywRelease(task.owner); task.owner = null; }
     if (!keepNodes && task.nodes) {
@@ -14808,36 +14832,10 @@ function ywEnsureEarlyHeadArt(body, message, stream, id) {
         const curSummary = body.querySelector('details:is(.ywcot,.custom-ywcot)>summary');
         const curSceneEl = body.querySelector('.yw-scene,.custom-yw-scene,.yw-front,.custom-yw-front,.yw-volume,.custom-yw-volume');
         let mutated = false;
-        const watchSlot = (slot, kind) => {
-            if (!task.slotObserver && typeof MutationObserver === 'function') {
-                task.slotObserver = new MutationObserver((recs) => {
-                    if (task.aborted || ywEarlyHead !== task || !body.isConnected || chapterViews.has(body)) return;
-                    const live = ST_Script.streamingProcessor;
-                    if (live !== stream || live?.isFinished !== false) return;
-                    let fixed = false;
-                    for (const rec of recs) {
-                        const s = rec.target;
-                        const kinds = task.watchedSlots?.get(s);
-                        if (!kinds || !s.isConnected) continue;
-                        for (const k of kinds) {
-                            if (s.querySelector(':scope > .yw-mini-' + k) && !s.classList.contains('yw-has-' + k)) {
-                                s.classList.add('yw-has-' + k);
-                                fixed = true;
-                            }
-                        }
-                    }
-                    if (fixed) ywStreamRecordHead?.(row);
-                });
-            }
-            if (!task.slotObserver) return;
-            let kinds = task.watchedSlots.get(slot);
-            if (!kinds) {
-                kinds = new Set();
-                task.watchedSlots.set(slot, kinds);
-                task.slotObserver.observe(slot, { attributes: true, attributeFilter: ['class'] });
-            }
-            kinds.add(kind);
-        };
+        // Observe only current slots and their own artwork. Drop detached
+        // headings on replacement instead of retaining every streamed chunk.
+        const slots=new Map();
+        const watchSlot=(slot,kind)=>slots.set(kind,slot);
         const place = (slot, raw, kind) => {
             if (!slot || !raw) return;
             let box = task.nodes.get(kind);
@@ -14851,7 +14849,9 @@ function ywEnsureEarlyHeadArt(body, message, stream, id) {
                 box.dataset.ywEarly = '1';
                 box.setAttribute('aria-hidden', 'true');
                 box.innerHTML = raw.replaceAll('UID', task.uid + kind + '-');
+                ywEarlyMarkup.set(box,raw);
                 task.nodes.set(kind, box);
+                task.roots.set(kind,Array.from(box.childNodes));
             }
             delete box.dataset.ywDisposed;
             const existing = slot.querySelector(':scope > .yw-mini-' + kind);
@@ -14868,6 +14868,33 @@ function ywEnsureEarlyHeadArt(body, message, stream, id) {
         const foldImages = foldTheme && bookPrints[foldTheme.id];
         if (curSceneEl && sceneTheme) ywSceneSlots(body, sceneTheme, images, place);
         if (foldImages && curSummary) place(curSummary, foldImages.symbol, 'symbol');
+        if(slots.size!==task.slots.size || [...slots].some(([k,s])=>task.slots.get(k)!==s)){
+            task.slotObserver?.disconnect();
+            task.slots=slots;
+            if(!task.slotObserver)task.slotObserver=new MutationObserver(()=>{
+                if(task.aborted || task!==ywEarlyHead || !body.isConnected || chapterViews.has(body) ||
+                    ST_Script.streamingProcessor!==stream || stream.isFinished!==false ||
+                    ST_Script.chat?.[id]!==message || message.swipe_id!==swipe ||
+                    row.getAttribute('mesid')!==String(id))return;
+                let changed=false;
+                for(const [k,s] of task.slots){
+                    const node=task.nodes.get(k);
+                    if(!body.contains(s) || node.parentElement!==s)continue;
+                    if(!s.classList.contains('yw-has-'+k)){s.classList.add('yw-has-'+k);changed=true;}
+                    if(!node.classList.contains('yw-mini-'+k)){node.classList.add('yw-mini-'+k);changed=true;}
+                    const roots=task.roots.get(k);
+                    if(roots.length && !node.firstElementChild && roots.every(n=>!n.isConnected)){
+                        node.replaceChildren(...roots);
+                        changed=true;
+                    }
+                }
+                if(changed)ywStreamRecordHead?.(row);
+            });
+            for(const [k,s] of slots){
+                task.slotObserver.observe(s,{attributes:true,attributeFilter:['class']});
+                task.slotObserver.observe(task.nodes.get(k),{childList:true,attributes:true,attributeFilter:['class']});
+            }
+        }
         if (mutated) {
             applyYuwenFoldStyle(row);
             ywStreamRecordHead?.(row);
@@ -14886,7 +14913,7 @@ function ywEnsureEarlyHeadArt(body, message, stream, id) {
     const demand = {};
     const task = ywEarlyHead = {
         stream, body, message, swipe, id, key, uid,
-        owner, demand, nodes: new Map(), watchedSlots: new Map(), slotObserver: null, ready: false, aborted: false,
+        owner, demand, nodes: new Map(), slots: new Map(), roots:new Map(), slotObserver: null, ready: false, aborted: false,
     };
 
     const commit = () => {
