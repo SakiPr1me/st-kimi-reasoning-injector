@@ -203,7 +203,7 @@ function ywEnsureSwipesFallback(message) {
 import { setTranslator } from "./locale-bridge.js?b=1.46.601";
 setTranslator(t);
 connectMessageHost(ST_Script);
-const PLUGIN_VERSION = '1.46.640';
+const PLUGIN_VERSION = '1.46.641';
 const { RegexProvider, runRegexScript } = ST_Regex;
 console.log("[余温工具箱] v" + PLUGIN_VERSION + " 已加载（中/英/韩；兼容 ST 1.13 起（1.13.0 / 1.13.5 / 1.14.0 / …/ 1.19 逐档实证可加载，见 W142）× 旧WebView；标签修复拆分 tag-fixer.js）");
 const extensionName = "kimi_reasoning_injector";
@@ -13283,10 +13283,10 @@ function ywBindLifecycle(chat){
     }
     connectChatObserver();
 }
+let ywPendingLife=false,ywLateLife=0;
 for(const type of new Set([event_types.OAI_PRESET_CHANGED_AFTER,event_types.PRESET_CHANGED,event_types.CHAT_CHANGED,event_types.APP_READY].filter(Boolean)))
     eventSource.on(type,()=>ywQueueLifecycle(type));
 
-let ywPendingLife=false,ywLateLife=0;
 function ywQueueLifecycle(type){
     clearTimeout(ywLateLife);
     if(!ywPendingLife){
