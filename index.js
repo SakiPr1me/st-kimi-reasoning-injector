@@ -201,7 +201,7 @@ function ywEnsureSwipesFallback(message) {
 
 import { setTranslator } from "./locale-bridge.js?b=1.46.601";
 setTranslator(t);
-const PLUGIN_VERSION = '1.46.630';
+const PLUGIN_VERSION = '1.46.631';
 const { RegexProvider, runRegexScript } = ST_Regex;
 console.log("[余温工具箱] v" + PLUGIN_VERSION + " 已加载（中/英/韩；兼容 ST 1.13 起（1.13.0 / 1.13.5 / 1.14.0 / …/ 1.19 逐档实证可加载，见 W142）× 旧WebView；标签修复拆分 tag-fixer.js）");
 const extensionName = "kimi_reasoning_injector";
@@ -1475,8 +1475,8 @@ function applyTtVertexThinkingLevel(request, level) {
         if (!isMap(config) || (config.thinkingConfig != null && !isMap(config.thinkingConfig))) return;
 
         const thinkingConfig = {
-            includeThoughts: request.include_reasoning === true,
             ...config.thinkingConfig,
+            includeThoughts: false,
             thinkingLevel: level,
         };
         delete thinkingConfig.thinkingBudget;  
@@ -1503,8 +1503,14 @@ function applyCustomGeminiThinkingLevel(request, level) {
     }
 }
 
+const YW_GEMINI_SHORT_THINK_PROMPT = '内部隐式思考只需用一句话确认即可立即结束，不要在内部展开剧情推演；所有剧情规划、人物心理与细节检查，必须全部放在正式回复开头的 <yuwen> 内完整写出。';
+
 function onSettingsReady(generateData) {
     if (settings.enabled === true && generateData) {
+        const model = String(generateData.model ?? '');
+        if (isGeminiModelName(model)) {
+            generateData.include_reasoning = false;
+        }
         const levels = ywGeminiThinkingLevels(generateData.chat_completion_source, generateData.model, generateData.custom_api_format);
         const level = ywGeminiEffectiveLevel(levels);
         const source = generateData.chat_completion_source;
@@ -1513,13 +1519,11 @@ function onSettingsReady(generateData) {
         } else if (level !== 'DEFAULT' && !['vertexai', 'makersuite'].includes(source)) {
             generateData.reasoning_effort = level.toLowerCase();
         } else if (level !== 'DEFAULT') {
-             
-            const model = String(generateData.model);
             if (/^gemini-2\.5-/i.test(model)) generateData.reasoning_effort = level === 'HIGH' ? 'max' : level.toLowerCase();
             else {
                 generateData.reasoning_effort = level === 'MINIMAL' ? 'min' : level.toLowerCase();
                 generateData.yw_gemini_thinking_level = level;
-                if (generateData.chat_completion_source === 'vertexai' && /^gemini-4-carbon(?:-|$)/i.test(model)
+                if (generateData.chat_completion_source === 'vertexai' && /^gemini-4-(?:carbon|argon|neon|hydrogen)(?:-|$)/i.test(model)
                     && typeof window !== 'undefined' && window.__TAURITAVERN__) {
                     applyTtVertexThinkingLevel(generateData, level);
                 }
@@ -2316,6 +2320,19 @@ function applyRequestInjections(bodyObj) {
         const isGemini = isGeminiModelName(modelName);
         const isDeepSeek = !isGemini && modelName.includes('deepseek');
         const isKimi = !isGemini && modelName.includes('kimi');
+
+        if (settings.enabled && isGemini) {
+            if (bodyObj.include_reasoning !== false) {
+                bodyObj.include_reasoning = false;
+                changed = true;
+            }
+            if (msgs && msgs.length
+                && msgs.some(m => typeof m?.content === 'string' && m.content.includes('<yuwen>'))
+                && !msgs.some(m => typeof m?.content === 'string' && m.content.includes(YW_GEMINI_SHORT_THINK_PROMPT))) {
+                msgs.unshift({ role: 'system', content: YW_GEMINI_SHORT_THINK_PROMPT });
+                changed = true;
+            }
+        }
 
          
         try {
