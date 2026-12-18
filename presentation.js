@@ -1,5 +1,5 @@
 // V1210 display only. No prompt hooks, no preset writes, no global prototype changes.
-import { encodeNativePayload, decodeNativePayload } from './native-panels.js?b=1.46.621';
+import { encodeNativePayload, decodeNativePayload } from './native-panels.js?b=1.46.622';
 
 const signatures=new Map([
     [
@@ -115,7 +115,13 @@ export function installDisplayPass(formatter,{active,presetRules,digest,keepFold
 const escapeText=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
 const names={标题:'title',题目:'title',题名:'title',日期:'date',时间:'time',时刻:'time',地点:'place',位置:'place',场所:'place',天气:'weather',气候:'weather',题记:'verse',引语:'verse',引言:'verse',题词:'verse'};
 function parseScene(raw) {
-    const fields=Array.from(raw.matchAll(/(?:^|[\s|；])(?:[ \t]*)(标题|题目|题名|日期|时间|时刻|地点|位置|场所|天气|气候|题记|引语|引言|题词|title|date|time|place|weather|verse)\s*[:：][ \t]*/gi));
+    const lineRx=/(?:^|\r?\n|[|；])[ \t]*(标题|题目|题名|日期|时间|时刻|地点|位置|场所|天气|气候|题记|引语|引言|题词|title|date|time|place|weather|verse)\s*[:：][ \t]*/gi;
+    const looseRx=/(?:^|[\s|；])(?:[ \t]*)(标题|题目|题名|日期|时间|时刻|地点|位置|场所|天气|气候|题记|引语|引言|题词|title|date|time|place|weather|verse)\s*[:：][ \t]*/gi;
+    let fields=Array.from(raw.matchAll(lineRx));
+    if (fields.length<=1 && !/\r?\n/.test(raw.trim())) {
+        const loose=Array.from(raw.matchAll(looseRx));
+        if (loose.length>fields.length) fields=loose;
+    }
     if (!fields.length || raw.slice(0,fields[0].index).trim()) return;
     const out={};
     for (const [i,m] of fields.entries()) {

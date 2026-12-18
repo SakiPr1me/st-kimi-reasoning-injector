@@ -1,5 +1,5 @@
-import { recoverOfficial, installDisplayPass, directDisplay, extraPage, bindExtraPages } from './presentation.js?b=1.46.621';
-import { preparePanelStyles, decodeNativePayload, refreshPanelTypography, buildNativeMountHtml, formatPanelBlocks, createPanelHost, mountNativePanels, releaseClosedPanels } from './native-panels.js?b=1.46.621';
+import { recoverOfficial, installDisplayPass, directDisplay, extraPage, bindExtraPages } from './presentation.js?b=1.46.622';
+import { preparePanelStyles, decodeNativePayload, refreshPanelTypography, buildNativeMountHtml, formatPanelBlocks, createPanelHost, mountNativePanels, releaseClosedPanels } from './native-panels.js?b=1.46.622';
 import { extension_settings } from "../../../extensions.js";
 import { canUseVertexSupportRequest, vertexSupportHealth, vertexSupportGenerate, loadVertexInstallers } from "./yuwen-vertex-ui.js?b=v1.46.598";
 import { saveSettings, saveSettingsDebounced, substituteParams, eventSource, event_types, messageFormatting, stopGeneration, Generate, getRequestHeaders, is_send_press, saveChatConditional, appendMediaToMessage, addCopyToCodeBlocks, extractMessageBias, removeMacros, showSwipeButtons } from "../../../../script.js";
@@ -200,7 +200,7 @@ function ywEnsureSwipesFallback(message) {
 
 import { setTranslator } from "./locale-bridge.js?b=1.46.601";
 setTranslator(t);
-const PLUGIN_VERSION = '1.46.621';
+const PLUGIN_VERSION = '1.46.622';
 const { RegexProvider, runRegexScript } = ST_Regex;
 console.log("[余温工具箱] v" + PLUGIN_VERSION + " 已加载（中/英/韩；兼容 ST 1.13 起（1.13.0 / 1.13.5 / 1.14.0 / …/ 1.19 逐档实证可加载，见 W142）× 旧WebView；标签修复拆分 tag-fixer.js）");
 const extensionName = "kimi_reasoning_injector";
@@ -5190,48 +5190,100 @@ function paintChapter(body, finished = false) {
     const panels = Array.from(body.querySelectorAll(chapterSelector)).filter(d => !d.closest(STORY_CONTENT_EXCLUDE));
     const stream = ST_Script.streamingProcessor;
     const isStreamingMsg = !finished && stream?.isFinished === false && Number(id) === Number(stream.messageId);
-    if (!scenePrintInstalled && !isStreamingMsg && !panels.length && settings.nativePanels !== false && typeof Element.prototype.attachShadow === 'function') {
+    if (!scenePrintInstalled && !isStreamingMsg && settings.nativePanels !== false && typeof Element.prototype.attachShadow === 'function') {
         const legacyRaw = message.extra?.display_text ?? message.mes ?? '';
-        const legacyPanels = [];
-        formatPanelBlocks(legacyRaw, {
-            native: true, official: true, streaming: false, template: ywTemplateAt,
-            known: sample => chapterTemplates.has(chapterStamp(sample)) || /<textarea id="raw-data" style="display:none;"><\/textarea>/i.test(sample),
-            render: (kind, raw, page) => {
-                const mk = ywPanelMarkup(kind, raw, message, page);
-                if (mk) legacyPanels.push(mk);
-                return mk;
+        const needPanels = !panels.length;
+        const needScene = /<scene\b/i.test(legacyRaw) && !body.querySelector('.yw-scene,.custom-yw-scene,.yw-volume,.custom-yw-volume,.yw-front,.custom-yw-front');
+        if (needPanels || needScene) {
+            const legacyPanels = [];
+            if (needPanels) {
+                formatPanelBlocks(legacyRaw, {
+                    native: true, official: true, streaming: false, template: ywTemplateAt,
+                    known: sample => chapterTemplates.has(chapterStamp(sample)) || /<textarea id="raw-data" style="display:none;"><\/textarea>/i.test(sample),
+                    render: (kind, raw, page) => {
+                        const mk = ywPanelMarkup(kind, raw, message, page);
+                        if (mk) legacyPanels.push(mk);
+                        return mk;
+                    }
+                });
             }
-        });
-        const escLegacy = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-        directDisplay(legacyRaw, {
-            play: (tag, title, content) => {
-                const bodyHtml = /^\s*<div class="yw-extra-host"/.test(content)
-                    ? content
-                    : content.split(/\r?\n{2,}/).map(p => '<p>' + escLegacy(p.trim()).replace(/\r?\n/g, '<br>') + '</p>').join('');
-                const mk = chapterPlay(tag, title, bodyHtml);
-                if (mk) legacyPanels.push(mk);
-                return mk;
-            },
-            scene: () => null,
-            streaming: false,
-            fold: false,
-            autoFold: false,
-        });
-        if (legacyPanels.length) {
-            body.querySelectorAll('details[id="danmaku-details"],details[id="advance-details"],details[id="events-details"],details[id="summary-details"],details[id="extra-details"],details[id="theater-details"]').forEach(d => {
-                if (!d.classList.contains('yw-end') && !d.classList.contains('yw-play') && !d.closest(STORY_CONTENT_EXCLUDE)) d.remove();
+            const escLegacy = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+            let legacySceneHtml = '';
+            const sceneChoice = editionForMessage(message)?.scene ?? settings.sceneStyle;
+            directDisplay(legacyRaw, {
+                play: (tag, title, content) => {
+                    if (!needPanels) return '';
+                    const bodyHtml = /^\s*<div class="yw-extra-host"/.test(content)
+                        ? content
+                        : content.split(/\r?\n{2,}/).map(p => '<p>' + escLegacy(p.trim()).replace(/\r?\n/g, '<br>') + '</p>').join('');
+                    const mk = chapterPlay(tag, title, bodyHtml);
+                    if (mk) legacyPanels.push(mk);
+                    return mk;
+                },
+                scene: fields => {
+                    if (!needScene || legacySceneHtml || sceneChoice === 'preset' || !Object.hasOwn(sceneStyles, sceneChoice)) return null;
+                    const parts = ['date','time','place','weather'].map(k => fields[k] || '');
+                    legacySceneHtml = ywComposeScene(sceneChoice, fields.title || '', fields.verse || '', parts);
+                    return legacySceneHtml;
+                },
+                streaming: false,
+                fold: false,
+                autoFold: false,
             });
-            body.querySelectorAll('danmaku,choice,todo,remind,events,zy,extra,small_theater_1,small_theater_2').forEach(node => {
-                if (node.closest(STORY_CONTENT_EXCLUDE) || node.closest('.yw-end,.yw-play,.yw-folio,.yw-stage')) return;
-                const parent = node.parentElement;
-                node.remove();
-                if (parent && parent.tagName === 'P' && !parent.textContent.trim() && !parent.firstElementChild) parent.remove();
-            });
-            const tmp = document.createElement('div');
-            tmp.innerHTML = legacyPanels.join('\n');
-            for (const el of Array.from(tmp.querySelectorAll(chapterSelector))) {
-                body.append(el);
-                panels.push(el);
+            if (legacySceneHtml) {
+                const tmpScene = document.createElement('div');
+                tmpScene.innerHTML = legacySceneHtml;
+                const sceneNode = tmpScene.firstElementChild;
+                if (sceneNode) {
+                    const centers = Array.from(body.querySelectorAll('center')).filter(c => c.querySelector('h3') && !c.closest(STORY_CONTENT_EXCLUDE));
+                    const oldCenter = centers[0];
+                    if (oldCenter) {
+                        let host = oldCenter;
+                        while (host.parentElement && host.parentElement !== body) host = host.parentElement;
+                        const prev = host.previousElementSibling;
+                        if (prev && prev.tagName === 'BR') prev.remove();
+                        const toRemove = [host];
+                        let sib = host.nextElementSibling;
+                        for (let k = 0; k < 3 && sib && sib.tagName === 'DIV'; k++) {
+                            toRemove.push(sib);
+                            sib = sib.nextElementSibling;
+                        }
+                        host.before(sceneNode);
+                        toRemove.forEach(n => n.remove());
+                    } else {
+                        const rawSceneEl = Array.from(body.querySelectorAll('scene')).find(s => !s.closest(STORY_CONTENT_EXCLUDE));
+                        if (rawSceneEl) {
+                            let host = rawSceneEl;
+                            while (host.parentElement && host.parentElement !== body) host = host.parentElement;
+                            host.before(sceneNode);
+                            rawSceneEl.remove();
+                            if (host !== rawSceneEl && host.tagName === 'P' && !host.textContent.trim() && !host.firstElementChild) host.remove();
+                        } else {
+                            const firstContent = Array.from(body.querySelectorAll('content')).find(c => !c.closest(STORY_CONTENT_EXCLUDE));
+                            let anchorEl = firstContent;
+                            while (anchorEl && anchorEl.parentElement && anchorEl.parentElement !== body) anchorEl = anchorEl.parentElement;
+                            if (anchorEl && anchorEl.parentElement === body) anchorEl.before(sceneNode);
+                            else body.prepend(sceneNode);
+                        }
+                    }
+                }
+            }
+            if (legacyPanels.length) {
+                body.querySelectorAll('details[id="danmaku-details"],details[id="advance-details"],details[id="events-details"],details[id="summary-details"],details[id="extra-details"],details[id="theater-details"]').forEach(d => {
+                    if (!d.classList.contains('yw-end') && !d.classList.contains('yw-play') && !d.closest(STORY_CONTENT_EXCLUDE)) d.remove();
+                });
+                body.querySelectorAll('danmaku,choice,todo,remind,events,zy,extra,small_theater_1,small_theater_2').forEach(node => {
+                    if (node.closest(STORY_CONTENT_EXCLUDE) || node.closest('.yw-end,.yw-play,.yw-folio,.yw-stage')) return;
+                    const parent = node.parentElement;
+                    node.remove();
+                    if (parent && parent.tagName === 'P' && !parent.textContent.trim() && !parent.firstElementChild) parent.remove();
+                });
+                const tmp = document.createElement('div');
+                tmp.innerHTML = legacyPanels.join('\n');
+                for (const el of Array.from(tmp.querySelectorAll(chapterSelector))) {
+                    body.append(el);
+                    panels.push(el);
+                }
             }
         }
     }
