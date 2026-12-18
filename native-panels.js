@@ -269,7 +269,7 @@ const moduleNames = {danmaku:'danmaku', choice:'advance', todo:'advance', remind
 // Walk the input once, skipping entire opaque regions. Never concatenate across
 // intervening prose. V1210's greedy advance capture can itself contain prose.
 function* blocks(text, template) {
-    const token = /^(?:[ \t]*)(\x60{3,}|~{3,})[^\n]*|(\x60+)|<!--|<(style|details|pre|code|script|textarea|iframe|template|html|think|thinking|reasoning|yuwen|extra|critique|small_theater_[12]|content|div|section|article|svg)\b[^>]*>|<(Danmaku|choice|todo|remind|Events|zy)>/gim;
+    const token = /^(?:[ \t]*)(\x60{3,}|~{3,})[^\n]*|(\x60+)|<!--YWCOT-->|<!--|<(style|details|pre|code|script|textarea|iframe|template|html|think|thinking|reasoning|yuwen|extra|critique|small_theater_[12]|content|div|section|article|svg)\b[^>]*>|<(Danmaku|choice|todo|remind|Events|zy)\b[^>]*>/gim;
     let m;
     while ((m = token.exec(text))) {
         const at = m.index;
@@ -278,8 +278,8 @@ function* blocks(text, template) {
             end.lastIndex = token.lastIndex;
             if (!end.exec(text)) break;
             token.lastIndex = end.lastIndex;
-        } else if (m[2] || m[0] === '<!--') {
-            const close = m[2] || '-->';
+        } else if (m[2] || m[0].startsWith('<!--')) {
+            const close = m[2] || (m[0].toUpperCase() === '<!--YWCOT-->' ? '<!--/YWCOT-->' : '-->');
             const end = text.indexOf(close,token.lastIndex);
             if (end >= 0) token.lastIndex = end + close.length;
             else if (!m[2]) break;
@@ -301,11 +301,18 @@ function* blocks(text, template) {
             tags.lastIndex = token.lastIndex;
             let depth=1, tag;
             while (depth && (tag=tags.exec(text))) depth += tag[1] ? -1 : 1;
-            if (!depth) token.lastIndex = tags.lastIndex;
-            else if (name!=='content') break;
+            if (name==='div' || name==='section' || name==='article') {
+                const slice = depth ? text.slice(token.lastIndex) : text.slice(token.lastIndex, tags.lastIndex);
+                if (!depth && !/<(?:Danmaku|choice|todo|remind|Events|zy)\b/i.test(slice)) token.lastIndex = tags.lastIndex;
+            } else if (name==='content') {
+                if (!depth && !/<(?:Danmaku|choice|todo|remind|Events|zy)\b/i.test(text.slice(token.lastIndex, tags.lastIndex))) token.lastIndex = tags.lastIndex;
+            } else {
+                if (!depth) token.lastIndex = tags.lastIndex;
+                else break;
+            }
         } else {
             const name=m[4].toLowerCase(), kind=moduleNames[name];
-            const end = new RegExp('</'+name+'>','ig');
+            const end = new RegExp('</'+name+'\\s*>','ig');
             end.lastIndex=token.lastIndex;
             const close=end.exec(text);
             if (!close) {
@@ -339,12 +346,21 @@ function groupAdvance(items,text) {
 
 function supported(kind,raw) {
     if (/<(?:!doctype|html|script|iframe|style|textarea|details|template)\b/i.test(raw)) return false;
-    if (kind==='events') return !raw.trim() || /<I>\s*<S>[01]<\/S>\s*<H>/i.test(raw);
+    if (kind==='events') {
+        const clean = raw.trim();
+        if (!clean || /<I>\s*<S>[01]<\/S>\s*<H>/i.test(clean)) return true;
+        return !/<[a-z][\w:-]*\b/i.test(clean);
+    }
     if (kind!=='advance') return true;
-    return [...raw.matchAll(/<(choice|todo|remind)>([\s\S]*?)<\/\1>/gi)].every(([,name,value]) =>
-        !value.trim() || (name.toLowerCase()==='choice' ?
-            value.trim().split(/\r?\n/).every(line => !line.trim() || /^\s*(?:局势[：:]|-\s*\[[^\]]+\][：:])/.test(line)) :
-            /<R>\s*<(?:S|B)>/i.test(value)));
+    const optLike = /^\s*(?:局势[：:]|(?:[-*•]|\d+[.、)])?\s*[\[\【][^\]\】]+[\]\】]\s*[：:])/;
+    return [...raw.matchAll(/<(choice|todo|remind)\b[^>]*>([\s\S]*?)<\/\1\s*>/gi)].every(([,name,value]) => {
+        const clean = value.trim();
+        if (!clean) return true;
+        if (name.toLowerCase()==='choice') {
+            return clean.split(/\r?\n/).some(line => optLike.test(line)) || !/<[a-z][\w:-]*\b/i.test(clean);
+        }
+        return /<R>\s*<(?:S|B)>/i.test(clean) || !/<[a-z][\w:-]*\b/i.test(clean);
+    });
 }
 
 export function formatPanelBlocks(text, options) {
@@ -352,9 +368,11 @@ export function formatPanelBlocks(text, options) {
     const items=groupAdvance(blocks(text,template),text);
     const trusted=new Set(items.filter(x=>x.page && known(x.sample)));
     // A lone generic choice in a foreign card is not proof of a Yuwen preset.
-    const protocol=official || trusted.size || new Set(items.map(x=>x.kind)).size===4 || (/<\/content>/i.test(text) &&
-        (items.some(x=>x.kind==='danmaku' && x.raw?.includes('✦')) ||
-        new Set(items.map(x=>x.kind)).size>=2 || items.some(x=>x.raw && /<R>\s*<S>|<I>\s*<S>/i.test(x.raw))));
+    const distinctKinds = new Set(items.map(x=>x.kind));
+    const protocol=official || trusted.size || distinctKinds.size>=3 ||
+        (distinctKinds.has('danmaku') && (distinctKinds.has('advance') || distinctKinds.has('events') || distinctKinds.has('summary'))) ||
+        (/<\/content>/i.test(text) && (items.some(x=>x.kind==='danmaku' && x.raw?.includes('✦')) ||
+        distinctKinds.size>=2 || items.some(x=>x.raw && /<R>\s*<S>|<I>\s*<S>/i.test(x.raw))));
     let result='', cursor=0;
     for (const item of items) {
         const {kind,at,end,raw,page}=item;
@@ -598,7 +616,7 @@ function renderEvents(root, shadow, rawText, host) {
 function renderAdvance(root, shadow, rawText, host) {
     let raw = unescapeEntities(rawText)
         .replace(/(^|\r?\n)(\s*-\s*\[)NSFW[^\]]*(\][：:])/gi, '$1$2NSFW$3')
-        .replace(/<\/?choice>/gi, '\n')
+        .replace(/<\/?choice\b[^>]*>/gi, '\n')
         .trim();
 
     const stage = document.createElement('div');
@@ -614,7 +632,7 @@ function renderAdvance(root, shadow, rawText, host) {
 
     const optWrapper = document.createElement('div');
     optWrapper.className = 'opt-wrapper';
-    const optRgx = /^\s*-\s*\[([^\]]+)\][：:]\s*(.+)/;
+    const optRgx = /^\s*(?:[-*•]|\d+[.、)])?\s*[\[\【]([^\]\】]+)[\]\】]\s*[：:]\s*(.+)/;
     for (const line of raw.split(/\r?\n/)) {
         const m = line.match(optRgx);
         if (!m) continue;
@@ -644,8 +662,8 @@ function renderAdvance(root, shadow, rawText, host) {
     }
     stage.appendChild(optWrapper);
 
-    const todoBlock = (raw.match(/<todo>([\s\S]*?)<\/todo>/i) || [])[1] || '';
-    const remindBlock = (raw.match(/<remind>([\s\S]*?)<\/remind>/i) || [])[1] || '';
+    const todoBlock = (raw.match(/<todo\b[^>]*>([\s\S]*?)<\/todo\s*>/i) || [])[1] || '';
+    const remindBlock = (raw.match(/<remind\b[^>]*>([\s\S]*?)<\/remind\s*>/i) || [])[1] || '';
     const hasTodo = /<R>/i.test(todoBlock);
     const hasRemind = /<R>/i.test(remindBlock);
 

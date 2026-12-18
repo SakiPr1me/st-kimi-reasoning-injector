@@ -1,5 +1,5 @@
 // V1210 display only. No prompt hooks, no preset writes, no global prototype changes.
-import { encodeNativePayload, decodeNativePayload } from './native-panels.js?b=1.46.616';
+import { encodeNativePayload, decodeNativePayload } from './native-panels.js?b=1.46.618';
 
 const signatures=new Map([
     [
@@ -173,6 +173,11 @@ function* tokens(text) {
             partial=depth!==0;
             end=partial?text.length:close.lastIndex;
             bodyEnd=partial?end:last.index;
+            if ((tag==='div'||tag==='section'||tag==='article') &&
+                (partial || /<(?:scene|critique|small_theater_[12]|extra|Danmaku|choice|todo|remind|Events|zy|content)\b/i.test(text.slice(bodyStart,bodyEnd)))) {
+                rx.lastIndex=bodyStart;
+                continue;
+            }
             if (/^(?:scene|critique|small_theater_[12]|extra|think|thinking|reasoning|yuwen|mutter)$/.test(tag)) kind=tag;
         } else if (m[4]) kind=m[4].toLowerCase();
         else kind='aside';
@@ -186,7 +191,7 @@ export function directDisplay(text,{scene,play,streaming,fold,autoFold}) {
     for (const {kind,start,end,raw,partial} of tokens(text)) {
         if (kind==='content' || kind==='/content') {story=kind==='content';metBoundary=true;continue}
         if (kind==='protected') {metBoundary=true;continue}
-        if (story && kind!=='aside') continue;
+        if (story && kind!=='aside' && kind!=='extra' && !kind.startsWith('small_theater_')) continue;
         if (kind==='aside' && raw.includes('\x60')) continue;
         if (!metBoundary && (kind==='scene' || kind==='critique') && fold && autoFold) {
             const before=text.slice(0,start);
