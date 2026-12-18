@@ -4089,7 +4089,7 @@ export function nsfwStopObserver() {
 }
 function nsfwObserverEnabled() {
     const st = _getSettings() || {};
-    return !!st.nsfwEnabled && st.nsfwShowCards !== false;
+    return st.enabled!==false && !!st.nsfwEnabled && st.nsfwShowCards !== false;
 }
 export function nsfwStartObserver() {
     try {
@@ -4102,7 +4102,7 @@ export function nsfwStartObserver() {
         const art = '.yw-folio,.yw-stage,.yw-mini-symbol,.yw-mini-plate,.yw-mini-trim';
         const isDrawing = node => node.nodeType===1 && node.matches(art);
         const observer = new MutationObserver(records => {
-            if (__nsfwObs !== observer) return;
+            if (__nsfwObs !== observer || document.body?.classList.contains("yw-nsfw-generating")) return;
             // A scroll can create hundreds of SVG nodes without changing any message.
             // Mixed batches must still recover a missing card or a replaced message.
             if (records.every(r => r.target.closest?.(art) ||
@@ -4118,7 +4118,17 @@ export function nsfwStartObserver() {
                     const ctx = (window.SillyTavern && window.SillyTavern.getContext) ? window.SillyTavern.getContext() : null;
                     if (!ctx || !Array.isArray(ctx.chat)) return;
                     /* ★W465：旧楼被酒馆重渲染时不再补卡；只保证最新一楼有卡。 */
-                    const latestId = nsfwLatestCardFloor(ctx);
+                    // A DOM repair cannot mount an invisible floor. Do not traverse hidden history.
+                    let latestId=-1;
+                    const rows=chat.querySelectorAll('.mes[mesid]');
+                    for(let i=rows.length-1;i>=0;--i){
+                        const id=Number(rows[i].getAttribute('mesid')),msg=ctx.chat[id];
+                        if(msg && !msg.is_user && !msg.is_system && hasStateCard(msg,String(msg.mes||''))){
+                            latestId=id;break;
+                        }
+                    }
+                    if(latestId<0 && !chat.querySelector('.yw-nsfw'))return;
+                    if(latestId>=0)latestId=nsfwLatestCardFloor(ctx);
                     nsfwPruneOldCards(latestId);
                     if (latestId < 0) return;
                     const el = document.querySelector('#chat .mes[mesid="' + latestId + '"]');
@@ -4135,6 +4145,7 @@ export function nsfwStartObserver() {
     } catch (e) { }
 }
 export function nsfwReattachAll(onlyIds, onlyMissing) {
+    if (!nsfwObserverEnabled())return;
     try {
         /* ★W465：整聊只保留最新一楼的一张卡；onlyIds 保留参数兼容，不再逐楼建卡。 */
         const ctx = (typeof window !== 'undefined' && window.SillyTavern && window.SillyTavern.getContext) ? window.SillyTavern.getContext() : null;

@@ -268,61 +268,73 @@ const moduleNames = {danmaku:'danmaku', choice:'advance', todo:'advance', remind
 
 // Walk the input once, skipping entire opaque regions. Never concatenate across
 // intervening prose. V1210's greedy advance capture can itself contain prose.
+// Only cross unstyled layout wrappers when a complete multi-module tail
+// identifies the official protocol. Foreign widgets own their whole subtree.
+export function wrapperPass(tag,open,body) {
+    if(tag==='content')return true;
+    if(!/^<(?:div|section|article)\s*>$/i.test(open))return false;
+    if(/<(?:script|style|template|iframe|button|input|form|svg|select|pre|code)\b/i.test(body))return false;
+    return /<Danmaku\s*>/i.test(body) && /<(?:Events|zy|todo|remind)\s*>/i.test(body)
+        || /<scene\s*>/i.test(body) && /<content\s*>/i.test(body);
+}
 function* blocks(text, template) {
-    const token = /^(?:[ \t]*)(\x60{3,}|~{3,})[^\n]*|(\x60+)|<!--YWCOT-->|<!--|<(style|details|pre|code|script|textarea|iframe|template|html|think|thinking|reasoning|yuwen|extra|critique|small_theater_[12]|content|div|section|article|svg)\b[^>]*>|<(Danmaku|choice|todo|remind|Events|zy)\b[^>]*>/gim;
+    const token = /^[ \t]*(\x60{3,}|~{3,})[^\n]*|(\x60+)|<!--YWCOT-->|<!--|<(style|details|pre|code|script|textarea|iframe|template|html|think|thinking|reasoning|thought|yuwen|extra|critique|scene|mutter|small_theater_[12]|content|div|section|article|svg|form|select|aside|button|table)(?=[\s/>])(?:[^>"']|"[^"]*"|'[^']*')*>|<(Danmaku|choice|todo|remind|Events|zy)\s*>/gim;
+    const inContent=[];
     let m;
     while ((m = token.exec(text))) {
-        const at = m.index;
+        const at=m.index;
+        while(inContent.length && at>=inContent.at(-1))inContent.pop();
         if (m[1]) {
-            const end = new RegExp('^[ \\t]*' + m[1][0] + '{' + m[1].length + ',}[ \\t]*\\r?$','gm');
-            end.lastIndex = token.lastIndex;
-            if (!end.exec(text)) break;
-            token.lastIndex = end.lastIndex;
+            const end=new RegExp('^[ \\t]*'+m[1][0]+'{'+m[1].length+',}[ \\t]*\\r?$','gm');
+            end.lastIndex=token.lastIndex;
+            if(!end.exec(text))return;
+            token.lastIndex=end.lastIndex;
         } else if (m[2] || m[0].startsWith('<!--')) {
-            const close = m[2] || (m[0].toUpperCase() === '<!--YWCOT-->' ? '<!--/YWCOT-->' : '-->');
-            const end = text.indexOf(close,token.lastIndex);
-            if (end >= 0) token.lastIndex = end + close.length;
-            else if (!m[2]) break;
-        } else if (m[3]) {
-            const name = m[3].toLowerCase();
-            if (template && name === 'style') {
-                template.lastIndex = at;
-                const hit = template.exec(text);
-                if (hit) {
-                    token.lastIndex = template.lastIndex;
-                    const [original,kind,,page,raw] = hit;
-                    const start = original.indexOf('>',original.indexOf('<textarea id="raw-data"'))+1;
+            const close=m[2] || (m[0].toUpperCase()==='<!--YWCOT-->'?'<!--/YWCOT-->':'-->');
+            const end=text.indexOf(close,token.lastIndex);
+            if(end<0)return;
+            token.lastIndex=end+close.length;
+        } else if(m[3]) {
+            const name=m[3].toLowerCase();
+            if(template && name==='style'){
+                template.lastIndex=at;
+                const hit=template.exec(text);
+                if(hit){
+                    token.lastIndex=template.lastIndex;
+                    const [original,kind,,page,raw]=hit;
+                    const start=original.indexOf('>',original.indexOf('<textarea id="raw-data"'))+1;
                     yield {at,end:token.lastIndex,kind,page,raw,sample:original.slice(0,start)+original.slice(start+raw.length)};
                     continue;
                 }
             }
-            if (/\/>$/.test(m[0])) continue;
-            const tags = new RegExp('<(/?)'+name+'\\b[^>]*>','gi');
-            tags.lastIndex = token.lastIndex;
-            let depth=1, tag;
-            while (depth && (tag=tags.exec(text))) depth += tag[1] ? -1 : 1;
-            if (name==='div' || name==='section' || name==='article') {
-                const slice = depth ? text.slice(token.lastIndex) : text.slice(token.lastIndex, tags.lastIndex);
-                if (!depth && !/<(?:Danmaku|choice|todo|remind|Events|zy)\b/i.test(slice)) token.lastIndex = tags.lastIndex;
-            } else if (name==='content') {
-                if (!depth && !/<(?:Danmaku|choice|todo|remind|Events|zy)\b/i.test(text.slice(token.lastIndex, tags.lastIndex))) token.lastIndex = tags.lastIndex;
-            } else {
-                if (!depth) token.lastIndex = tags.lastIndex;
-                else break;
+            if(/\/>$/.test(m[0]))continue;
+            const tags=new RegExp('<(/?)'+name+'(?=[\\s/>])[^>]*>','gi');
+            tags.lastIndex=token.lastIndex;
+            let depth=1,tag;
+            while(depth && (tag=tags.exec(text)))if(!tag[0].endsWith('/>'))depth+=tag[1]?-1:1;
+            if(depth)return;
+            if(name==='content'||name==='div'||name==='section'||name==='article'){
+                const body=text.slice(token.lastIndex,tag.index);
+                if(wrapperPass(name,m[0],body) && /<(?:Danmaku|choice|todo|remind|Events|zy)\s*>/i.test(body)){
+                    if(name==='content')inContent.push(tag.index);
+                    continue;
+                }
             }
-        } else {
-            const name=m[4].toLowerCase(), kind=moduleNames[name];
-            const end = new RegExp('</'+name+'\\s*>','ig');
+            token.lastIndex=tags.lastIndex;
+        }else{
+            const name=m[4].toLowerCase(),kind=moduleNames[name];
+            const end=/<\/?(?:Danmaku|choice|todo|remind|Events|zy|content|scene|extra|mutter|small_theater_[12]|div|section|article|details|script|pre|code|think|yuwen)\b[^>]*>/ig;
             end.lastIndex=token.lastIndex;
             const close=end.exec(text);
-            if (!close) {
-                if (/<(?:Danmaku|choice|todo|remind|Events|zy|content)>/i.test(text.slice(token.lastIndex))) continue;
+            if(close && !new RegExp('^</'+name+'\\s*>$','i').test(close[0]))continue;
+            if(!close){
+                if(inContent.length || /<[/]?(?:section|article|content|div|extra|think|scene|details)\b/i.test(text.slice(token.lastIndex)))return;
                 yield {at,kind,name,partial:true,end:text.length};
-                break;
+                return;
             }
-            const raw = kind === 'advance' ? text.slice(at,end.lastIndex) : text.slice(token.lastIndex,close.index);
+            const raw=kind==='advance'?text.slice(at,end.lastIndex):text.slice(token.lastIndex,close.index);
             token.lastIndex=end.lastIndex;
-            yield {at,end:end.lastIndex,kind,name,raw};
+            yield {at,end:end.lastIndex,kind,name,raw,inside:!!inContent.length};
         }
     }
 }
@@ -352,15 +364,7 @@ function supported(kind,raw) {
         return !/<[a-z][\w:-]*\b/i.test(clean);
     }
     if (kind!=='advance') return true;
-    const optLike = /^\s*(?:局势[：:]|(?:[-*•]|\d+[.、)])?\s*[\[\【][^\]\】]+[\]\】]\s*[：:])/;
-    return [...raw.matchAll(/<(choice|todo|remind)\b[^>]*>([\s\S]*?)<\/\1\s*>/gi)].every(([,name,value]) => {
-        const clean = value.trim();
-        if (!clean) return true;
-        if (name.toLowerCase()==='choice') {
-            return clean.split(/\r?\n/).some(line => optLike.test(line)) || !/<[a-z][\w:-]*\b/i.test(clean);
-        }
-        return /<R>\s*<(?:S|B)>/i.test(clean) || !/<[a-z][\w:-]*\b/i.test(clean);
-    });
+    return !/<(?!\/?(?:choice|todo|remind|R|S|B|T|D)\s*>)[a-z][\w:-]*\b/i.test(raw);
 }
 
 export function formatPanelBlocks(text, options) {
@@ -371,20 +375,24 @@ export function formatPanelBlocks(text, options) {
     // or lowercase <events> inside an unrelated third-party card with no Yuwen context.
     const distinctKinds = new Set(items.map(x=>x.kind));
     const hasYuwenContext = /<\/?(?:content|scene|critique|mutter|extra|small_theater_[12])\b/i.test(text);
-    const hasUniqueTag = items.some(x =>
+    const hasUniqueTag = items.some(x => !x.partial && !x.page && (
         x.kind==='danmaku' ||
         x.kind==='summary' ||
         x.names?.has('todo') ||
         x.names?.has('remind') ||
         (x.kind==='events' && (/<I>\s*<S>[01]<\/S>/i.test(x.raw || '') || /^<Events\b/.test(text.slice(x.at, x.at + 8))))
-    );
-    const hasYuwenChoice = items.some(x =>
+    ));
+    const hasYuwenChoice = items.some(x => !x.partial && !x.page &&
         x.kind==='advance' && /^\s*(?:局势[：:]|(?:[-*•]|\d+[.、)])?\s*[\[\【][^\]\】]{1,24}[\]\】]\s*[：:])/m.test((x.raw || '').replace(/<\/?choice\b[^>]*>/gi, ''))
     );
     const protocol=official || trusted.size || distinctKinds.size>=2 || hasUniqueTag || hasYuwenContext || hasYuwenChoice;
     let result='', cursor=0;
     for (const item of items) {
         const {kind,at,end,raw,page}=item;
+        if(item.inside && distinctKinds.size===1 && item.name==="choice" && item.names.size===1)continue;
+        if(!page && kind==='advance' && !item.partial && item.names.size===1 && item.name==='choice' &&
+            distinctKinds.size===1 && !trusted.size && !/<\/content>/i.test(text) &&
+            !/(?:局势[：:]|[【\[][^】\]]+[】\]]\s*[：:])/i.test(raw))continue;
         if (page ? !trusted.has(item) : !native || !protocol) continue;
         let html;
         if (item.partial) {
@@ -408,13 +416,6 @@ export function formatPanelBlocks(text, options) {
         cursor=end;
     }
     const rest=text.slice(cursor);
-    if (native && protocol && streaming && !items.at(-1)?.partial) {
-        const part=rest.match(/<([a-z]{1,7})$/i);
-        if (part && Object.keys(moduleNames).some(key=>key.startsWith(part[1].toLowerCase())) &&
-            !/[`~]|<(?:script|details|pre|code|textarea)\b/i.test(rest)) {
-            return result+rest.slice(0,part.index)+'<span hidden data-yw-incomplete="1" data-yw-tail="'+encodeNativePayload(part[0])+'"></span>';
-        }
-    }
     return cursor ? result+rest : text;
 }
 
@@ -441,6 +442,15 @@ function patchRecord(value, action, local=false) {
     return value.slice(0,offset)+changed+value.slice(offset+row[0].length);
 }
 
+function note(parent,value){
+    const text=value.trim();
+    if(!text)return;
+    const line=document.createElement('div');
+    line.className='sit-line';
+    line.style.whiteSpace='pre-wrap';
+    line.textContent=text;
+    parent.append(line);
+}
 const pendingSaves=new WeakSet();
 export function createPanelHost(adapter) {
     const warn=msg=>window.toastr?.warning?.(msg);
@@ -572,14 +582,15 @@ function renderEvents(root, shadow, rawText, host) {
 
     let ordinal=0;
     const itemRegex = /<I>\s*<S>([01])<\/S>\s*<H>([\s\S]*?)<\/H>\s*<B>([\s\S]*?)<\/B>\s*<D>([\s\S]*?)<\/D>\s*<\/I>/gi;
-    let match;
+    let match, cursor=0;
     while ((match = itemRegex.exec(raw)) !== null) {
+        note(optWrapper,raw.slice(cursor,match.index));cursor=itemRegex.lastIndex;
         const index=ordinal++, expected=match[0];
         const status = match[1];
         const title = (match[2] || '').trim();
         const body = (match[3] || '').trim();
         const date = (match[4] || '').trim();
-        if (!body) continue;
+        if (!body) {note(optWrapper,expected);continue;}
         const isMarked = status === '0';
 
         const row = document.createElement('div');
@@ -618,55 +629,28 @@ function renderEvents(root, shadow, rawText, host) {
         optWrapper.appendChild(row);
     }
 
-    if (ordinal === 0) {
-        const plain = raw.replace(/<[^>]+>/g, '').trim();
-        if (plain) {
-            for (const line of plain.split(/\r?\n/)) {
-                const t = line.trim();
-                if (!t) continue;
-                const row = document.createElement('div');
-                row.className = 'bulletin-row';
-                const topLine = document.createElement('div');
-                topLine.className = 'bulletin-top';
-                const textSpan = document.createElement('span');
-                textSpan.className = 'bulletin-text';
-                textSpan.textContent = t;
-                topLine.append(textSpan);
-                row.append(topLine);
-                optWrapper.appendChild(row);
-            }
-        }
-    }
-
+    note(optWrapper,raw.slice(cursor));
     container.appendChild(optWrapper);
     root.appendChild(container);
 }
 
 function renderAdvance(root, shadow, rawText, host) {
-    let raw = unescapeEntities(rawText)
-        .replace(/(^|\r?\n)(\s*-\s*\[)NSFW[^\]]*(\][：:])/gi, '$1$2NSFW$3')
-        .replace(/<\/?choice\b[^>]*>/gi, '\n')
-        .trim();
-
+    const raw=unescapeEntities(rawText);
+    const choices=raw.match(/<choice\s*>([\s\S]*?)<\/choice\s*>/i)?.[1]||'';
     const stage = document.createElement('div');
     stage.className = 'options-bg';
 
-    const sitMatch = raw.match(/局势[：:]\s*(.+)/i);
-    if (sitMatch) {
-        const sit = document.createElement('div');
-        sit.className = 'sit-line';
-        sit.textContent = sitMatch[1].trim();
-        stage.appendChild(sit);
-    }
+
 
     const optWrapper = document.createElement('div');
     optWrapper.className = 'opt-wrapper';
-    const optRgx = /^\s*(?:[-*•]|\d+[.、)])?\s*[\[\【]([^\]\】]+)[\]\】]\s*[：:]\s*(.+)/;
-    for (const line of raw.split(/\r?\n/)) {
-        const m = line.match(optRgx);
-        if (!m) continue;
-        const tagText = m[1].trim();
-        const actionText = m[2].trim();
+    const optRgx=/^\s*(?:[-*•]\s*)?(?:[（(]?([0-9０-９]+)[.．、)）]\s*)?(?:[\[【]([^\]】]+)[\]】]\s*[：:]?\s*)?(.+)$/;
+    for(const line of choices.split(/\r?\n/)){
+        const m=line.match(optRgx);
+        if(!m || (!m[1] && !m[2])){note(optWrapper,line);continue;}
+        const tagText=(m[2]||m[1]).trim().replace(/^NSFW.*$/i,'NSFW');
+        const actionText=m[3].trim();
+        if(!actionText){note(optWrapper,line);continue;}
         const row = document.createElement('div');
         row.className = 'opt-row';
         row.dataset.action = actionText;
@@ -693,8 +677,8 @@ function renderAdvance(root, shadow, rawText, host) {
 
     const todoBlock = (raw.match(/<todo\b[^>]*>([\s\S]*?)<\/todo\s*>/i) || [])[1] || '';
     const remindBlock = (raw.match(/<remind\b[^>]*>([\s\S]*?)<\/remind\s*>/i) || [])[1] || '';
-    const hasTodo = /<R>/i.test(todoBlock);
-    const hasRemind = /<R>/i.test(remindBlock);
+    const hasTodo = !!todoBlock.trim();
+    const hasRemind = !!remindBlock.trim();
 
     if (hasTodo || hasRemind) {
         const divEl = document.createElement('div');
@@ -707,8 +691,9 @@ function renderAdvance(root, shadow, rawText, host) {
 
         if (hasTodo) {
             const memoRgx = /<R>\s*<S>([01])<\/S>\s*<B>([\s\S]*?)<\/B>\s*<T>([\s\S]*?)<\/T>\s*<D>([\s\S]*?)<\/D>\s*<\/R>/gi;
-            let tm, ordinal=0;
+            let tm, ordinal=0, cursor=0;
             while ((tm = memoRgx.exec(todoBlock)) !== null) {
+                note(optWrapper,todoBlock.slice(cursor,tm.index));cursor=memoRgx.lastIndex;
                 const action={tag:"todo",index:ordinal++,expected:tm[0]};
                 const done = tm[1] === '0';
                 const subj = (tm[2] || '').trim();
@@ -757,12 +742,14 @@ function renderAdvance(root, shadow, rawText, host) {
                 r.append(left, right);
                 optWrapper.appendChild(r);
             }
+            note(optWrapper,todoBlock.slice(cursor));
         }
 
         if (hasRemind) {
             const remRgx = /<R>\s*<B>([\s\S]*?)<\/B>\s*<T>([\s\S]*?)<\/T>\s*<D>([\s\S]*?)<\/D>\s*<\/R>/gi;
-            let rm, ordinal=0;
+            let rm, ordinal=0, cursor=0;
             while ((rm = remRgx.exec(remindBlock)) !== null) {
+                note(optWrapper,remindBlock.slice(cursor,rm.index));cursor=remRgx.lastIndex;
                 const action={tag:"remind",index:ordinal++,expected:rm[0]};
                 const rSubj = (rm[1] || '').trim();
                 const rBody = (rm[2] || '').trim();
@@ -808,6 +795,7 @@ function renderAdvance(root, shadow, rawText, host) {
                 r.append(left, right);
                 optWrapper.appendChild(r);
             }
+            note(optWrapper,remindBlock.slice(cursor));
         }
     }
 
@@ -850,11 +838,18 @@ function syncTypography() {
 export function refreshPanelTypography() {
     if (hasTypography && !refreshFrame) refreshFrame=requestAnimationFrame(syncTypography);
 }
+let typographyObserver;
+export function stopPanelTypography(){
+    typographyObserver?.disconnect(); typographyObserver=undefined;
+    window.removeEventListener('resize',refreshPanelTypography);
+    if(refreshFrame)cancelAnimationFrame(refreshFrame);
+    refreshFrame=0;hasTypography=false;
+}
 function initTypography() {
     if (hasTypography) return;
     hasTypography=true;
     syncTypography();
-    const observer=new MutationObserver(refreshPanelTypography);
+    const observer=typographyObserver=new MutationObserver(refreshPanelTypography);
     for (const node of [document.body,document.documentElement]) {
         observer.observe(node,{attributes:true,attributeFilter:['style','class']});
     }

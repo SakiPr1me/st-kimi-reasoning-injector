@@ -396,7 +396,9 @@ export function createCustomModelManager({ getSettings, saveSettings, oaiSetting
     // No global querySelectorAll per mutation; unrelated chat mutations are constant-time.
     const Observer = win?.MutationObserver || globalThis.MutationObserver;
     const observer = Observer ? new Observer(records => {
+        const chat=doc.getElementById('chat');
         for (const mutation of records) {
+            if(chat && chat.contains(mutation.target))continue;
             if (quickButton && !quickButton.isConnected && Array.from(mutation.removedNodes || []).some(node => node.contains(quickButton))) queue(sourceNow());
             const direct = mutation.target?.tagName === 'SELECT' ? mutation.target : mutation.target?.closest?.('select');
             const source = sourceFor(direct);

@@ -8,7 +8,7 @@ export function mountEditionPicker(root, state) {
         acceptsEdition, newestEditionMessage, editionForMessage, rememberEdition, chapterTheme, 
         ywPaletteLift, glideChapterSwitch, ywSyncBrook, mountReadingTrail, paintChapter, 
         ywSceneSlots, bindBookPaint, redrawChapterIndexes, repaintEdition, ywGalleryStyles, 
-        redrawScenePrints, applyYuwenFoldStyle }=state;
+        redrawScenePrints, applyYuwenFoldStyle, syncYuwenStreamFold }=state;
     if (!root) return;
     state.ywUnmountPicker?.();
     const pickerLife = new AbortController(), pageOwner={}, liveOwner={};
@@ -20,6 +20,7 @@ export function mountEditionPicker(root, state) {
         drawDirty=true;
     }
     state.ywUnmountPicker = () => {
+        stopTracking?.();document.getElementById('yw-mix-preview-css')?.remove();
         pickerLife.abort(); pickerWatchers.forEach(o=>o.disconnect());
         if (frame) cancelAnimationFrame(frame);
         dropPreview(); state.ywCloseModal?.();
@@ -27,11 +28,13 @@ export function mountEditionPicker(root, state) {
         state.ywRefreshMirror = undefined;
         state.ywUnmountPicker = undefined;
     };
+    let stopTracking;
     function onVisibility(visible) {
         if (!root.isConnected) { state.ywUnmountPicker?.(); return; }
         if (rootVisible === visible) return;
         rootVisible=visible;
-        if (!visible) return dropPreview();
+        trackVisibility();
+        if (!visible) {document.getElementById('yw-mix-preview-css')?.remove();return dropPreview();}
         ywGalleryStyles();
         draw(); renderLiveStage(); sense();
     }
@@ -204,11 +207,27 @@ export function mountEditionPicker(root, state) {
         if (frame || !rootVisible) return;
         frame = requestAnimationFrame(() => { frame = 0; if (rootVisible) sight(); });
     }
-    document.addEventListener('scroll', e => {
-        if (!rootVisible) return;
-        if (e.target === document || e.target.id === 'chat' || e.target.contains?.(document.getElementById('chat'))) sense();
-    }, { signal:pickerLife.signal, capture: true, passive: true });
-    window.addEventListener('resize', sense, { signal:pickerLife.signal, passive: true });
+    function trackVisibility(){
+        stopTracking?.();
+        if(!rootVisible)return;
+        const active=new AbortController();
+        stopTracking=()=>active.abort();
+        document.addEventListener('scroll', e => {
+            if (!rootVisible) return;
+            if (e.target === document || e.target.id === 'chat' || e.target.contains?.(document.getElementById('chat'))) sense();
+        }, { signal:active.signal, capture: true, passive: true });
+        window.addEventListener('resize', sense, { signal:active.signal, passive: true });
+        const chatBox = document.getElementById('chat');
+        if (chatBox) {
+            const mo = new MutationObserver(records=>{
+                if (!root.isConnected) { state.ywUnmountPicker?.(); return; }
+                if (rootVisible && records.some(r=>!r.target.closest?.('.yw-folio,.yw-stage,.yw-mini-symbol,.yw-mini-plate,.yw-mini-trim'))) sense();
+            });
+            active.signal.addEventListener('abort',()=>mo.disconnect(),{once:true});
+            mo.observe(chatBox,{childList:true,subtree:true,attributes:true,attributeFilter:['data-edition','mesid']});
+        }
+    
+    }
     if (typeof ResizeObserver === 'function') {
         const ro = new ResizeObserver(([entry])=>onVisibility(entry.contentRect.width>0 && entry.contentRect.height>0));
         pickerWatchers.push(ro); ro.observe(root);
@@ -216,19 +235,11 @@ export function mountEditionPicker(root, state) {
         const io = new IntersectionObserver(items=>onVisibility(items.some(e=>e.isIntersecting)));
         pickerWatchers.push(io); io.observe(root);
     } else rootVisible=true;
+    trackVisibility();
     if (rootVisible) ywGalleryStyles();
     root.closest('details')?.addEventListener('toggle',event=>{
         if (event.target.open && root.getClientRects().length) ywGalleryStyles();
     },{signal:pickerLife.signal});
-    const chatBox = document.getElementById('chat');
-    if (chatBox) {
-        const mo = new MutationObserver(records=>{
-            if (!root.isConnected) { state.ywUnmountPicker?.(); return; }
-            if (rootVisible && records.some(r=>!r.target.closest?.('.yw-folio,.yw-stage,.yw-mini-symbol,.yw-mini-plate,.yw-mini-trim'))) sense();
-        });
-        pickerWatchers.push(mo);
-        mo.observe(chatBox,{childList:true,subtree:true,attributes:true,attributeFilter:['data-edition','mesid']});
-    }
 
 
 
@@ -366,7 +377,13 @@ export function mountEditionPicker(root, state) {
                 }
                 return out.join('\n');
             };
-            const source = document.getElementById('kimi-settings-style')?.sheet;
+            const main=document.getElementById('kimi-settings-style');
+            let source=main?.sheet;
+            if(main?.dataset.story==='false'){
+                const temp=document.implementation.createHTMLDocument('');
+                const style=temp.createElement('style');
+                style.textContent=state.KIMI_SETTINGS_CSS;temp.head.append(style);source=style.sheet;
+            }
             if (source) parts.push(collect(source.cssRules).replaceAll('#chat', '.yw-pv-host'));
             parts.push('.yw-pv-host [data-yw-fold^="folio-"] .mes_text details>summary.yw-has-symbol::before{content:none!important;display:none!important}');
         }
@@ -863,6 +880,7 @@ export function mountEditionPicker(root, state) {
         const beforeArt = chapterTheme(), beforeRandom = randomEditionsEnabled(), beforeLink = settings.linkChapterArt;
         change();
         const indexChanged = beforeIndex !== settings.chapterIndex;
+        if(indexChanged)syncYuwenStreamFold();
         const modeChanged = !!beforeRandom !== !!randomEditionsEnabled() || beforeLink !== settings.linkChapterArt;
         const sceneChanged = modeChanged || indexChanged || beforeScene !== settings.sceneStyle;
         const foldChanged = modeChanged || indexChanged || beforeFold !== settings.yuwenFoldStyle;

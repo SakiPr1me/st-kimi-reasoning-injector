@@ -489,6 +489,17 @@ export function createCompanion(options = {}) {
         }
     }
 
+    function syncInteractionBindings() {
+        if (!state.started || state.disposed) return;
+        if (state.enabled) {
+            if (!state.listeners.length) bindInteractions();
+            return;
+        }
+        clearInterval(state.idleSleepTimer);
+        state.idleSleepTimer=0;
+        for(const off of state.listeners.splice(0))off();
+        state.dragging=false;
+    }
     function bindInteractions() {
         const SNAP_EDGE_PX = 72;
         const FLING_VX = 460;
@@ -694,7 +705,7 @@ export function createCompanion(options = {}) {
         state.guideRight = guideRight;
         state.started = true;
 
-        bindInteractions();
+        syncInteractionBindings();
         setRootAttrs();
         applySizeAndPosition(false);
 
@@ -728,6 +739,7 @@ export function createCompanion(options = {}) {
         const after = normalizeCompanionSettings(next);
         state.settings = after;
         state.enabled = after.enabled;
+        syncInteractionBindings();
         if (before.defaultDock !== after.defaultDock && !after.position) {
             state.dock = after.defaultDock;
         }

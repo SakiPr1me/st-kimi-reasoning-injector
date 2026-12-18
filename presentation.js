@@ -1,5 +1,5 @@
 // V1210 display only. No prompt hooks, no preset writes, no global prototype changes.
-import { encodeNativePayload, decodeNativePayload } from './native-panels.js?b=1.46.622';
+import { wrapperPass, encodeNativePayload, decodeNativePayload } from './native-panels.js?b=1.46.623';
 
 const signatures=new Map([
     [
@@ -157,7 +157,7 @@ function foldMarkup(value) {
 // Emit blocks in source order. Both inline code and fenced examples are opaque,
 // as are already-rendered templates and third-party card subtrees.
 function* tokens(text) {
-    const rx=/^[ \t]*(\x60{3,}|~{3,})[^\n]*|(\x60+)|<!--YWCOT-->|<!--|<(details|pre|code|textarea|script|style|template|iframe|html|div|section|article|svg|think|thinking|reasoning|yuwen|scene|critique|small_theater_[12]|extra|choice|todo|remind|events|zy|danmaku|mutter)\b[^>]*>|<(\/?content)>|^[ \t]*[（(]?[ \t]*>?[ \t]*阿七[：:][ \t]*([^\r\n<]+)/gim;
+    const rx=/^[ \t]*(\x60{3,}|~{3,})[^\n]*|(\x60+)|<!--YWCOT-->|<!--|<(details|pre|code|textarea|script|style|template|iframe|html|div|section|article|form|aside|button|table|select|svg|thought|think|thinking|reasoning|yuwen|scene|critique|small_theater_[12]|extra|choice|todo|remind|events|zy|danmaku|mutter)\b[^>]*>|<(\/?content)>|^[ \t]*[（(]?[ \t]*>?[ \t]*阿七[：:][ \t]*([^\r\n<]+)/gim;
     let m;
     while ((m=rx.exec(text))) {
         const start=m.index, bodyStart=rx.lastIndex;
@@ -172,6 +172,7 @@ function* tokens(text) {
             end=p>=0?p+close.length:text.length;
         } else if (m[3]) {
             const tag=m[3].toLowerCase();
+            if(m[0].endsWith('/>'))continue;
             const close=new RegExp('<(/?)'+tag+'\\b[^>]*>','gi');
             close.lastIndex=end;
             let depth=1,last;
@@ -179,8 +180,7 @@ function* tokens(text) {
             partial=depth!==0;
             end=partial?text.length:close.lastIndex;
             bodyEnd=partial?end:last.index;
-            if ((tag==='div'||tag==='section'||tag==='article') &&
-                (partial || /<(?:scene|critique|small_theater_[12]|extra|Danmaku|choice|todo|remind|Events|zy|content)\b/i.test(text.slice(bodyStart,bodyEnd)))) {
+            if(!partial && ['div','section','article'].includes(tag) && wrapperPass(tag,m[0],text.slice(bodyStart,bodyEnd))){
                 rx.lastIndex=bodyStart;
                 continue;
             }
@@ -213,6 +213,7 @@ export function directDisplay(text,{scene,play,streaming,fold,autoFold}) {
                 replacement='<span hidden data-yw-incomplete="1" data-yw-tail="'+encodeNativePayload(text.slice(start))+'"></span>';
             else if (/^(think|thinking|reasoning|yuwen)$/.test(kind) && fold && streaming) replacement=foldMarkup(raw);
             else if (kind==='extra') replacement='<div>'+escapeText(raw)+'</div>';
+            else if(kind==='mutter' && streaming) replacement='<span hidden data-yw-incomplete="1" data-yw-tail="'+encodeNativePayload(text.slice(start))+'"></span>';
         } else if (kind==='scene') {
             const fields=parseScene(raw);
             if (fields) replacement=scene(fields);
