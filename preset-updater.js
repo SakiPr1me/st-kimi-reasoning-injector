@@ -13,7 +13,7 @@ import { Popup, POPUP_RESULT } from '../../../popup.js';   // ★S1-2：危险�
 import * as PM from './preset-merge.js?b=v1.46.458';
 /* ★M02（2026-11-11 隔离质量批）：另存新名的"宿主同口径清洗 + 防撞名 + 保存后复核"收在一个纯逻辑模块里；
    本文件只负责把它接到原有流程（不改变正常覆盖当前预设那条路）。 */
-import * as PS from './preset-save.js?b=v1.0.0';
+import * as PS from './preset-save.js?b=v1.0.1';
 /* 逐项解构（而不是直接命名导入）：本仓库的静态检查 `chk-updater-defs` 不认 import 说明符，
    直接命名导入会被误报成"叫了但没定义"；写成 const 赋值后判据干净。行为与命名导入完全一致。 */
 const presetNameInfo = PS.presetNameInfo;
@@ -860,7 +860,8 @@ function usablePreset(o) { return !!(o && Array.isArray(o.prompts)); }
 async function savePreset(name, preset) {
     const pm = presetManager();
     if (!pm) throw new Error('取不到酒馆的预设管理器，请刷新页面重试');
-    await pm.savePreset(name, preset);
+    const result=await pm.savePreset(name,preset);
+    if (result===false || result?.ok===false) throw new Error('宿主没有确认保存预设');
 }
 
 /** ★M02：名字查重选项（与宿主同口径：清洗后 + 平台大小写规则）。 */
@@ -891,9 +892,8 @@ async function createHostBackupPreset(targetName, old, opts) {
     const token = {};
     if (!reservePresetName(u.name, token, o)) return { ok: false, why: '备份名正被另一个保存占用' };
     try {
-        const before = current;
         await savePreset(u.name, old);
-        const actual = resolveSavedPresetName(u.name, before);
+        const actual = u.name;
         let listed = false;
         try { listed = listPresetNamesStrict().includes(actual); } catch (e) { listed = false; }
         if (!listed) return { ok: false, why: '备份预设写完后，预设列表里看不到它' };
@@ -909,20 +909,6 @@ async function createHostBackupPreset(targetName, old, opts) {
     } finally {
         releasePresetName(u.name, token, o);
     }
-}
-
-/** 保存后从列表复核"宿主实际把它存成了什么名字"：
- *  · 首选名在列表里 ⇒ 它；
- *  · 不在 ⇒ 取"保存前没有、保存后多出来"的唯一一个新名字（宿主清洗规则与复刻有细微差别时用）；
- *  · 都不是 ⇒ 返回首选名（调用方再做"列表里有没有"的复核，绝不把没出现的名字当成功）。 */
-function resolveSavedPresetName(preferred, beforeNames) {
-    try {
-        const now = listPresetNames();
-        if (now.includes(preferred)) return preferred;
-        const before = new Set(Array.isArray(beforeNames) ? beforeNames : []);
-        const added = now.filter(n => !before.has(n));
-        return added.length === 1 ? added[0] : preferred;
-    } catch (e) { return preferred; }
 }
 
 /** 宽松解析 JSON（容忍 BOM / 前后废话） */
@@ -8495,21 +8481,20 @@ async function doGenerateInner() {
 
         const beforeSaveNames = strictPresetNamesForWrite();
         if (!beforeSaveNames) return;
+        const expectedDigest=presetDigestOf(preset);
         await savePreset(name, preset);
-        /* 宿主可能把名字清洗成别的（未来 sanitize-filename 升级）⇒ 以保存后的列表为准；
-           列表里既没有首选名、也没有唯一新增名 ⇒ **不把"接口返回了"当成功**：不清选择、不关窗。 */
-        const actualName = resolveSavedPresetName(name, beforeSaveNames);
+        const observed=readPresetFile(name);
+        if (!observed || !expectedDigest || presetDigestOf(observed)!==expectedDigest) {
+            toast('warning','宿主返回的预设与本次内容不一致，已保留选择。请刷新核对。');
+            return;
+        }
+        const actualName = name;
         let verified = false;
         try { verified = listPresetNames().includes(actualName); } catch (e) { verified = false; }
         if (!verified) {
             toast('warning', '保存接口返回了，但预设列表里暂时没看到「' + actualName + '」—— 先刷新酒馆确认；这次不清掉你挑的选择，也不当作完全成功。', { timeOut: 15000 });
             S.newName = actualName;
             return;
-        }
-        if (actualName !== name) {
-            toast('info', '酒馆把名字清洗成了「' + actualName + '」。', { timeOut: 8000 });
-            name = actualName;
-            S.newName = name;
         }
         S.extraEntries = [];          // 已经写进新预设了，清掉避免下次重复缝
         S.selIdents = []; S.orderVisibleIds = null;    // ★W9-5：选择清了 ⇒ "看得见的那份"一起作废（下次渲染重算）
@@ -8606,11 +8591,11 @@ function stitchBackupName(name, names, today) {
     const d = today ? new Date(today) : new Date();
     const p = (n) => String(n).padStart(2, '0');
     const day = d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
-    const root = base + '（缝入前备份 ' + day + '）';
-    const list = Array.isArray(names) ? names : [];
-    let out = root, n = 2;
-    while (list.includes(out)) { out = root + '（' + n + '）'; n++; }
-    return out;
+    const suffix='（缝入前备份 '+day+'）';
+    const root=PS.truncateUtf8Bytes(base,PS.PRESET_SAFE_NAME_MAX_BYTES-new TextEncoder().encode(suffix).length)+suffix;
+    const choice=uniquePresetName(root,Array.isArray(names)?names:[]);
+    if (!choice.ok) throw new Error('无法分配安全的备份名');
+    return choice.name;
 }
 
 /** 写盘核心：**读原文 → （勾了才）备份 → 再覆盖**（任何一步不成就一个字都不写）。
@@ -8662,7 +8647,7 @@ async function stitchWrite(o) {
 
     // ② 勾了「同时自动备份」才备份：另存一份（新名字，绝不覆盖谁）
     if (wantBackup) {
-        try { await io.save(backupName, original); }
+        try { const result=await io.save(backupName, original); if(result===false || result?.ok===false) throw new Error('宿主拒绝保存备份'); }
         catch (e) { return { ok: false, why: '备份没写成功（' + ((e && e.message) || e) + '）—— 一个字都没写' }; }
         // ③ 确认备份真的在（有 has 钩子就用；ST 的预设列表当场就能看到它）
         if (typeof io.has === 'function') {
@@ -8707,13 +8692,19 @@ async function stitchWrite(o) {
     }
 
     // ④ 备份在了（或用户选了不备份），才覆盖主文件
-    try { await io.save(name, merged); }
+    try { const result=await io.save(name, merged); if(result===false || result?.ok===false) throw new Error('宿主拒绝保存'); }
     catch (e) {
         return {
             ok: false, backupName: wantBackup ? backupName : '', backedUp: wantBackup,
             why: '写 ' + name + '没成功（' + ((e && e.message) || e) + '）—— 没写进去'
                 + (wantBackup ? '（你勾的备份 ' + backupName + '已经在了，想退回原样就选它）' : '（这次没勾备份）'),
         };
+    }
+    if (digestOf) {
+        try {
+            const readback=io.read(name), expected=digestOf(merged);
+            if (!readback || !expected || digestOf(readback)!==expected) throw new Error();
+        } catch { return {ok:false,wrote:true,backupName:wantBackup?backupName:'',backedUp:wantBackup,why:'更新内容未能核对，已保留当前选择。'}; }
     }
     return { ok: true, backupName: wantBackup ? backupName : '', backedUp: wantBackup, wrote: true, entries: (merged.prompts || []).length };
 }
@@ -10337,7 +10328,7 @@ async function applyPatchAndSaveInner() {
         if (await liveChangedSinceAnalysis()) return;
         const namesLater = strictPresetNamesForWrite();
         if (!namesLater) return;
-        const pickLater = uniquePresetName(typed, namesLater, nameOpts);
+        const pickLater = uniquePresetName(typed, namesLater, {...nameOpts,ownReservation:dialogNameReservation?.token});
         if (!pickLater.ok) { toast('warning', pickLater.why); return; }
         if (pickLater.key !== presetNameKey(final, nameOpts)) {
             toast('info', '刚有同名的预设出现了 —— 这次不覆盖它，改存成「' + pickLater.name + '」。', { timeOut: 10000 });
@@ -10347,18 +10338,20 @@ async function applyPatchAndSaveInner() {
         }
         const beforeSaveNames = strictPresetNamesForWrite();
         if (!beforeSaveNames) return;
+        const expectedDigest=presetDigestOf(preset);
         await savePreset(final, preset);
-        const actual = resolveSavedPresetName(final, beforeSaveNames);
+        const observed=readPresetFile(final);
+        if (!observed || !expectedDigest || presetDigestOf(observed)!==expectedDigest) {
+            toast('warning','尚未核对到更新内容，已保留当前窗口。请刷新核对。');
+            return;
+        }
+        const actual = final;
         let verified = false;
         try { verified = listPresetNames().includes(actual); } catch (e) { verified = false; }
         if (!verified) {
             toast('warning', '保存接口返回了，但预设列表里暂时没看到「' + actual + '」—— 先刷新酒馆确认；这次保留补丁窗口，不当作完全成功。', { timeOut: 15000 });
             P.name = actual;
             return;
-        }
-        if (actual !== final) {
-            toast('info', '酒馆把名字清洗成了「' + actual + '」。', { timeOut: 8000 });
-            final = actual;
         }
         // §5.3 的门禁：记下"已应用官方版本号"（下次检查更新时用它提示"跳代"，不靠内容 hash）
         const st = getSettings();

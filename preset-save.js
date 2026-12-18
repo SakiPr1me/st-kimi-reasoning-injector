@@ -225,7 +225,7 @@ export function uniquePresetName(raw, existingNames, opts) {
     const used = new Set();
     for (const n of (Array.isArray(existingNames) ? existingNames : [])) used.add(presetNameKey(n, o));
     try { for (const k of (o.reservedKeys || [])) used.add(String(k)); } catch (e) { /* 迭代器异常 ⇒ 当作没有预留 */ }
-    for (const [k] of activeReservations) used.add(k);
+    for (const [k,owner] of activeReservations) if (owner!==o.ownReservation) used.add(k);
 
     if (!used.has(info.key)) {
         return { ...info, name: info.canonical, renamed: false };
@@ -257,7 +257,7 @@ export function uniquePresetName(raw, existingNames, opts) {
 
 /** 另存新名 + 复核。
  *  ★调用方必须注入**真正会写宿主**的 save（例如 `pm.savePreset(name, preset)`）与读列表的 listNames。
- *  ★复核口径：保存前抓一份列表，保存后列表里必须出现"选中的名字"（或唯一一个新名字 = 宿主清洗成了别的名字）。
+ *  ★复核口径：保存前抓一份列表，保存后列表里必须出现"选中的名字"，其他窗口的新增名字不作为凭据。
  *    保存接口报成功但列表里一个新名字都没有 ⇒ `ok:false, wrote:true`，**绝不返回成功**。
  *  @param {{baseName:string, preferredName?:string, preset:object,
  *           listNames:()=>string[], save:(name:string, preset:object)=>Promise<any>,
@@ -306,7 +306,8 @@ export async function savePresetAsUnique(o) {
 
     const outBase = { name: pick.name, actualName: '', verified: false, hostRenamed: false, sanitized: !!pick.sanitized, renamed: !!pick.renamed, truncated: !!pick.truncated, wrote: false, why: '' };
     try {
-        await save(pick.name, o.preset);
+        const result=await save(pick.name, o.preset);
+        if (result===false || result?.ok===false) throw new Error('宿主拒绝保存预设');
     } catch (e) {
         releasePresetName(pick.name, token, opts);
         return { ...outBase, ok: false, wrote: false, why: (e && e.message) || String(e) };
@@ -323,12 +324,6 @@ export async function savePresetAsUnique(o) {
 
     if (after.includes(pick.name)) {
         return { ...outBase, ok: true, actualName: pick.name, verified: true, wrote: true };
-    }
-    const beforeSet = new Set(before);
-    const added = after.filter(n => !beforeSet.has(n));
-    if (added.length === 1) {
-        /* 宿主清洗规则跟我们的复刻有细微差别（例如未来升级了 sanitize-filename）⇒ 以宿主列表为准。 */
-        return { ...outBase, ok: true, actualName: added[0], verified: true, hostRenamed: true, wrote: true, why: '酒馆把名字清洗成了「' + added[0] + '」' };
     }
     return {
         ...outBase,

@@ -7,6 +7,16 @@ let tagBoundaryProvider = null;
 export function setTagBoundaryProvider(provider) {
 	tagBoundaryProvider = typeof provider === 'function' ? provider : null;
 }
+let tagPromptHandler = null;
+let tagPromptClearHandler = null;
+let tagScanGuard = null;
+export function setTagPromptHandler(onPrompt, onClear) {
+	tagPromptHandler = typeof onPrompt === 'function' ? onPrompt : null;
+	tagPromptClearHandler = typeof onClear === 'function' ? onClear : null;
+}
+export function setTagScanGuard(guard) {
+	tagScanGuard = typeof guard === 'function' ? guard : null;
+}
 
 // ============================================
 // ===== 合并模块：一键标签修复 (原 st-tag-auto-fixer) =====
@@ -20,7 +30,8 @@ console.log('[TagAutoFixer-merged] IIFE executed, setting up');
 
 
 const extensionName = "tag_auto_fixer";
-const defaultTagTree = `scene
+const defaultTagTree = `yuwen
+scene
 content
 Danmaku
 choice
@@ -46,8 +57,14 @@ const HTML_TAG_NAMES = [
 	'title', 'font', 'center', 'marquee', 'abbr', 'cite', 'mark', 'ins', 'del',
 	'kbd', 'samp', 'var', 'q', 'iframe', 'video', 'audio', 'caption', 'tbody',
 	'thead', 'tfoot', 'col', 'colgroup', 'fieldset', 'legend', 'textarea', 'details',
-	'dialog', 'main', 'figure', 'figcaption', 'picture', 'source', 'track',
+	'dialog', 'main', 'figure', 'figcaption', 'picture', 'source', 'track', 'ruby',
+	'rt', 'rp', 'wbr', 'time', 'progress', 'meter', 'canvas', 'svg', 'path', 'g',
+	'rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon', 'defs', 'use',
+	'symbol', 'clippath', 'mask', 'lineargradient', 'radialgradient', 'stop',
+	'tspan', 'text', 'foreignobject', 'filter', 'fegaussianblur', 'feoffset',
+	'feblend', 'fecomposite', 'fecolormatrix', 'animate', 'animatetransform',
 ];
+const HTML_TAG_SET = new Set(HTML_TAG_NAMES);
 
 const defaultSettings = {
 	tagTree: defaultTagTree,
@@ -55,6 +72,7 @@ const defaultSettings = {
 	showMenuBtn: false,      // 左下角拓展菜单「修复标签」入口（默认关）
 	autoFixEnabled: false,   // 每轮输出结束自动修（默认关，谨慎勾选）
 	autoScanEnabled: false,  // 每轮自动扫描（只标不改，与自动修复互斥；默认关）
+	postGenPromptEnabled: true, // 生成完成后扫描一次，有缺损时弹小人气泡/顶部提示条询问补全（默认开，免预扫可用）
 	wrapMissingEnabled: false, // 智能补全：标签整块丢失时推断补回（默认关，谨慎勾选）
 	htmlContainer: 'extra',   // 小剧场/HTML 容器标签：扫描时其内部一律跳过（可多个，一行一个）
 	askOnDisputed: true,      // 扫描时发现"不在树里的疑似 HTML 块" → 弹窗让用户选：进树还是进容器
@@ -66,6 +84,7 @@ if (settings.showInlineBtn === undefined) settings.showInlineBtn = false; // 默
 if (settings.showMenuBtn === undefined) settings.showMenuBtn = false; // 默认关
 if (settings.autoFixEnabled === undefined) settings.autoFixEnabled = false;
 if (settings.autoScanEnabled === undefined) settings.autoScanEnabled = false;
+if (settings.postGenPromptEnabled === undefined) settings.postGenPromptEnabled = true;
 if (settings.wrapMissingEnabled === undefined) settings.wrapMissingEnabled = false;
 if (settings.htmlContainer === undefined) settings.htmlContainer = 'extra';
 if (settings.askOnDisputed === undefined) {
@@ -209,10 +228,11 @@ async function scanAndFill(replaceMode = false) {
 	if (!ctx?.chat?.length) { toastr?.warning?.('没有聊天消息'); return; }
 
 	let lastMsg = null;
-	for (let i = ctx.chat.length - 1; i >= 0; i--) {
-		if (!ctx.chat[i].is_user) { lastMsg = ctx.chat[i]; break; }
+	for (let i = ctx.chat.length - 1; i > 0; i--) {
+		const m = ctx.chat[i];
+		if (m && !m.is_user && !m.is_system) { lastMsg = m; break; }
 	}
-	if (!lastMsg) { toastr?.warning?.('未找到AI消息'); return; }
+	if (!lastMsg) { globalThis.toastr?.warning?.('未找到第 1 楼之后的 AI 消息（0 楼开场白不扫描）'); return; }
 
 	// 清理干扰块
 	let clean = lastMsg.mes.replace(/<!DOCTYPE[\s\S]*?<\/html>/gi, '');
@@ -723,26 +743,173 @@ function wrapMissingTags(body, tags, siblings, children) {
 	return { text, added };
 }
 
+// ========== 屏蔽代码块/HTML注释/已闭合容器内部，避免误报 ==========
+function maskOpaqueRegions(text) {
+	const chunks = [];
+	const salt = '\uE010ywtag';
+	const store = (s) => {
+		const idx = chunks.push(s) - 1;
+		return `${salt}${idx}\uE011`;
+	};
+	let masked = text;
+	// 1. Fenced code blocks (``` / ~~~)
+	masked = masked.replace(/^(?:[ \t]*)(\x60{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^[ \t]*\1[ \t]*\r?$|(?![\s\S]))/gm, store);
+	// 2. Inline code (`...`)
+	masked = masked.replace(/(\x60+)[^\n]*?\1/g, store);
+	// 3. HTML comments & full HTML docs & style/script blocks
+	masked = masked.replace(/<!--[\s\S]*?-->/g, store);
+	masked = masked.replace(/<!DOCTYPE[\s\S]*?<\/html>/gi, store);
+	masked = masked.replace(/<(style|script)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, store);
+	// 4. Configured HTML containers (e.g. <extra>...</extra>): keep outer open/close tags, mask interior HTML!
+	const containers = (settings.htmlContainer || '').split(/[\s,]+/).filter(Boolean);
+	for (const nm of containers) {
+		const esc = nm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+		masked = masked.replace(new RegExp(`(<${esc}(?:\\s[^>]*)?>)([\\s\\S]*?)(<\\/${esc}\\s*>)`, 'gi'),
+			(_, open, inner, close) => open + (inner ? store(inner) : '') + close);
+	}
+	const restore = (str) => str.replace(/\uE010ywtag(\d+)\uE011/g, (m, i) => chunks[Number(i)] ?? m);
+	return { masked, restore };
+}
+
+// ========== 免预扫动态标签推断：不依赖用户先点「全量扫描」，也能识别自定义/预设/聊天中的结构标签 ==========
+const COMMON_AI_STRUCTURAL_TAGS = new Set([
+	'yuwen', 'think', 'thinking', 'reasoning', 'thought', 'critique',
+	'extra', 'scene', 'content', 'danmaku', 'choice', 'todo', 'remind',
+	'events', 'zy', 'small_theater_1', 'small_theater_2', 'mutter',
+	'status', 'memory', 'diary', 'summary', 'plot', 'world', 'tips',
+]);
+
+function collectDynamicTagSet(maskedBody, baseTree, ctx) {
+	const tags = baseTree.allTags.slice();
+	const lowerToCanon = new Map(tags.map(t => [t.toLowerCase(), t]));
+	const siblings = new Set(baseTree.siblings);
+	const children = {};
+	for (const [k, v] of Object.entries(baseTree.children)) children[k] = new Set(v);
+
+	const addDynamic = (name, isTopLevel = true) => {
+		if (!name || typeof name !== 'string') return;
+		const low = name.toLowerCase();
+		if (HTML_TAG_SET.has(low)) return;
+		if (lowerToCanon.has(low)) return;
+		if (!/^[a-zA-Z_][a-zA-Z0-9_.-]{1,39}$/.test(name)) return;
+		lowerToCanon.set(low, name);
+		tags.push(name);
+		if (isTopLevel) siblings.add(name);
+	};
+
+	// Always include yuwen & configured htmlContainer tags (e.g. extra) so missing/truncated <yuwen>/<extra> are always detected even for older saved tagTrees!
+	addDynamic('yuwen', true);
+	for (const nm of (settings.htmlContainer || '').split(/[\s,]+/).filter(Boolean)) {
+		addDynamic(nm, true);
+	}
+
+	// Scan recent 5 non-zero AI messages in chat (skip floor 0 opening greeting and user/system floors!)
+	const recentPaired = new Set();
+	try {
+		const chat = ctx?.chat;
+		if (Array.isArray(chat) && chat.length > 1) {
+			let seenMsgs = 0;
+			for (let i = chat.length - 1; i > 0 && seenMsgs < 5; i--) {
+				const m = chat[i];
+				if (!m || m.is_user || m.is_system || typeof m.mes !== 'string' || !m.mes.includes('<')) continue;
+				seenMsgs++;
+				const { masked: mMasked } = maskOpaqueRegions(m.mes);
+				const opens = new Set(), closes = new Set();
+				const re = /<(\/?)([a-zA-Z_][a-zA-Z0-9_.-]{1,39})(?:\s[^<>]*?)?(?<!\/)>/g;
+				let hit;
+				while ((hit = re.exec(mMasked)) !== null) {
+					const nm = hit[2];
+					if (HTML_TAG_SET.has(nm.toLowerCase())) continue;
+					if (hit[1]) closes.add(nm.toLowerCase());
+					else opens.add(nm.toLowerCase());
+				}
+				for (const low of opens) if (closes.has(low)) recentPaired.add(low);
+			}
+		}
+	} catch (_) {}
+
+	// Inspect current message for structural custom tags (paired, common RP/thinking tags, or standalone line-level unmatched tags)
+	const tagEventRe = /<(\/?)([a-zA-Z_][a-zA-Z0-9_.-]{1,39})(?:\s[^<>]*?)?(?<!\/)>/g;
+	const counts = new Map(); // low -> { canon, open, close, lineBound }
+	let hm;
+	while ((hm = tagEventRe.exec(maskedBody)) !== null) {
+		const isClose = hm[1] === '/';
+		const nm = hm[2];
+		const low = nm.toLowerCase();
+		if (HTML_TAG_SET.has(low)) continue;
+		// Check if tag sits on its own line or right at start/end of text (strong structural signal)
+		const before = maskedBody.slice(0, hm.index);
+		const after = maskedBody.slice(hm.index + hm[0].length);
+		const atLineStart = /(?:^|\r?\n)[ \t]*$/.test(before);
+		const atLineEnd = /^[ \t]*(?:\r?\n|$)/.test(after);
+		const rec = counts.get(low) || { canon: nm, open: 0, close: 0, lineBound: false };
+		if (isClose) rec.close++; else rec.open++;
+		if (atLineStart || atLineEnd) rec.lineBound = true;
+		counts.set(low, rec);
+	}
+
+	for (const [low, rec] of counts.entries()) {
+		if (lowerToCanon.has(low)) continue;
+		const unbalanced = rec.open !== rec.close;
+		const knownByHistory = recentPaired.has(low) || COMMON_AI_STRUCTURAL_TAGS.has(low);
+		// Include if known by recent chat / common RP tags, OR clearly structural (line-bound) & unbalanced, OR paired single-block structural tag
+		if (knownByHistory || (unbalanced && rec.lineBound) || (rec.open === 1 && rec.close === 1 && rec.lineBound)) {
+			addDynamic(rec.canon, true);
+		}
+	}
+
+	return { tags, siblings, children, lowerToCanon };
+}
+
+function formatTagIssuesSummary(issues, fixedCount) {
+	if (!issues || !issues.length) {
+		return fixedCount > 0 ? `检测到 ${fixedCount} 处标签缺损，是否补全？` : '';
+	}
+	const kindLabel = {
+		missing_close: '缺闭合',
+		missing_open: '缺开头',
+		partial: '残缺',
+		missing_pair: '整块缺失',
+	};
+	const seen = new Set();
+	const parts = [];
+	for (const it of issues) {
+		const key = `${it.tag.toLowerCase()}|${it.kind}`;
+		if (seen.has(key)) continue;
+		seen.add(key);
+		parts.push(`<${it.tag}>${kindLabel[it.kind] || '缺损'}`);
+	}
+	if (parts.length <= 2) {
+		return `检测到 ${parts.join('、')}，是否补全？`;
+	}
+	return `检测到 ${parts.slice(0, 2).join('、')} 等 ${issues.length} 处标签缺损，是否补全？`;
+}
+
 // ========== 栈式算法修复标签（同级互斥、补开补闭 + 残缺标签补全）==========
 
-function fixTagsInText(text) {
+function fixTagsInText(text, opts = {}) {
 	// 防御：非字符串输入(如 null/undefined/数字)直接原样返回，避免后续 wrapMissingTags 崩
-	if (typeof text !== 'string' || text.length === 0) return { text, fixed: 0 };
+	if (typeof text !== 'string' || text.length === 0) return { text, fixed: 0, issues: [], summary: '' };
 	// 无任何 '<' 的纯文本楼：没有标签可修。必须在此返回——
 	// 否则开启「补全整对丢失」时，wrapMissingTags 会把整段普通文字强包进 <scene>（真bug，自检抓出）
-	if (!text.includes('<')) return { text, fixed: 0 };
-	const { allTags: tags, siblings, children } = parseTagTree();
-	if (!tags.length) return { text, fixed: 0 };
+	if (!text.includes('<')) return { text, fixed: 0, issues: [], summary: '' };
+	const baseTree = parseTagTree();
+	const { masked, restore } = maskOpaqueRegions(text);
+	const useDynamic = opts.dynamic !== false;
+	const dyn = useDynamic ? collectDynamicTagSet(masked, baseTree, opts.ctx || getContext()) : { tags: baseTree.allTags, siblings: baseTree.siblings, children: baseTree.children };
+	const { tags, siblings, children } = dyn;
+	if (!tags.length) return { text, fixed: 0, issues: [], summary: '' };
 
 	const escaped = tags.map(t => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+	const issues = []; // [{ tag, kind: 'partial'|'missing_close'|'missing_open'|'missing_pair' }]
 
 	// ===== 预处理：残缺标签补全（如 </Ad → </Advance>）=====
-	let body = text;
+	let body = masked;
 	let prepFix = 0;
 
 	// 扫描所有 < 或 </ 后跟不完整标签名的情况
 	const partialRe = /<(\/?)([a-zA-Z_][a-zA-Z0-9_.-]*)(?=[^a-zA-Z0-9_.->]|$)/g;
-	const partialFixes = []; // [{ pos, oldLen, replacement }]
+	const partialFixes = []; // [{ pos, oldLen, replacement, tag }]
 	let pm;
 	while ((pm = partialRe.exec(body)) !== null) {
 		const isClose = pm[1] === '/';
@@ -757,13 +924,16 @@ function fixTagsInText(text) {
 		const exactMatch = tags.some(t => t.toLowerCase() === partialName.toLowerCase());
 		if (exactMatch) continue; // 名字完整，只是缺了 >，不算残缺
 
+		// 避免把单字母碎片（如 <a 或 <c）误补成整标签；至少 2 字符或闭合斜杠 </x
+		if (!isClose && partialName.length < 2) continue;
+
 		// 前缀匹配已知标签
 		const candidates = tags.filter(t => t.toLowerCase().startsWith(partialName.toLowerCase()));
 
 		if (candidates.length === 1) {
 			// 唯一匹配 → 补全
 			const complete = isClose ? `</${candidates[0]}>` : `<${candidates[0]}>`;
-			partialFixes.push({ pos: pm.index, oldLen: fullStr.length, replacement: complete });
+			partialFixes.push({ pos: pm.index, oldLen: fullStr.length, replacement: complete, tag: candidates[0] });
 		}
 		// 多个匹配 → 不处理（歧义）
 	}
@@ -772,6 +942,7 @@ function fixTagsInText(text) {
 	partialFixes.sort((a, b) => b.pos - a.pos);
 	for (const pf of partialFixes) {
 		body = body.slice(0, pf.pos) + pf.replacement + body.slice(pf.pos + pf.oldLen);
+		issues.push({ tag: pf.tag, kind: 'partial' });
 		prepFix++;
 	}
 	// ===== 预处理结束 =====
@@ -962,24 +1133,32 @@ function fixTagsInText(text) {
 	for (const ins of allInserts) {
 		body = body.slice(0, ins.pos) + ins.text + body.slice(ins.pos);
 	}
+	for (const g of grouped) for (const n of g.names) issues.push({ tag: n, kind: 'missing_close' });
+	for (const o of mergedOrphans) for (const n of o.names) issues.push({ tag: n, kind: 'missing_open' });
 	fixed += grouped.reduce((s, g) => s + g.names.length, 0)
 		+ mergedOrphans.reduce((s, o) => s + o.names.length, 0);
 
 	// 尾部补闭合标签（栈中剩余）
 	while (stack.length > 0) {
-		body += `</${stack.pop().name}>\n`;
+		const poppedName = stack.pop().name;
+		body += `</${poppedName}>\n`;
+		issues.push({ tag: poppedName, kind: 'missing_close' });
 		fixed++;
 	}
 
 	// ===== 智能补全（谨慎勾选）：补回"连开带闭整个丢失"的标签块 =====
 	// 只对"树里存在、但全文一次都没出现"的标签动手；结构正确的消息不受影响。
 	if (settings.wrapMissingEnabled) {
-		const wrapResult = wrapMissingTags(body, tags, siblings, children);
+		const wrapResult = wrapMissingTags(body, baseTree.allTags, baseTree.siblings, baseTree.children);
 		body = wrapResult.text;
+		if (wrapResult.added > 0) {
+			for (let wi = 0; wi < wrapResult.added; wi++) issues.push({ tag: '块', kind: 'missing_pair' });
+		}
 		fixed += wrapResult.added;
 	}
 
-	return { text: body, fixed };
+	const finalText = restore(body);
+	return { text: finalText, fixed, issues, summary: formatTagIssuesSummary(issues, fixed) };
 }
 
 // ========== 获取 ST 上下文 ==========
@@ -1103,40 +1282,106 @@ eventSource.on(event_types.CHARACTER_MESSAGE_RENDERED, scheduleReattach);
 // setChatMessages 只触发 MESSAGE_UPDATED、不会触发 MESSAGE_RECEIVED → 不会死循环。
 
 // 每轮自动扫描（只标不改）：不写原文，挂眼睛看拟修复 diff；与自动修复互斥（修复优先）
-function autoScanMessage(ctx, messageId, result) {
+function autoScanMessage(ctx, messageId, result, silentToast = false) {
 	const mes = ctx.chat[messageId];
 	if (!mes || typeof mes.mes !== 'string') return 0;
-	const r = result || fixTagsInText(mes.mes);
+	const r = result || fixTagsInText(mes.mes, { ctx });
 	if (r.fixed === 0) return 0;
 	const idx = batchUndo.findIndex(x => x.messageId === messageId);
 	if (idx >= 0) batchUndo.splice(idx, 1);
 	batchUndo.push({ chatId: ctx.chatId ?? null, messageId, original: mes.mes, fixed: r.text, applied: false });
 	addEyeToMessage(messageId);
 	updateUndoAllBtn();
-	toastr?.info?.(String(t('tagScanFound')).replace('{n}', r.fixed));
+	if (!silentToast) toastr?.info?.(String(t('tagScanFound')).replace('{n}', r.fixed));
 	console.log(`[TagAutoFixer] 扫描发现 ${r.fixed} 处标签问题（未修复） message ${messageId}`);
 	return r.fixed;
 }
 
 function registerAutoFix() {
-	eventSource.on(event_types.MESSAGE_RECEIVED, async (messageId) => {
-		if (window.__kimiMasterOn === false) return; // 主插件总开关关闭 → 自动修复/扫描整体停
-        if (!settings.autoFixEnabled && !settings.autoScanEnabled) return;
+	let pendingPostGenTimer = 0;
+	const cancelPending = () => {
+		if (pendingPostGenTimer) { clearTimeout(pendingPostGenTimer); pendingPostGenTimer = 0; }
+	};
+	const clearPrompt = () => {
+		cancelPending();
+		try { tagPromptClearHandler?.(); } catch (_) {}
+	};
+	if (event_types.GENERATION_STARTED) eventSource.on(event_types.GENERATION_STARTED, clearPrompt);
+	if (event_types.CHAT_CHANGED) eventSource.on(event_types.CHAT_CHANGED, clearPrompt);
+	if (event_types.MESSAGE_SWIPED) eventSource.on(event_types.MESSAGE_SWIPED, clearPrompt);
+	if (event_types.MESSAGE_DELETED) eventSource.on(event_types.MESSAGE_DELETED, clearPrompt);
+
+	const runPostGenScan = async (messageId, capturedRef) => {
+		if (window.__kimiMasterOn === false) return;
+		const wantPrompt = settings.postGenPromptEnabled !== false;
+		if (!settings.autoFixEnabled && !settings.autoScanEnabled && !wantPrompt) return;
 		try {
 			const ctx = getContext();
 			if (!ctx?.chat?.length) return;
-			if (!Number.isInteger(messageId) || messageId < 0 || messageId >= ctx.chat.length) return;
+			if (!Number.isInteger(messageId) || messageId <= 0 || messageId >= ctx.chat.length) return; // 0楼不扫描
 			const mes = ctx.chat[messageId];
-			if (!mes || mes.is_user) return; // 不碰用户消息（含 impersonate 生成的用户消息）
-			if (typeof mes.mes !== 'string' || !mes.mes.includes('<')) return; // 无标签快速跳过
-			const result = fixTagsInText(mes.mes);
-			if (result.fixed === 0) return;
-			if (!settings.autoFixEnabled) { autoScanMessage(ctx, messageId, result); return; }
-            if (await applyFixedMessage(ctx,messageId,result.text,true,true))
-                toastr?.success?.('自动修复 '+result.fixed+' 个标签');
+			if (!mes || mes.is_user || mes.is_system) return; // 只扫 AI 楼层
+			if (capturedRef && !currentMessage(capturedRef)) return;
+			if (tagScanGuard && tagScanGuard(messageId, mes) === false) return; // 半截楼重Roll/仍在生成时不扫描
+			if (typeof mes.mes !== 'string' || !mes.mes.includes('<')) { clearPrompt(); return; }
+			const result = fixTagsInText(mes.mes, { ctx });
+			if (result.fixed === 0) { clearPrompt(); return; }
+			if (settings.autoFixEnabled) {
+				clearPrompt();
+				if (await applyFixedMessage(ctx, messageId, result.text, true, true))
+					globalThis.toastr?.success?.('自动修复 ' + result.fixed + ' 个标签');
+				return;
+			}
+			const useInteractive = wantPrompt && typeof tagPromptHandler === 'function';
+			autoScanMessage(ctx, messageId, result, useInteractive);
+			if (useInteractive) {
+				const refForFix = captureMessage(ctx, messageId);
+				const summary = result.summary || `检测到 ${result.fixed} 处标签缺损，是否补全？`;
+				tagPromptHandler({
+					messageId,
+					chatId: ctx.chatId ?? null,
+					fixed: result.fixed,
+					issues: result.issues || [],
+					summary,
+					applyFix: async () => {
+						const liveCtx = getContext();
+						if (!liveCtx?.chat?.length || !refForFix || !currentMessage(refForFix)) {
+							globalThis.toastr?.info?.('该楼层已切换或已被修改，已取消补全');
+							return false;
+						}
+						const curMsg = liveCtx.chat[messageId];
+						const fresh = fixTagsInText(curMsg.mes, { ctx: liveCtx });
+						if (fresh.fixed === 0) {
+							globalThis.toastr?.success?.('所有标签已闭合，无需补全');
+							return true;
+						}
+						const ok = await applyFixedMessage(liveCtx, messageId, fresh.text, true, false);
+						if (ok) globalThis.toastr?.success?.('已补全 ' + fresh.fixed + ' 处缺损标签');
+						return ok;
+					},
+					dismiss: () => { clearPrompt(); },
+				});
+			}
 		} catch (e) {
-			console.error('[TagAutoFixer] 自动修复失败:', e);
+			console.error('[TagAutoFixer] 自动扫描/修复失败:', e);
 		}
+	};
+
+	eventSource.on(event_types.MESSAGE_RECEIVED, (messageId) => {
+		if (window.__kimiMasterOn === false) return;
+		const wantPrompt = settings.postGenPromptEnabled !== false;
+		if (!settings.autoFixEnabled && !settings.autoScanEnabled && !wantPrompt) return;
+		const ctx = getContext();
+		if (!ctx?.chat?.length || !Number.isInteger(messageId) || messageId <= 0 || messageId >= ctx.chat.length) return; // 0楼不扫描
+		const mes = ctx.chat[messageId];
+		if (!mes || mes.is_user || mes.is_system) return; // 只扫 AI 楼层
+		cancelPending();
+		const capturedRef = captureMessage(ctx, messageId);
+		// 短暂让出 220ms 等自动重Roll/半截楼判定落定；若触发重Roll会被 GENERATION_STARTED 立即取消，绝不白扫
+		pendingPostGenTimer = setTimeout(() => {
+			pendingPostGenTimer = 0;
+			void runPostGenScan(messageId, capturedRef);
+		}, 220);
 	});
 }
 
@@ -1475,6 +1720,13 @@ jQuery(async () => {
 		}
 		saveSettingsDebounced();
 	});
+	$(`#${extensionName}_chk_post_prompt`).on('change', function() {
+		settings.postGenPromptEnabled = this.checked;
+		const quick = document.getElementById('kimi_reasoning_injector_tag_post_prompt');
+		if (quick && quick.checked !== this.checked) quick.checked = this.checked;
+		if (!this.checked) { try { tagPromptClearHandler?.(); } catch (_) {} }
+		saveSettingsDebounced();
+	});
 	$(`#${extensionName}_chk_wrap`).on('change', function() {
 		settings.wrapMissingEnabled = this.checked;
 		$(`#${extensionName}_warn_wrap`).toggle(this.checked);
@@ -1500,7 +1752,7 @@ jQuery(async () => {
 	// 自动修复监听（每轮 AI 输出结束自动修）
 	registerAutoFix();
 	// 切换聊天时，隐藏上一个聊天的"回退修复"按钮；批量修复回退记录跨聊天作废
-	eventSource.on(event_types.CHAT_CHANGED, () => { undoSlot=null; updateUndoBtn(); batchUndo.length = 0; updateUndoAllBtn(); });
+	eventSource.on(event_types.CHAT_CHANGED, () => { undoSlot=null; updateUndoBtn(); batchUndo.length = 0; updateUndoAllBtn(); try { tagPromptClearHandler?.(); } catch (_) {} });
 });
 
 })();// 挂载「标签修复」设置卡到余温设置面板的 tag_slot（跟随余温 initSettingsPanel 重建，幂等）
@@ -1545,6 +1797,7 @@ export function stTagMountSettings() {
 <div class="kimi-sep"></div>
 
 <div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap">
+<label class="checkbox_label"><input type="checkbox" id="${ext}_chk_post_prompt" ${s.postGenPromptEnabled !== false ? 'checked' : ''}> 生成后检测缺损并提示补全</label>
 <label class="checkbox_label"><input type="checkbox" id="${ext}_chk_auto" ${s.autoFixEnabled ? 'checked' : ''}> ${t('tagAutoFix')}</label>
 <label class="checkbox_label"><input type="checkbox" id="${ext}_chk_scan" ${s.autoScanEnabled ? 'checked' : ''}> ${t('tagAutoScan')}</label>
 <label class="checkbox_label"><input type="checkbox" id="${ext}_chk_wrap" ${s.wrapMissingEnabled ? 'checked' : ''}> ${t('tagWrapMissing')}</label>

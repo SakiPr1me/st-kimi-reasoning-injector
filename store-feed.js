@@ -494,6 +494,10 @@ async function request(path, {method: method = "GET", body: body = null, headers
             if (r.status === 403) warn("被拒绝（多半是密钥不对）：" + path, msg);
             throw err;
         }
+        if (r.status!==204 && (json===null || typeof json!=='object')) {
+            markOnline(false);
+            throw new Error('商店响应格式异常，请稍后重试');
+        }
         markOnline(true);
         return json;
     } catch (e) {

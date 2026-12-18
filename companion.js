@@ -8,7 +8,7 @@
  *  - 支持酒馆事件演戏（setTavernState: generating/done/reroll/error/idle）、口型联动、垂发物理、贴边扒墙小手、30/60fps 自适应节能。
  */
 
-export const COMPANION_VERSION = '2.0.4';
+export const COMPANION_VERSION = '2.0.5';
 
 export const COMPANION_DEFAULTS = Object.freeze({
     enabled: true,
@@ -291,15 +291,63 @@ export function createCompanion(options = {}) {
         try { onStateChange(snapshot(), reason); } catch (_) {}
     }
 
+    function hideBubble() {
+        clearTimeout(state.bubbleTimer);
+        state.bubbleTimer = 0;
+        if (!state.bubble) return;
+        state.bubble.classList.remove('is-show', 'is-interactive');
+        state.bubble.textContent = '';
+    }
+
     function showBubble(text, ms) {
         // Speech/bubble intentionally silent by default (interface retained for future activation)
         if (!speechEnabled || !state.bubble || !text || !state.enabled) return;
+        state.bubble.classList.remove('is-interactive');
         state.bubble.textContent = String(text);
         state.bubble.classList.add('is-show');
         clearTimeout(state.bubbleTimer);
         state.bubbleTimer = setTimeout(() => {
             if (state.bubble) state.bubble.classList.remove('is-show');
         }, ms || 2600);
+    }
+
+    function isVisible() {
+        return !!(state.started && !state.disposed && state.enabled && state.root && !state.root.hidden && state.root.isConnected);
+    }
+
+    function showActionBubble(opts = {}) {
+        if (!isVisible() || !state.bubble) return false;
+        const text = String(opts.text || '').trim();
+        if (!text) return false;
+        const actions = Array.isArray(opts.actions) ? opts.actions : [];
+        const duration = Number.isFinite(opts.duration) ? opts.duration : 18000;
+        clearTimeout(state.bubbleTimer);
+        state.bubble.textContent = '';
+        state.bubble.classList.add('is-interactive');
+        const msgEl = make('span', 'ywc-bubble-text', text);
+        state.bubble.appendChild(msgEl);
+        if (actions.length) {
+            const row = make('div', 'ywc-bubble-actions');
+            for (const act of actions) {
+                if (!act || !act.label) continue;
+                const btn = make('button', 'ywc-bubble-btn' + (act.primary ? ' is-primary' : ''), String(act.label));
+                btn.type = 'button';
+                btn.addEventListener('pointerdown', (e) => e.stopPropagation());
+                btn.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    e.preventDefault();
+                    if (act.keepOpen !== true) hideBubble();
+                    try { act.onClick?.(); } catch (_) {}
+                });
+                row.appendChild(btn);
+            }
+            state.bubble.appendChild(row);
+        }
+        state.bubble.classList.add('is-show');
+        if (duration > 0) {
+            state.bubbleTimer = setTimeout(() => { hideBubble(); }, duration);
+        }
+        return true;
     }
 
     function dockFromSaved() {
@@ -988,6 +1036,9 @@ export function createCompanion(options = {}) {
         mountSettings,
         resetPosition,
         dispose,
+        isVisible,
+        showActionBubble,
+        hideBubble,
         status: snapshot,
         defaults: COMPANION_DEFAULTS,
     };

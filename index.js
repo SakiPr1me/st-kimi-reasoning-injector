@@ -13,7 +13,7 @@ import { getLocalVariable, getGlobalVariable, setLocalVariable } from "../../../
 import { toggleDrawer, regexFromString } from "../../../utils.js";
 import * as tavernLib from "../../../../lib.js";
 import { fixMarkdown, power_user } from "../../../power-user.js";
-import { stTagMountSettings, setTagBoundaryProvider } from "./tag-fixer.js?b=v1.46.634";
+import { stTagMountSettings, setTagBoundaryProvider, setTagPromptHandler, setTagScanGuard } from "./tag-fixer.js?b=v1.46.638";
 import { isSceneBoundaryMatcher, buildScenePlan, buildEffectiveScenePlan, normalizeSceneConfig, createSceneRuntime, makeOmitTagRegex } from './scene-boundary.js?b=1.46.633';
 import { inflateSync } from './vendor/inflate.js?b=1.46.617';
 function ywAsset(value) {
@@ -39,9 +39,9 @@ import { createCustomModelManager } from './custom-models.js?b=1.46.619';
 import { createSchemeSwitcher } from './scheme-api.js?b=v1.0.0';
 import { createSelfUpdater } from './self-update.js?b=v1.0.4';
 
-import { createPresetControls, deferCard, once as ywOnce } from './panel-loader.js?b=1.46.617';
+import { createPresetControls, deferCard, once as ywOnce } from './panel-loader.js?b=1.46.638';
 import { createTalkFloors } from './talk-floors.js?b=v1.1.1';
-import { createCompanion, COMPANION_DEFAULTS } from './companion.js?b=v2.0.4-625';
+import { createCompanion, COMPANION_DEFAULTS } from './companion.js?b=v2.0.5-638';
 import { applyConsoleHomeDefaults, HOME_ACTION_FAVORITES, HOME_SCHEME_IDS } from './console-home-defaults.js?b=v1.0.2';
 import { getChatCompletionPreset } from '../../../openai.js';
 import { ID as YW_PRESET_ID, TOOLBOX_FLAG_NO_USER_HISTORY, TOOLBOX_FLAG_TOOL_TEXT } from './preset-control-defs.js?b=v1.4.58';
@@ -203,7 +203,7 @@ function ywEnsureSwipesFallback(message) {
 import { setTranslator } from "./locale-bridge.js?b=1.46.601";
 setTranslator(t);
 connectMessageHost(ST_Script);
-const PLUGIN_VERSION = '1.46.637';
+const PLUGIN_VERSION = '1.46.638';
 const { RegexProvider, runRegexScript } = ST_Regex;
 console.log("[余温工具箱] v" + PLUGIN_VERSION + " 已加载（中/英/韩；兼容 ST 1.13 起（1.13.0 / 1.13.5 / 1.14.0 / …/ 1.19 逐档实证可加载，见 W142）× 旧WebView；标签修复拆分 tag-fixer.js）");
 const extensionName = "kimi_reasoning_injector";
@@ -258,6 +258,8 @@ const defaultSettings = {
     customModelSelection: {},         
     reasoningHeightCss: true,         
     reasoningHeightCssValue: 250,     
+    contentFontSizeEnabled: false,
+    contentFontSizePx: 16,
     showTps: true,                    
     chapterIndex: true,
     chapterIndexDefaultVersion: 3,
@@ -454,6 +456,7 @@ const UI = {
         showTpsLabel: "楼层显示生成速度（t/s）", showTpsHint: "在 token 数旁显示每秒 token 数（token 数 ÷ 生成耗时），和 AI 回复计时器同一数据源",
         chapterIndexLabel: "工具箱接管预设美化",
         indentContentLabel: "正文每段首行缩进两字",
+        contentFontSizeLabel: "生成内容正文字体大小",
         hideFrontendSourceLabel: "隐藏「显示前端代码块」按钮",
         yuwenStreamFoldLabel: "流式生成时可展开余温思维链",
         thinkingLive: "思考中 {s}", thinkingDone: "思考 {s}", yuwenFoldClose: "收起",
@@ -552,6 +555,7 @@ const UI = {
         showTpsLabel: "Show generation speed (t/s) on messages", showTpsHint: "Shows tokens per second next to the token counter (tokens ÷ generation time), same data source as the AI reply timer",
         chapterIndexLabel: "Use toolbox styling for preset modules",
         indentContentLabel: "Indent the first line of each story paragraph (2 em)",
+        contentFontSizeLabel: "Generated story font size",
         hideFrontendSourceLabel: "Hide the “Show frontend code block” button",
         yuwenStreamFoldLabel: "Expand Yuwen reasoning while streaming",
         thinkingLive: "Thinking {s}", thinkingDone: "Thought for {s}", yuwenFoldClose: "Collapse", reasoningTimerLabel: "Live native reasoning timer", reasoningTimerHint: "Shows the elapsed time for native reasoning.",
@@ -647,6 +651,7 @@ const UI = {
         showTpsLabel: "메시지에 생성 속도 표시 (t/s)", showTpsHint: "token 수 옆에 초당 token 수 표시 (token 수 ÷ 생성 시간), AI 응답 타이머와 같은 데이터 소스",
         chapterIndexLabel: "프리셋 모듈에 도구상자 스타일 적용",
         indentContentLabel: "본문 문단 첫 줄 두 글자 들여쓰기",
+        contentFontSizeLabel: "생성 본문 글꼴 크기",
         hideFrontendSourceLabel: "프런트엔드 코드 블록 표시 버튼 숨기기",
         yuwenStreamFoldLabel: "스트리밍 중 여온 사고 과정 펼치기",
         thinkingLive: "사고 중 {s}", thinkingDone: "사고 {s}", yuwenFoldClose: "접기", reasoningTimerLabel: "기본 추론 실시간 타이머", reasoningTimerHint: "기본 추론 시간을 실시간으로 표시합니다.",
@@ -955,6 +960,8 @@ if (settings.injectTarget === undefined) settings.injectTarget = 'kimi';
 if (!Array.isArray(settings.customPresets)) settings.customPresets = [];
 if (settings.reasoningHeightCss === undefined) settings.reasoningHeightCss = defaultSettings.reasoningHeightCss;    
 if (!Number.isFinite(settings.reasoningHeightCssValue) || settings.reasoningHeightCssValue <= 0) settings.reasoningHeightCssValue = 250;
+if (typeof settings.contentFontSizeEnabled !== 'boolean') settings.contentFontSizeEnabled = defaultSettings.contentFontSizeEnabled;
+if (!Number.isFinite(Number(settings.contentFontSizePx)) || Number(settings.contentFontSizePx) < 10 || Number(settings.contentFontSizePx) > 36) settings.contentFontSizePx = defaultSettings.contentFontSizePx;
 if (settings.showTps === undefined) settings.showTps = true;
 if (typeof settings.indentContent !== 'boolean') settings.indentContent = defaultSettings.indentContent;
 if (typeof settings.hideFrontendSourceButton !== 'boolean') settings.hideFrontendSourceButton = defaultSettings.hideFrontendSourceButton;
@@ -2648,7 +2655,7 @@ function captureRerollTask(reason = earlyRerollReason) {
     const scope = rerollScope(), chat = scope.chat;
     const id = (chat?.length || 0) - 1, msg = chat?.[id];
     return rerollGuard.token({ ...scope, id, msg, sid: msg?.swipe_id, len: msg?.swipes?.length,
-        gs: String(msg?.gen_started ?? ''), reason, original:reason==='nomutter' ? msg?.mes : undefined });
+        gs: String(msg?.gen_started ?? ''), reason, original:msg?.mes, reasoning:msg?.extra?.reasoning });
 }
 function rerollTaskCurrent(task, branch = true) {
     if (!rerollGuard.owns(task, rerollScope())) return false;
@@ -2660,9 +2667,14 @@ function rerollTaskCurrent(task, branch = true) {
 function rerollExecutionAllowed(task) {
     return rerollTaskCurrent(task) && !manualStopClicked && !lastGenManuallyStopped
         && rerollReasonSwitchOn(task.reason)
-        && (task.reason!=='nomutter' || (task.msg?.mes===task.original && !autoStopHitIn(task.original).hit));
+        && (!['empty','failure','nomutter','pvp'].includes(task.reason) ||
+            (task.msg?.mes===task.original && task.msg?.extra?.reasoning===task.reasoning))
+        && (task.reason!=='nomutter' || !autoStopHitIn(task.original).hit);
 }
+let failureReviewTimer;
 function cancelRerollTasks() {
+    clearTimeout(failureReviewTimer);
+    failureReviewTimer = undefined;
     rerollGuard.cancelTokens();
     pendingSwipeConfirm = -1;
     rerollRetryTarget = -1;
@@ -4946,7 +4958,7 @@ const chapterVisibility = typeof IntersectionObserver === 'function' ? new Inter
     const changes=new Map();
     for(const {target,isIntersecting} of entries){
         if(!target.isConnected)chapterVisibility.unobserve(target);
-        else changes.set(target,!isIntersecting);
+        else changes.set(target,document.hidden || !isIntersecting);
     }
     ywArtBatch(changes);
 }, {rootMargin:'80px'}) : null;
@@ -4964,6 +4976,18 @@ function ywRecheckViewport() {
     if (document.hidden) {
         cancelAnimationFrame(ywReturnFrame);
         ywReturnFrame = 0;
+        if (chapterVisibility && ywArtActive()) {
+            const changes=new Map();
+            for (const node of document.querySelectorAll('#chat .mes_text')) {
+                const view=chapterViews.get(node);
+                if (!view) continue;
+                for (const el of [view.bar,view.stage,...view.animated]) {
+                    if (el?.isConnected && !el.hasAttribute('data-yw-sleep') && !el.classList.contains('yw-rest')) changes.set(el,true);
+                }
+            }
+            if (changes.size) ywArtBatch(changes);
+            for (const refresh of ywBookChecks) refresh();
+        }
         return;
     }
     if (ywReturnFrame || !ywArtActive()) return;
@@ -5625,11 +5649,13 @@ function paintChapter(body, finished = false) {
     const isStreamingMsg = !finished && stream?.isFinished === false && Number(id) === Number(stream.messageId);
     if(isStreamingMsg)ywWatchFinish(body,message,stream,id);
     else {
-        if(ywFinishing?.body===body)ywCancelFinish();
+        if(ywFinishing?.body===body)ywCancelFinish(true);
+        else if(ywEarlyHead?.body===body)ywClearEarlyHead(true);
         if(ywNativeAvailable())
             ywRepairFloor(body,message,panels);
         if(!panels.length && !body.querySelector(ywSceneSelector+',content,.yw-content-end,.custom-yw-content-end')){
             prior?.dispose();
+            if(!isStreamingMsg && !finished)ywRescueLiteral(body,row,message,id);
             return;
         }
     }
@@ -5638,12 +5664,13 @@ function paintChapter(body, finished = false) {
     if (isStreamingMsg && ywNativeAvailable() && !prior?.bar?.isConnected &&
         panels.every(panel=>panel.dataset.ywNative==='1')) {
         prior?.dispose();
+        ywEnsureEarlyHeadArt(body,message,stream,id);
         return;
     }
     const anchorPre = panels.find(panel => panel.querySelector(':scope > summary'));
     const contentBlock = findLastStoryContentBlock(body, anchorPre);
     const hasPairedContent = isStreamingMsg && !!contentBlock && hasPairedStoryContent(message.extra?.display_text ?? message.mes);
-    if (isStreamingMsg && !panels.length && !hasPairedContent) { prior?.dispose(); return; }
+    if (isStreamingMsg && !panels.length && !hasPairedContent) { prior?.dispose(); ywEnsureEarlyHeadArt(body,message,stream,id); return; }
     const theme = chapterTheme(message);
     const edition = editionForMessage(message);
     const foldTheme = editionFolds.get(edition?.fold ?? settings.yuwenFoldStyle)?.theme;
@@ -5674,6 +5701,7 @@ function paintChapter(body, finished = false) {
         return;
     }
     prior?.dispose();
+    if (ywEarlyHead?.body === body) ywClearEarlyHead(true);
     body.querySelectorAll('.yw-folio,.yw-stage,.yw-play-close-bar,details.yw-empty').forEach(el => el.remove());
 
     const bar = document.createElement('div');
@@ -6119,7 +6147,7 @@ function animateArt(root,mode='idle'){
   if(current.touch!==anim)return;
   current.touch=null;
   if(breathing && current.breathe===breathing && el.isConnected && !signal.aborted && !reduced.matches) {
-   if(seen.has(root))breathing.play();
+   if(!document.hidden && seen.has(root))breathing.play();
    else paused.get(root)?.push(breathing);
   }
  };
@@ -6152,7 +6180,7 @@ function animateArt(root,mode='idle'){
  }
  function refresh(root) {
   if(reduced.matches){clear(root);return}
-  if(!seen.has(root)){
+  if(document.hidden || !seen.has(root)){
    if(!started.has(root)||paused.has(root))return;
    const active=[];
    eachPart(root,current=>{
@@ -6171,7 +6199,7 @@ function animateArt(root,mode='idle'){
  }
  const observer=typeof IntersectionObserver === "function" ? new IntersectionObserver(records=>{if(signal.aborted)return;for(const rec of records){if(rec.isIntersecting)seen.add(rec.target);else seen.delete(rec.target);refresh(rec.target)}if(seen.size)reduced.addEventListener('change',onChange);else reduced.removeEventListener('change',onChange)},{rootMargin:'90px'}) : {observe(el){seen.add(el);refresh(el)},disconnect(){}};
  if (observer.unobserve && entries.length) {
-  const check=()=>{for (const el of entries) ywResample(observer,el)};
+  const check=()=>{for (const el of entries) document.hidden ? refresh(el) : ywResample(observer,el)};
   ywBookChecks.add(check);
   signal.addEventListener('abort',()=>ywBookChecks.delete(check),{once:true});
  }
@@ -6199,6 +6227,7 @@ function ywQueueChapter(body) {
         if (id!=null && Number(id)===Number(stream.messageId) && acceptsEdition(msg) &&
             !body.querySelector('details:not([data-yw-native="1"],.ywcot,.custom-ywcot),.edit_textarea,#curEditTextarea,.kimi-tag-diff,.reasoning_edit_textarea')) {
             ywWatchFinish(body,msg,stream,id);
+            ywEnsureEarlyHeadArt(body,msg,stream,id);
             return;
         }
     }
@@ -6258,6 +6287,8 @@ function observeChapterNodes(records) {
         const tgt = record.target;
         const tgtBody = tgt.nodeType === 1 ? tgt.closest?.('.mes_text') : null;
         if (tgtBody && tgt.closest('.yw-folio,.yw-stage,.yw-play-close-bar,.yw-mini-symbol,.yw-mini-trim,.yw-mini-plate')) continue;
+        if (tgtBody && (record.addedNodes.length || record.removedNodes.length)
+            && [...record.addedNodes, ...record.removedNodes].every(n => n.nodeType === 1 && n.matches?.('.yw-mini-symbol,.yw-mini-plate,.yw-mini-trim'))) continue;
         if (!tgtBody && tgt.closest?.('.mes') && [...record.addedNodes,...record.removedNodes].some(n=>n.matches?.('.edit_textarea,#curEditTextarea,.reasoning_edit_textarea,.kimi-tag-diff'))) {
             const body = tgt.closest('.mes').querySelector('.mes_text');
             if (body) {pendingChapterBodies.add(body);dirty=true;}
@@ -6636,7 +6667,7 @@ function ywWhenVisible(scope,host,start) {
 function ywStartFeed(scope,load) {
     const start=()=>{
         if(!scope.alive())return;
-        ywModule('store-feed','1.46.606').then(feed=>{
+        ywModule('store-feed','1.46.638').then(feed=>{
             if(!scope.alive())return;
             if(storeApi===storeFeed)storeApi=feed;
             storeFeed=feed;
@@ -6685,6 +6716,7 @@ function mountEditionPicker(root) {
         });
     });
 }
+const ywFormatters=new WeakSet();
 let scenePrintInstalled = false;
 function ywNativeAvailable() {
     return typeof Element.prototype.attachShadow === 'function';
@@ -6772,14 +6804,15 @@ const ywRegexBridge=createRegexBridge({
     manager:()=>window.SillyTavern?.getContext?.()?.getPresetManager?.() || window.SillyTavern?.getContext?.()?.getPresetManager?.('openai'),
     enabled:()=>settings.enabled===true && !extension_settings.disabledExtensions?.includes('regex'),
     isBoundary:isSceneBoundaryMatcher,
-    active:ywDirectEnabled,
+    active:ctx=>scenePrintInstalled && ywDirectEnabled(ctx),
     mutter:ctx=>!ctx.isUser && !ctx.isSystem && !ctx.isReasoning && !isYwNonStoryMessage(ST_Script.chat?.[ctx.messageId]),
     keepFold:()=>!settings.yuwenStreamFold || !!readSceneBoundaryConfig()?.enabled,
     keepScene:ctx=>(editionForMessage(ST_Script.chat?.[ctx.messageId])?.scene ?? settings.sceneStyle)==='preset'
 });
 function installScenePrint() {
     const formatter = window.SillyTavern?.getContext?.()?.messageFormatter;
-    if (scenePrintInstalled || !formatter?.stage?.AFTER_REGEX || !formatter.addHook) return;
+    if (!formatter?.stage?.AFTER_REGEX || !formatter.addHook) {scenePrintInstalled=false;return;}
+    if(ywFormatters.has(formatter)){scenePrintInstalled=true;return;}
     // Keep example code opaque even when the host runs the classic templates.
     const protectedCode=new Map();
     formatter.addHook((text,ctx)=>{
@@ -6800,11 +6833,12 @@ function installScenePrint() {
         return text.replace(/(\uE000yw\d+x)(\d+)\uE001/g,(m,salt,i)=>protectedCode.get(salt)?.[i-1]??m);
     },{stage:formatter.stage.AFTER_REGEX,order:9999});
 
-    ywRegexBridge.bind(formatter);
     formatter.addHook(ywRawPresentation,{stage:formatter.stage.AFTER_REGEX,order:40});
     formatter.addHook(formatScenePrint, { stage: formatter.stage.AFTER_REGEX });
     formatter.addHook(formatChapterIndex, { stage: formatter.stage.AFTER_REGEX });
     if (formatter.stage.AFTER_MARKDOWN) formatter.addHook(markContentParagraphs, { stage: formatter.stage.AFTER_MARKDOWN });
+    ywRegexBridge.bind(formatter);
+    ywFormatters.add(formatter);
     scenePrintInstalled = true;
 }
 installScenePrint();
@@ -7179,7 +7213,7 @@ function stStreamProcessorSettled() {
     try {
         const ctx = (typeof window !== 'undefined' && window.SillyTavern?.getContext) ? window.SillyTavern.getContext() : null;
         if (!ctx || !('streamingProcessor' in ctx)) return true;  
-        return ctx.streamingProcessor === null || ctx.streamingProcessor === undefined;
+        return ctx.streamingProcessor == null || ctx.streamingProcessor.isFinished === true;
     } catch (e) { return true; }
 }
 
@@ -7206,10 +7240,11 @@ async function waitStAbortSettled(seq0, task) {
         }
         if (waitedForProc && !stStreamProcessorSettled()) {
              
-            console.log('[余温工具箱] 等 streamingProcessor 收尾超时(6s) → 按原逻辑继续本次 swipe');
+            console.warn('[余温工具箱] 上一轮仍在运行，本次不自动重试');
+            return false;
         }
         return true;
-    } catch (e) { return !task || rerollExecutionAllowed(task); }
+    } catch { return false; }
 }
 
  
@@ -7269,7 +7304,7 @@ function rerollFuseTick() {
 }
 
 async function triggerAutoSwipe(messageId, task = captureRerollTask()) {
-    if (autoSwipeBusy || !rerollExecutionAllowed(task)) return;
+    if (messageId!==task.id || autoSwipeBusy || !rerollExecutionAllowed(task)) return;
     autoSwipeBusy = true;
     const owner = {};
     activeRerollTask = owner;
@@ -7470,7 +7505,7 @@ function handleEmptyReroll(messageId, cause, vertexPvp = false) {
     const why = vertexPvp ? cause : (rerollRequestFailure || cause || '空回：生成结束仍没有正文');
     lastRerollReason = why;
     if (settings.rerollLockOn) { try { clearRerollBanner(); } catch (e0) { } return; }    
-    if (rerollFiredThisGen) return;  
+    if (rerollFiredThisGen || (!vertexPvp && autoStopTriggered)) return;
     if (settings.rerollPaused) { console.log('[余温工具箱] 自动重roll已暂停，跳过空回重roll'); return; }
     if (!settings.enabled || !settings.rerollOnEmpty) {
         console.log(`[余温工具箱] 空回但跳过：enabled=${settings.enabled}, rerollOnEmpty=${settings.rerollOnEmpty}`);
@@ -7478,6 +7513,9 @@ function handleEmptyReroll(messageId, cause, vertexPvp = false) {
     }
      
      
+    const owner=window.SillyTavern?.getContext?.()?.chat;
+    if (messageId!==owner?.length-1 || !owner[messageId] || owner[messageId].is_user || owner[messageId].is_system ||
+        (!vertexPvp && !isEmptyMes(owner[messageId].mes))) return;
     if (!replacingEnglish && !gateAllowsJudgment(messageId, '空回')) return;
     if (autoRerollCount >= settings.autoRerollLimit) {
         console.log(`[余温工具箱] 空回，但已达连续上限（${settings.autoRerollLimit}），暂停自动重roll`);
@@ -7667,6 +7705,163 @@ function clearRerollBanner() {
     rerollBannerReason = '';
     rerollStatusBar.clear();
 }
+
+const TAG_ALERT_BAR_CSS = `
+#kimi-tag-alert-bar {
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex: 0 0 28px;
+    min-width: 0;
+    padding: 0 6px 0 10px;
+    border-bottom: 1px solid var(--SmartThemeBorderColor, #7775);
+    background: var(--SmartThemeBlurTintColor, #252527);
+    color: var(--SmartThemeBodyColor, #ddd);
+    font-size: 12px;
+    line-height: 1.2;
+}
+#kimi-tag-alert-bar[hidden] { display: none !important; }
+#kimi-tag-alert-bar .kimi-tag-alert-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    flex: 1 1 auto;
+    min-width: 0;
+}
+#kimi-tag-alert-bar .kimi-tag-alert-acts {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex: 0 0 auto;
+    align-self: stretch;
+}
+#kimi-tag-alert-bar .kimi-tag-alert-btn {
+    align-self: stretch;
+    padding: 0 10px;
+    margin: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-weight: 650;
+    cursor: pointer;
+}
+#kimi-tag-alert-bar .kimi-tag-alert-btn.is-primary {
+    color: var(--golden-color, #e0a800);
+}
+#kimi-tag-alert-bar .kimi-tag-alert-btn:is(:hover, :focus-visible) {
+    background: var(--SmartThemeBorderColor, #7775);
+    outline: none;
+}
+@media (max-width: 600px) {
+    #kimi-tag-alert-bar { flex-basis: 34px; }
+}
+`;
+const tagAlertBar = (() => {
+    let row, label, fixBtn, closeBtn, onFix, onDismiss, hideTimer;
+    function attach(chat) {
+        if (!document.getElementById('kimi-tag-alert-bar-style')) {
+            const st = document.createElement('style');
+            st.id = 'kimi-tag-alert-bar-style';
+            st.textContent = TAG_ALERT_BAR_CSS;
+            document.head.append(st);
+        }
+        if (!row) {
+            row = document.createElement('div');
+            row.id = 'kimi-tag-alert-bar';
+            label = document.createElement('span');
+            label.className = 'kimi-tag-alert-label';
+            label.setAttribute('role', 'status');
+            label.setAttribute('aria-live', 'polite');
+            const acts = document.createElement('span');
+            acts.className = 'kimi-tag-alert-acts';
+            fixBtn = document.createElement('button');
+            fixBtn.type = 'button';
+            fixBtn.className = 'kimi-tag-alert-btn is-primary';
+            fixBtn.textContent = '补全';
+            fixBtn.addEventListener('click', () => {
+                const fn = onFix;
+                clear();
+                if (typeof fn === 'function') fn();
+            });
+            closeBtn = document.createElement('button');
+            closeBtn.type = 'button';
+            closeBtn.className = 'kimi-tag-alert-btn';
+            closeBtn.textContent = '✕';
+            closeBtn.setAttribute('aria-label', '忽略标签提示');
+            closeBtn.addEventListener('click', () => {
+                const fn = onDismiss;
+                clear();
+                if (typeof fn === 'function') fn();
+            });
+            acts.append(fixBtn, closeBtn);
+            row.append(label, acts);
+        }
+        chat.before(row);
+    }
+    function clear() {
+        clearTimeout(hideTimer);
+        hideTimer = 0;
+        onFix = null;
+        onDismiss = null;
+        if (row) row.hidden = true;
+    }
+    function show(message, fixCb, dismissCb, duration = 20000) {
+        const chat = document.getElementById('chat');
+        if (!chat?.parentElement) return false;
+        if (!row || row.nextElementSibling !== chat) attach(chat);
+        label.textContent = '🏷 ' + String(message || '');
+        label.title = String(message || '');
+        onFix = fixCb;
+        onDismiss = dismissCb;
+        row.hidden = false;
+        clearTimeout(hideTimer);
+        if (duration > 0) hideTimer = setTimeout(clear, duration);
+        return true;
+    }
+    return { show, clear };
+})();
+
+setTagPromptHandler(
+    (info) => {
+        if (!settings.enabled || !info) return;
+        const actor = ywUnifiedConsole?.actor;
+        if (actor?.isVisible?.()) {
+            tagAlertBar.clear();
+            const shown = actor.showActionBubble({
+                text: info.summary,
+                duration: 20000,
+                actions: [
+                    { label: '补全', primary: true, onClick: () => { void info.applyFix?.(); } },
+                    { label: '忽略', onClick: () => { info.dismiss?.(); } },
+                ],
+            });
+            if (shown) return;
+        }
+        tagAlertBar.show(info.summary, () => { void info.applyFix?.(); }, () => { info.dismiss?.(); }, 20000);
+    },
+    () => {
+        tagAlertBar.clear();
+        try { ywUnifiedConsole?.actor?.hideBubble?.(); } catch (_) {}
+    }
+);
+setTagScanGuard((messageId, mes) => {
+    if (!settings.enabled || !Number.isInteger(messageId) || messageId <= 0) return false;
+    if (!mes || mes.is_user || mes.is_system || !String(mes.mes || '').trim()) return false;
+    if (isGenerating || ST_Script.streamingProcessor?.isFinished === false) return false;
+    if (autoSwipeBusy || activeRerollTask || earlyStopTriggered || rerollFiredThisGen) return false;
+    if (pendingSwipeConfirm === messageId) return false;
+    if (lastAutoRerollMessageId === messageId && Date.now() - lastAutoRerollTime < 4500) return false;
+    // 半截楼自动重Roll开启且当前楼未达截断标记（即将自动重Roll）→ 不扫描；若已完整截断或手动停止则允许扫描
+    if (settings.rerollOnNoMutter && !settings.rerollPaused && !settings.rerollLockOn
+        && autoRerollCount < (settings.autoRerollLimit || 2) && !manualStopClicked && !lastGenManuallyStopped) {
+        const stopMarker = String(settings.autoStopMarker || '').trim();
+        if (stopMarker && !autoStopHitIn(mes.mes, stopMarker).hit) return false;
+    }
+    return true;
+});
 
 function showRerollProgress(detail, region = '') {
     clearTimeout(rerollBannerHideTimer);
@@ -12174,6 +12369,38 @@ function applyReasoningHeightCss(on) {
  
 if (settings.reasoningHeightCss) applyReasoningHeightCss(true);
 
+function contentFontSizePx() {
+    const v = Number(settings.contentFontSizePx);
+    return (Number.isFinite(v) && v >= 10 && v <= 36) ? Math.round(v * 2) / 2 : 16;
+}
+function applyContentFontSizeCss() {
+    try {
+        const on = !!(settings.enabled !== false && settings.contentFontSizeEnabled);
+        const existing = document.getElementById('kimi-content-font-size-style');
+        if (!on) {
+            existing?.remove();
+            return;
+        }
+        const px = contentFontSizePx();
+        const css = `
+#chat .mes[is_user="false"]:not([is_system="true"]) .mes_text {
+    --yw-story-font-size: ${px}px;
+}
+#chat .mes[is_user="false"]:not([is_system="true"]) .mes_text > :is(p, content, blockquote, ul, ol),
+#chat .mes[is_user="false"]:not([is_system="true"]) .mes_text > content > :is(p, blockquote, ul, ol) {
+    font-size: var(--yw-story-font-size) !important;
+}
+#chat .mes[is_user="false"]:not([is_system="true"]) .mes_text:not(:has(> :is(p, content, blockquote, ul, ol, .yw-scene, .yw-folio, .yw-end, .yw-play, details, pre, .kimi-tag-diff))) {
+    font-size: var(--yw-story-font-size) !important;
+}`;
+        const styleEl = existing || document.createElement('style');
+        styleEl.id = 'kimi-content-font-size-style';
+        styleEl.textContent = css;
+        if (!styleEl.isConnected) document.head.append(styleEl);
+    } catch (e) { console.warn('[余温工具箱] 正文字体CSS注入失败:', e); }
+}
+applyContentFontSizeCss();
+
  
  
 const KIMI_MAIN_MENU_CSS = `
@@ -12181,6 +12408,14 @@ const KIMI_MAIN_MENU_CSS = `
 .yw-p1-body {
     padding: 6px 8px !important;
 }
+.yw-tools-body .yw-check-actions{display:flex;flex-wrap:wrap;gap:6px}
+.yw-tools-body .yw-check summary,.yw-tools-body details>summary.yw-mini-hd{cursor:pointer}
+.yw-tools-body .yw-check [hidden]{display:none!important}
+.yw-tools-body [data-yw-result]{margin-top:8px;line-height:1.55;user-select:text;-webkit-user-select:text;overflow-wrap:anywhere}
+.yw-tools-body [data-yw-result]>div{display:flex;align-items:baseline;justify-content:space-between;gap:10px;padding:3px 0;border-bottom:1px solid color-mix(in srgb,currentColor 12%,transparent)}
+.yw-tools-body [data-yw-result] b{font-weight:500;text-align:right}
+.yw-tools-body [data-yw-result] p{margin:6px 0;font-size:.92em}
+.yw-tools-body [data-yw-notice]:empty{display:none}
 .yw-p1-tabs {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -12686,7 +12921,7 @@ function installYuwenFoldFormatting() {
     yuwenFoldFormatters.add(formatter);
 }
 
-let stopYuwenStreamFold, ywStreamReset;
+let stopYuwenStreamFold, ywStreamReset, ywStreamRecordHead;
 // Resolve only on host preset transitions. A missing preset name is common during TT boot.
 let ywPresetAwake=true, ywLifeActive, ywViewportLife;
 function ywArtActive(){return !!(settings.enabled && settings.chapterIndex && ywPresetAwake);}
@@ -12801,12 +13036,70 @@ function ywSwapSheets(force=false) {
     if(!sheet.isConnected)document.head.append(sheet);
     if(!active)document.getElementById('kimi-ywcot-style')?.remove();
 }
+// The chat element survives ST conversation changes. The messages inside it may not.
+const ywRescues = new WeakMap();
+let ywCheckFrame = 0;
+const ywHealth = { transitions:0, attempts:0, restored:0, limited:0 };
+function ywCheckMounts(){
+    if (ywCheckFrame || !ywArtActive()) return;
+    ywCheckFrame=requestAnimationFrame(()=>{
+        ywCheckFrame=0;
+        if (!ywArtActive()) return;
+        const chat=document.getElementById('chat');
+        if(!chat)return;
+        if(chat!==ywObserverChat || !chatObserver || !chat.classList.contains('kimi-ywcot-hide-envelope'))
+            syncYuwenStreamFold();
+        for(const body of chat.querySelectorAll('.mes[mesid] .mes_text')){
+            const view=chapterViews.get(body);
+            if(acceptsEdition(ST_Script.chat?.[body.closest('.mes').getAttribute('mesid')]) && (!view || !body.contains(view.bar) || !body.contains(view.stage)))
+                pendingChapterBodies.add(body);
+        }
+        scheduleChapterFlush();
+    });
+}
+// Only a plain, literal copy of the current ST reply can request a host reformat.
+// Never infer missing content from mes when a translation/display override exists.
+function ywRescueLiteral(body,row,message,id){
+    if(window.__TAURITAVERN__ || !scenePrintInstalled || !ywNativeAvailable() ||
+        typeof ST_Script.updateMessageBlock!=='function' || isGenerating ||
+        ST_Script.streamingProcessor?.isFinished===false || !body.isConnected ||
+        row.closest('#chat')!==document.getElementById('chat') || !/^\d+$/.test(id) ||
+        row.matches('[is_user="true"],[is_system="true"],[data-custom-mod]') ||
+        row.querySelector('.yw-dbl-edit-input,[contenteditable="true"]'))return;
+    const raw=message.mes;
+    if((message.extra?.display_text!=null && message.extra.display_text!==raw) ||
+        !/<(?:scene|Danmaku|choice|todo|remind|Events|zy|extra|small_theater_[12])>/i.test(raw) ||
+        /`|~~~|<!--|<(?:pre|code|script|style|iframe|section|div|details|textarea)\b/i.test(raw))return;
+    if(body.hasAttribute('data-custom-mod') || body.querySelector(':not(p,br)'))return;
+    for(const el of body.querySelectorAll('p,br'))if(el.attributes.length)return;
+    const clean=t=>t.replace(/[\r\n]/g,'').trim();
+    const visible=body.textContent;
+    if(!visible.includes('<') || clean(visible)!==clean(raw))return;
+    const n=Number(id);
+    if(ST_Script.chat[n]!==message || document.querySelectorAll('#chat .mes[mesid="'+id+'"]').length!==1)return;
+    let state=ywRescues.get(message);
+    if(!state || state.swipe!==message.swipe_id || state.raw!==raw){
+        state={swipe:message.swipe_id,raw,count:0};
+        ywRescues.set(message,state);
+    }
+    if(state.count>=2){ywHealth.limited++;return;}
+    state.count++;ywHealth.attempts++;
+    try{
+        ST_Script.updateMessageBlock(n,message);
+        if(!body.isConnected || ST_Script.chat[n]!==message || !body.querySelector(chapterSelector+','+ywSceneSelector))return;
+        ywHealth.restored++;
+        void eventSource.emit(event_types.CHARACTER_MESSAGE_RENDERED,n,YW_SCENE_DISPLAY_RERENDER);
+        return true;
+    }catch{ return false; }
+}
 function ywRefreshLifecycle() {
+    ywHealth.transitions++;
+    installScenePrint();
     ywRegexBridge.sync();
     refreshYwContext?.();
     const before=ywLifeActive;
     ywPresetAwake=ywResolvePreset();
-    if(before===ywArtActive()){connectChatObserver();return;}
+    if(before===ywArtActive()){connectChatObserver();ywCheckMounts();return;}
     syncYuwenStreamFold();
     if(before!==undefined)redrawChapterIndexes();
 }
@@ -12821,6 +13114,7 @@ function ywBindLifecycle(chat){
             for(const type of ['visibilitychange','resume','pageshow','focus'])
                 (type==='focus'||type==='pageshow'?window:document).addEventListener(type,ywRecheckViewport,{signal:ywViewportLife.signal});
         }else{
+            ywCancelFinish();
             if(ywReturnFrame)cancelAnimationFrame(ywReturnFrame);
             ywReturnFrame=0;
             pendingChapterBodies.clear();
@@ -12942,6 +13236,7 @@ function syncYuwenStreamFold() {
     }
     const stable=createYwStreamHeadings();
     ywStreamReset=stable.reset;
+    ywStreamRecordHead=row=>stable.record(row);
     function refreshRow(row) {
         applyYuwenFoldStyle(row);
         const branch=yuwenFoldBranch(row);
@@ -12972,6 +13267,8 @@ function syncYuwenStreamFold() {
                 continue;
             }
             if (change.target.closest?.('.yw-folio,.yw-stage,.yw-play-close-bar,.yw-mini-symbol,.yw-mini-plate,.yw-mini-trim')) continue;
+            if (change.type==='childList' && (change.addedNodes.length || change.removedNodes.length)
+                && [...change.addedNodes, ...change.removedNodes].every(n => n.nodeType === 1 && n.matches?.('.yw-mini-symbol,.yw-mini-plate,.yw-mini-trim'))) continue;
             if (change.attributeName === 'data-kimi-frontend-source') {
                 const button = change.target;
                 if (button?.matches(sourceButton)) markSourceButton(button);
@@ -12996,7 +13293,7 @@ function syncYuwenStreamFold() {
     for (const row of chat.querySelectorAll('.mes')) refreshRow(row);
 
     stopYuwenStreamFold = () => {
-        stable.reset(); ywStreamReset=undefined; ywFoldFragment=undefined; ywHeaderMemo=undefined;
+        stable.reset(); ywStreamReset=undefined; ywStreamRecordHead=undefined; ywFoldFragment=undefined; ywHeaderMemo=undefined;
         listeners.abort();
         ywFoldMutations=undefined;
     };
@@ -14002,13 +14299,14 @@ eventSource.on(event_types.GENERATION_ENDED, () => {
      
      
      
-    const wasDryRun = !!isDryRun;    
+    const wasDryRun = !!isDryRun || __genStartedDryRun;
     if (isDryRun) { isDryRun = false; dryRunSince = 0; }
     console.log(`[余温工具箱] ENDED 触发: manualStop=${manualStopClicked} token=${streamGotToken} emptyHandled=${emptyRerollHandled} early=${earlyStopTriggered}`);
     isGenerating = false;
     connectChatObserver();
     document.body?.classList.remove('yw-nsfw-generating');
     startReasoningTimer(1500);  
+    if (wasDryRun || !generationOutput || generationOutput.type==='quiet' || generationOutput.type==='impersonate') return;
     if (generationOutput && handleVertexErrorFloor((generationOutput.chat?.length ?? 0) - 1)) return;
      
     if (earlyStopTriggered) {
@@ -14039,19 +14337,7 @@ eventSource.on(event_types.GENERATION_ENDED, () => {
     console.log('[余温工具箱] ENDED 守卫: 已收到token，非空回');
     if (streamGotToken) {
          
-        let rid = lastObservedMesId;
-        if (rid < 0) {
-            try {
-                const ctxB = (typeof window !== 'undefined' && window.SillyTavern?.getContext) ? window.SillyTavern.getContext() : null;
-                const cb = ctxB?.chat;
-                for (let i = (cb?.length || 1) - 1; i >= 0; i--) {
-                    const m = cb[i];
-                    if (m && !m.is_user && !m.is_system) { rid = i; break; }
-                }
-            } catch (e) { }
-        }
-        
-
+        const rid = ST_Script.chat.length-1;
         let emptyNow = false;
         try {
             const cE = (typeof window !== 'undefined' && window.SillyTavern?.getContext) ? SillyTavern.getContext() : null;
@@ -14068,7 +14354,7 @@ eventSource.on(event_types.GENERATION_ENDED, () => {
          
          
          
-        if (settings.enabled && settings.rerollOnNoMutter && !rerollFiredThisGen && !settings.rerollPaused) {
+        if (settings.enabled && settings.rerollOnNoMutter && !rerollFiredThisGen && !settings.rerollPaused && rid===ST_Script.chat.length-1) {
             if (rid >= 0) {
                 console.log('[余温工具箱] ENDED 半截楼兜底判定：消息#' + rid);
                 checkNativeReroll(rid);
@@ -14082,26 +14368,8 @@ eventSource.on(event_types.GENERATION_ENDED, () => {
      
      
     console.log('[余温工具箱] ENDED 判定空回通过，lastObservedMesId=' + lastObservedMesId);
-    emptyRerollTargetId = lastObservedMesId;
-    if (emptyRerollTargetId < 0) {
-        const ctxEnded = (typeof window !== 'undefined' && window.SillyTavern?.getContext) ? window.SillyTavern.getContext() : null;
-        const chatEnded = ctxEnded?.chat;
-        if (chatEnded && chatEnded.length) {
-            for (let i = chatEnded.length - 1; i >= 0; i--) {
-                const m = chatEnded[i];
-                if (m && !m.is_user && !m.is_system) { emptyRerollTargetId = i; break; }
-            }
-        }
-    }
-     
-     
-    const rerollTargetId = emptyRerollTargetId;
+    const rerollTargetId=ST_Script.chat.length-1;
     emptyRerollTargetId = -1;
-
-     
-     
-     
-     
     const lastMesNow = (() => {
         try {
             const ctxNow = (typeof window !== 'undefined' && window.SillyTavern?.getContext) ? window.SillyTavern.getContext() : null;
@@ -14132,9 +14400,11 @@ eventSource.on(event_types.GENERATION_ENDED, () => {
         return;
     }
 
-    if (!settings.rerollOnEmpty) return;    
+    if (!settings.rerollOnEmpty || autoStopTriggered) return;
+    const tail = ST_Script.chat?.at(-1);
+    if (!tail || tail.is_user || tail.is_system || !isEmptyMes(String(tail.mes ?? ''))) return;
     console.log(`[余温工具箱] 空回 → 自动重roll target=${rerollTargetId}`);
-    if (rerollTargetId >= 0) handleEmptyReroll(rerollTargetId);
+    if (rerollTargetId>=0) handleEmptyReroll(rerollTargetId);
 });
 
  
@@ -14270,6 +14540,7 @@ document.addEventListener('click', (e) => {
 eventSource.on(event_types.CHAT_CHANGED, () => {
     cancelRerollTasks();
     vertexRegionRetry.clearPending();
+    __genSnap=null;
     rerollRequestFailure = undefined;
     generationOutput = null;
     if (reasoningTimerInterval) {clearInterval(reasoningTimerInterval);reasoningTimerInterval=null;}
@@ -14334,7 +14605,126 @@ let chatObserver = null;
 let ywObserverChat, ywObserverMode, ywFoldMutations;
 // Observe only direct child lists along the mount path. Keep the surviving
 // ancestors subscribed if the host removes and reinserts #chat in separate tasks.
-let ywRootObserver,ywRootParent,ywFinishing;
+let ywRootObserver,ywRootParent,ywFinishing,ywEarlyHead;
+function ywClearEarlyHead(keepNodes = false) {
+    const task = ywEarlyHead;
+    if (!task) return;
+    ywEarlyHead = undefined;
+    task.aborted = true;
+    if (task.demand) { ywDone(task.demand); task.demand = null; }
+    if (task.owner) { ywRelease(task.owner); task.owner = null; }
+    if (!keepNodes && task.nodes) {
+        for (const [kind, box] of task.nodes) {
+            const parent = box.parentElement;
+            if (box.isConnected) box.remove();
+            if (parent && !parent.querySelector(':scope > .yw-mini-' + kind)) {
+                parent.classList.remove('yw-has-' + kind);
+            }
+        }
+    }
+}
+function ywEnsureEarlyHeadArt(body, message, stream, id) {
+    if (!ywArtActive() || !body?.isConnected || !message || !stream || stream.isFinished !== false) return;
+    if (!acceptsEdition(message) || chapterViews.has(body)) return;
+    const row = body.closest('.mes');
+    if (!row || row.querySelector('.edit_textarea,#curEditTextarea,.reasoning_edit_textarea,.kimi-tag-diff')) return;
+    const edition = editionForMessage(message);
+    const foldChoice = edition?.fold ?? settings.yuwenFoldStyle;
+    const sceneChoice = edition?.scene ?? settings.sceneStyle;
+    const foldTheme = editionFolds.get(foldChoice)?.theme || null;
+    const sceneTheme = editionScenes.get(sceneChoice)?.theme || null;
+    const sceneEl = body.querySelector('.yw-scene,.custom-yw-scene,.yw-front,.custom-yw-front,.yw-volume,.custom-yw-volume');
+    const presetSceneDone = !sceneTheme && !!body.querySelector('center > h3,content,.yw-content-end,.custom-yw-content-end');
+    // Only reveal head artwork once </scene> has closed and rendered in DOM.
+    if (!sceneEl && !presetSceneDone) return;
+    const summaryEl = body.querySelector('details:is(.ywcot,.custom-ywcot)>summary');
+    const wanted = [];
+    if (sceneEl && sceneTheme && chapterPictures.has(sceneTheme.id)) wanted.push(sceneTheme.id);
+    if (foldTheme && summaryEl && chapterPictures.has(foldTheme.id)) wanted.push(foldTheme.id);
+    const ids = [...new Set(wanted)];
+    if (!ids.length) return;
+
+    const swipe = message.swipe_id;
+    const key = [sceneEl && sceneTheme ? sceneTheme.id : '', foldTheme && summaryEl ? foldTheme.id : ''].join('|');
+
+    const attachCached = (task) => {
+        if (task.aborted || ywEarlyHead !== task || !body.isConnected || chapterViews.has(body)) return;
+        const live = ST_Script.streamingProcessor;
+        if (live !== stream || live?.isFinished !== false) return;
+        if (ST_Script.chat?.[id] !== message || message.swipe_id !== swipe || body.closest('.mes')!==row || row.getAttribute('mesid')!==String(id)) { ywClearEarlyHead(); return; }
+        const curSummary = body.querySelector('details:is(.ywcot,.custom-ywcot)>summary');
+        let mutated = false;
+        const place = (slot, raw, kind) => {
+            if (!slot || !raw) return;
+            let box = task.nodes.get(kind);
+            if (box && box.parentElement === slot && box.isConnected) return;
+            if (!box) {
+                box = document.createElement('span');
+                box.className = 'yw-mini-' + kind;
+                box.dataset.ywEarly = '1';
+                box.setAttribute('aria-hidden', 'true');
+                box.innerHTML = raw.replaceAll('UID', task.uid + kind + '-');
+                task.nodes.set(kind, box);
+            }
+            const existing = slot.querySelector(':scope > .yw-mini-' + kind);
+            if (existing && existing !== box) existing.remove();
+            if (!slot.classList.contains('yw-has-' + kind)) slot.classList.add('yw-has-' + kind);
+            slot.prepend(box);
+            mutated = true;
+        };
+        const images = (sceneEl && sceneTheme && bookPrints[sceneTheme.id]) || {};
+        const foldImages = foldTheme && bookPrints[foldTheme.id];
+        if (sceneEl && sceneTheme) ywSceneSlots(body, sceneTheme, images, place);
+        if (foldImages && curSummary) place(curSummary, foldImages.symbol, 'symbol');
+        if (mutated) {
+            applyYuwenFoldStyle(row);
+            ywStreamRecordHead?.(row);
+        }
+    };
+
+    if (ywEarlyHead && ywEarlyHead.stream === stream && ywEarlyHead.body === body
+        && ywEarlyHead.message === message && ywEarlyHead.swipe === swipe && ywEarlyHead.key === key) {
+        if (ywEarlyHead.ready) attachCached(ywEarlyHead);
+        return;
+    }
+
+    ywClearEarlyHead();
+    const uid = 'ywEarly' + (++chapterSequence) + '-';
+    const owner = {};
+    const demand = {};
+    const task = ywEarlyHead = {
+        stream, body, message, swipe, id, key, uid,
+        owner, demand, nodes: new Map(), ready: false, aborted: false,
+    };
+
+    const commit = () => {
+        if (task.aborted || ywEarlyHead !== task) return;
+        if (task.demand) { ywDone(task.demand); task.demand = null; }
+        const live = ST_Script.streamingProcessor;
+        if (!body.isConnected || !ywArtActive() || chapterViews.has(body) || live !== stream || live?.isFinished !== false) {
+            ywClearEarlyHead();
+            return;
+        }
+        ywOwners.set(owner, { ids, styles: ids, mode: 'chat' });
+        for (const eid of ids) {
+            ywTouch(ywDecoded, eid, chapterPictures.get(eid));
+            ensureEditionCss(eid, false);
+        }
+        ywScheduleSweep();
+        task.ready = true;
+        attachCached(task);
+    };
+
+    const needArchive = ywNeedsArchive(ids);
+    if (!needArchive && ids.every(eid => chapterPictures.get(eid)?.art)) {
+        commit();
+        return;
+    }
+    ywNeed(demand, ids);
+    Promise.all([...ids.map(ywLoad), needArchive && ywArchiveStyles()]).then(commit, () => {
+        if (ywEarlyHead === task) ywClearEarlyHead();
+    });
+}
 function ywWatchRoot(root,active){
     if(!active){
         ywRootObserver?.disconnect();ywRootObserver=ywRootParent=undefined;
@@ -14358,9 +14748,10 @@ function ywWatchRoot(root,active){
     });
     for(let p=ywRootParent;p;p=p.parentElement)ywRootObserver.observe(p,{childList:true});
 }
-function ywCancelFinish(){
+function ywCancelFinish(keepEarlyNodes = false){
     clearTimeout(ywFinishing?.timer);
     ywFinishing=undefined;
+    ywClearEarlyHead(keepEarlyNodes);
 }
 function ywFinishStream(task) {
     if (!task || task!==ywFinishing) return;
@@ -14372,7 +14763,7 @@ function ywFinishStream(task) {
         return;
     }
     if (live?.isFinished===false) return;
-    ywCancelFinish();
+    ywCancelFinish(true);
     pendingChapterBodies.delete(body);
     for(const tail of body.querySelectorAll('[data-yw-incomplete="1"]'))
         tail.replaceWith(document.createTextNode(decodeNativePayload(tail.dataset.ywTail)));
@@ -14389,7 +14780,8 @@ function ywWatchFinish(body,message,stream,id){
             ST_Script.chat?.[id]!==message || message.swipe_id!==task.swipe)return ywCancelFinish();
         const live=ST_Script.streamingProcessor;
         if(live?.isFinished===false){
-            if(live!==stream || ++task.tries>24)return ywCancelFinish();
+            if(live!==stream)return ywCancelFinish();
+            if(++task.tries>24)return ywCancelFinish(true);
             task.timer=setTimeout(check,Math.min(1600,100+task.tries*60));
             return;
         }
@@ -14434,7 +14826,7 @@ function connectChatObserver() {
             const mesid = mesEl.getAttribute("mesid");
             if (mesid === null || mesid === undefined) continue;
             const id = Number(mesid);
-            if (seen.has(id)) continue;
+            if (seen.has(id) || id!==ST_Script.chat.length-1) continue;
             seen.add(id);
             lastObservedMesId = id;  
              
@@ -14859,15 +15251,24 @@ async function ywConsoleSaveCurrentPreset({ name } = {}) {
     const list = pm.getPresetList('openai'), index = pm.findPreset(name);
     const raw = list?.presets?.[index];
     if (!raw || typeof raw !== 'object') throw new Error('无法核对当前预设，未写入。');
+    const before=JSON.stringify(raw);
     const payload = { ...structuredClone(raw), ...structuredClone(getChatCompletionPreset(oai_settings)) };
+    if (raw.extensions && typeof raw.extensions==='object' && !Array.isArray(raw.extensions)
+        && payload.extensions && typeof payload.extensions==='object' && !Array.isArray(payload.extensions)) {
+        payload.extensions = {...structuredClone(raw.extensions),...payload.extensions};
+    }
     const orderIdentity = oai_settings.prompt_order;
     ywPresetSaving = true;
     try {
         if (name !== getCurrentPresetName() || orderIdentity !== oai_settings.prompt_order) throw new Error('预设已经切换，已取消保存。');
          
-        await pm.savePreset(name, payload, { skipUpdate: true });
+        const saved = await pm.savePreset(name, payload, { skipUpdate: true });
+        if (saved===false || saved?.ok===false) throw new Error('酒馆没有确认预设保存，已保留当前修改。');
         const current = pm.getPresetList('openai'), afterIndex = pm.findPreset(name);
         if (afterIndex === undefined || afterIndex === null || !current?.presets?.[afterIndex]) return { ok: true, name, unverified: true };
+        if (current.presets[afterIndex]!==raw || JSON.stringify(raw)!==before) {
+            return {ok:true,name,unverified:true,switched:name!==getCurrentPresetName()};
+        }
         current.presets[afterIndex] = structuredClone(payload);
         saveSettingsDebounced();
         const switched = name !== getCurrentPresetName() || orderIdentity !== oai_settings.prompt_order;
@@ -15348,6 +15749,16 @@ function initSettingsPanel() {
 <!-- ═══ 页签 2：便捷小功能 ═══ -->
 <div class="yw-p1-pane" role="tabpanel" data-p1-pane="tools" hidden>
     <div class="yw-sub-body yw-tools-body">
+        <details class="yw-mini-grp yw-check">
+            <summary class="yw-mini-hd">美化自检</summary>
+            <p class="kimi-hint">只检查最近一条已加载的 AI 回复。报告不包含聊天文字、角色名或连接信息。</p>
+            <div class="yw-check-actions">
+                <button type="button" class="kimi-btn" data-yw-run>运行自检</button>
+                <button type="button" class="kimi-btn" data-yw-copy hidden>复制脱敏报告</button>
+            </div>
+            <div data-yw-result hidden></div>
+            <p role="status" class="kimi-hint" data-yw-notice></p>
+        </details>
         ${ywRegexBridge.compatible ? contextControls(settings.ywContext, settings.ywContextCustomTags) : ''}
         ${ywRegexBridge.compatible?`<details class="yw-mini-grp" data-yw-clean>
             <summary class="yw-mini-hd" style="cursor:pointer">文风清理 · 杀八股</summary>
@@ -15369,11 +15780,21 @@ function initSettingsPanel() {
             <div class="yw-chk-grid">
                 <label class="checkbox_label"><input id="${extensionName}_dbl_edit" type="checkbox" ${settings.dblEditInPlace !== false ? 'checked' : ''}/><span>${t('dblEditLabel')}</span></label>
                 <label class="checkbox_label"><input id="${extensionName}_indent_content" type="checkbox" ${settings.indentContent ? 'checked' : ''}/><span>${t('indentContentLabel')}</span></label>
+                <label class="checkbox_label yw-chk-span2" style="display:inline-flex;align-items:center;gap:5px;flex-wrap:wrap">
+                    <input id="${extensionName}_content_font_size" type="checkbox" ${settings.contentFontSizeEnabled ? 'checked' : ''}/>
+                    <span>${t('contentFontSizeLabel')}</span>
+                    <input id="${extensionName}_content_font_size_value" type="number" min="10" max="36" step="0.5" class="text_pole kimi-num" value="${contentFontSizePx()}"/>
+                    <span class="kimi-hint" style="display:inline">px</span>
+                </label>
+                <label class="checkbox_label yw-chk-span2">
+                    <input id="${extensionName}_tag_post_prompt" type="checkbox" ${extension_settings?.tag_auto_fixer?.postGenPromptEnabled !== false ? 'checked' : ''}/>
+                    <span>生成后检测标签缺损并提示补全</span>
+                </label>
                 ${window.__TAURITAVERN__ ? `<label class="checkbox_label"><input id="${extensionName}_hide_frontend_source" type="checkbox" ${settings.hideFrontendSourceButton !== false ? 'checked' : ''}/><span>${t('hideFrontendSourceLabel')}</span></label>` : ''}
             </div>
         </div>
-        <div class="yw-mini-grp">
-            <div class="yw-mini-hd">思维链与统计</div>
+        <details class="yw-mini-grp">
+            <summary class="yw-mini-hd">思维链与统计</summary>
             <div class="yw-chk-grid">
                 <label class="checkbox_label"><input id="${extensionName}_yuwen_stream_fold" type="checkbox" ${settings.yuwenStreamFold ? 'checked' : ''}/><span>${t('yuwenStreamFoldLabel')}</span></label>
                 <label class="checkbox_label"><input id="${extensionName}_reasoning_timer" type="checkbox" ${settings.reasoningTimer ? 'checked' : ''}/><span>${t('reasoningTimerLabel')}</span></label>
@@ -15392,15 +15813,15 @@ function initSettingsPanel() {
                 </div>
                 <div class="kimi-hint">${t('yuwenMetricsHint')}</div>
             </div>
-        </div>
-        <div class="yw-mini-grp">
-            <div class="yw-mini-hd">预设条目快捷</div>
+        </details>
+        <details class="yw-mini-grp">
+            <summary class="yw-mini-hd">预设条目快捷</summary>
             <div class="yw-chk-grid">
                 <label class="checkbox_label"><input id="${extensionName}_inline_ins" type="checkbox" ${settings.inlineInsertPlusBtn !== false ? 'checked' : ''}/><span>${t('inlineInsLabel')}</span></label>
                 <label class="checkbox_label"><input id="${extensionName}_inline_ins_del" type="checkbox" ${settings.inlineInsertDelBtn !== false ? 'checked' : ''}/><span>${t('inlineInsDelLabel')}</span></label>
                 <label class="checkbox_label yw-chk-span2"><input id="${extensionName}_inline_ins_save" type="checkbox" ${settings.inlineInsertSavePreset === true ? 'checked' : ''}/><span>${t('inlineInsSaveLabel')}</span></label>
             </div>
-        </div>
+        </details>
     </div>
 </div>
 
@@ -16251,6 +16672,8 @@ ${(settings.clinePriority && settings.clinePriority.length ? settings.clinePrior
         historyEditor?.refresh?.();
         redrawMutterFloors();
         syncContentIndent();
+        applyContentFontSizeCss();
+        if (!settings.enabled) { tagAlertBar.clear(); try { ywUnifiedConsole?.actor?.hideBubble?.(); } catch (_) {} }
         const ywChat=document.getElementById('chat');
         if (settings.enabled) ywPresetAwake = ywResolvePreset();
         ywSyncClassicPlayCloseBars();
@@ -16394,17 +16817,31 @@ ${(settings.clinePriority && settings.clinePriority.length ? settings.clinePrior
         saveSettingsDebounced();
     });
     mountEditionPicker(document.getElementById(extensionName + '_library'));
+    bindYwCheck(panelScope.panel.querySelector('.yw-check'));
     const p1TabButtons = Array.from(panelScope.panel.querySelectorAll('.yw-p1-tab[data-p1-tab]'));
     const p1Panes = Array.from(panelScope.panel.querySelectorAll('.yw-p1-pane[data-p1-pane]'));
     const selectP1Tab = (tabKey) => {
-        for (const btn of p1TabButtons) btn.setAttribute('aria-selected', String(btn.dataset.p1Tab === tabKey));
+        for (const btn of p1TabButtons) {
+            const selected=btn.dataset.p1Tab===tabKey;
+            btn.setAttribute('aria-selected',String(selected));
+            btn.tabIndex=selected?0:-1;
+        }
         for (const pane of p1Panes) pane.hidden = pane.dataset.p1Pane !== tabKey;
         if (tabKey === 'tools') refreshYwContext?.();
     };
     for (const btn of p1TabButtons) {
         btn.addEventListener('click', () => selectP1Tab(btn.dataset.p1Tab));
+        btn.addEventListener('keydown', e => {
+            const i=p1TabButtons.indexOf(btn), n=p1TabButtons.length;
+            const next={ArrowLeft:(i+n-1)%n,ArrowRight:(i+1)%n,Home:0,End:n-1}[e.key];
+            if (!Number.isInteger(next)) return;
+            e.preventDefault();
+            p1TabButtons[next].focus();
+            p1TabButtons[next].click();
+        });
     }
 
+    selectP1Tab('beauty');
     const ctxBox = panelScope.panel.querySelector('[data-yw-context]');
     const ctxRefresh = bindContextControls(ctxBox, settings, ywRegexBridge, () => { ywRegexBridge.sync(); saveSettingsDebounced(); historyEditor?.refresh?.(); });
     refreshYwContext = ctxRefresh;
@@ -16428,6 +16865,27 @@ ${(settings.clinePriority && settings.clinePriority.length ? settings.clinePrior
     $("#" + extensionName + "_indent_content").on("change", function () {
         settings.indentContent = this.checked;
         syncContentIndent();
+        saveSettingsDebounced();
+    });
+    $("#" + extensionName + "_content_font_size").on("change", function () {
+        settings.contentFontSizeEnabled = this.checked;
+        applyContentFontSizeCss();
+        saveSettingsDebounced();
+    });
+    $("#" + extensionName + "_content_font_size_value").on("input", function () {
+        const v = Number($(this).val());
+        if (Number.isFinite(v) && v >= 10 && v <= 36) {
+            settings.contentFontSizePx = Math.round(v * 2) / 2;
+            if (settings.contentFontSizeEnabled) applyContentFontSizeCss();
+            saveSettingsDebounced();
+        }
+    });
+    $("#" + extensionName + "_tag_post_prompt").on("change", function () {
+        if (!extension_settings.tag_auto_fixer) extension_settings.tag_auto_fixer = {};
+        extension_settings.tag_auto_fixer.postGenPromptEnabled = this.checked;
+        const cardChk = document.getElementById('tag_auto_fixer_chk_post_prompt');
+        if (cardChk && cardChk.checked !== this.checked) cardChk.checked = this.checked;
+        if (!this.checked) { tagAlertBar.clear(); try { ywUnifiedConsole?.actor?.hideBubble?.(); } catch (_) {} }
         saveSettingsDebounced();
     });
     $("#" + extensionName + "_hide_frontend_source").on("change", function () {
@@ -17789,7 +18247,7 @@ eventSource.on(event_types.GENERATION_STARTED, function (type, opts, dryRun) {
     RAND_SEND_NAME = (() => { try { return currentRandName(); } catch (e) { return null; } })();
     RAND_USER_SEND_NAME = (() => { try { return currentRandName('user'); } catch (e) { return null; } })();
     const ctx = window.SillyTavern?.getContext?.(), ch = ctx?.chat || [], last = ch[ch.length - 1];
-    __genSnap = { n: ch.length, sid: last?.swipe_id, len: last?.swipes?.length, msg: last, prev: ch[ch.length - 2], mes: String(last?.mes ?? ''), rs: String(last?.extra?.reasoning ?? last?.reasoning_content ?? '').trim() };
+    __genSnap = { type, scope:rerollScope(), n: ch.length, sid: last?.swipe_id, len: last?.swipes?.length, msg: last, prev: ch[ch.length - 2], mes: String(last?.mes ?? ''), rs: String(last?.extra?.reasoning ?? last?.reasoning_content ?? '').trim() };
 });
 eventSource.on(event_types.GENERATION_ENDED, function () {
     RAND_SEND_NAME = null;
@@ -17797,11 +18255,18 @@ eventSource.on(event_types.GENERATION_ENDED, function () {
     
 
     const snap = __genSnap;
-    if (!snap || !snap.msg) return;
+    __genSnap = null;
+    if (!snap?.msg || __genStartedDryRun || autoStopTriggered || ['quiet','impersonate'].includes(snap.type)) return;
     const scopeEnded = rerollScope();
     const seqEnded = scopeEnded.seq, chatEnded = scopeEnded.chat, keyEnded = scopeEnded.chatKey;
-    if (streamGotToken || manualStopClicked || lastGenManuallyStopped) return;
+    if (streamGotToken || manualStopClicked || lastGenManuallyStopped ||
+        snap.scope.seq!==seqEnded || snap.scope.chat!==chatEnded || snap.scope.chatKey!==keyEnded) return;
+    const deadline=Date.now()+6000;
+    const endedTail=chatEnded?.at(-1), endedText=endedTail?.mes, endedSwipe=endedTail?.swipe_id;
     const tick = function () {
+        failureReviewTimer=undefined;
+        if (Date.now()>=deadline || streamGotToken || autoStopTriggered || __genStartedDryRun) return;
+        if (chatEnded?.at(-1)!==endedTail || endedTail?.mes!==endedText || endedTail?.swipe_id!==endedSwipe) return;
         if (genStartSeq !== seqEnded) return;                        
         const now = rerollScope();
         if (now.chat !== chatEnded || now.chatKey !== keyEnded) return;  
@@ -17812,7 +18277,7 @@ eventSource.on(event_types.GENERATION_ENDED, function () {
         if (autoRerollCount >= settings.autoRerollLimit) return;      
         let swState = 'none';
         try { swState = window.SillyTavern?.getContext?.()?.swipe?.state?.() || 'none'; } catch (e) { }
-        if (is_send_press || (swState && swState !== 'none')) return setTimeout(tick, 150);  
+        if (is_send_press || (swState && swState !== 'none')) return void (failureReviewTimer=setTimeout(tick,150));
         const ch = now.chat, id = (ch?.length || 0) - 1;
         if (id < 0) return;
         const last = ch[id];
@@ -17821,19 +18286,19 @@ eventSource.on(event_types.GENERATION_ENDED, function () {
              
              
             const sendTail = ch.length === snap.n + 1 && ch[snap.n - 1] === snap.msg;
-            const sendTailAlready = ch.length === snap.n && last === snap.msg;  
+            const sendTailAlready = ch.length === snap.n && last === snap.msg && last.mes===snap.mes && last.swipe_id===snap.sid;
             const regenTail = ch.length === snap.n - 1 && last === snap.prev && ch.indexOf(snap.msg) === -1;
             if (!sendTail && !sendTailAlready && !regenTail) return;
         } else {
             if (last !== snap.msg) return;                              
-            if (snap.n !== ch.length || snap.len !== last.swipes?.length) return;
+            if (snap.n !== ch.length || snap.sid !== last.swipe_id || snap.len !== last.swipes?.length) return;
             if (String(last.mes ?? '') !== String(snap.mes ?? '')) return;
             if (String(last.extra?.reasoning ?? last.reasoning_content ?? '').trim() !== String(snap.rs ?? '')) return;
         }
         console.log('[余温工具箱] 失败复核：宿主收尾后仍没有新回复 → 交给失败重试');
         handleFailureReroll();
     };
-    setTimeout(tick, 800);
+    failureReviewTimer=setTimeout(tick,800);
 });
 
  
@@ -19102,15 +19567,86 @@ try {
 
 jQuery(() => { ywPresetAwake=ywResolvePreset(); syncYuwenStreamFold(); ensureScenePromptHook().catch(e => console.warn('[余温工具箱] 场记适配挂载失败', e)); initSettingsPanel(); });
 
+function ywCheckRow(chat) {
+    const rows=chat?.querySelectorAll('.mes[mesid]');
+    let best=-1, found;
+    for (const row of rows || []) {
+        const id=Number(row.getAttribute('mesid'));
+        if (Number.isInteger(id) && id>best && acceptsEdition(ST_Script.chat?.[id])) {
+            best=id;found=row;
+        }
+    }
+    return found;
+}
+// Only constant labels and booleans are shown. Never serialize host data, DOM or errors.
+function bindYwCheck(root) {
+    if (!root) return;
+    const result=root.querySelector('[data-yw-result]'),copy=root.querySelector('[data-yw-copy]');
+    const notice=root.querySelector('[data-yw-notice]');
+    let last='';
+    root.querySelector('[data-yw-run]').onclick=()=>{
+        result.replaceChildren();notice.textContent='';last='';copy.hidden=result.hidden=true;
+        const state=getYuwenDiagnostics(), row=ywCheckRow(document.getElementById('chat'));
+        const message=row && ST_Script.chat?.[row.getAttribute('mesid')];
+        const fields=[], note=[];
+        const add=(key,value)=>fields.push([key,value]);
+        add('余温工具箱',state.host+' · v'+PLUGIN_VERSION);
+        add('美化接管',!state.enabled?'工具箱已关':!state.chapter?'使用原预设':state.active?'已开启':'当前预设未激活');
+        add('原生渲染',!state.active?'未启用':ywNativeAvailable()?'可用':'内核不支持');
+        add('正则桥接',({off:'关闭',active:'已连接',sync:'已连接',fallback:'宿主回退'})[state.regex]||'未确认');
+        add('格式化钩子',state.formatter?'已注册':'兼容路径');
+        add('切换检查 / 重试 / 已重排 / 限流', [state.health.transitions,state.health.attempts,state.health.restored,state.health.limited].join(' / '));
+        add('画卷',({'no-floor':'无可检查回复',absent:'未挂载',ready:'已绘制',mounted:'已挂载'})[state.folio]);
+        if (message) {
+            const raw=autoStopMaskCode(String(message.mes||''))
+                .replace(/<!--[\s\S]*?(?:-->|$)|<(think|thinking|reasoning|yuwen|pre|code|script|style)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi,'');
+            const tags={scene:['scene'],danmaku:['Danmaku'],advance:['choice','todo','remind'],events:['Events'],summary:['zy'],small_theater_1:['small_theater_1'],small_theater_2:['small_theater_2'],extra:['extra']};
+            const labels={scene:'开幕场记',danmaku:'弹幕',advance:'推进',events:'世界支线',summary:'摘要',small_theater_1:'小剧场一',small_theater_2:'小剧场二',extra:'番外'};
+            let suspect=false;
+            for (const [key,list] of Object.entries(tags)) {
+                const status=key==='scene'?(state.scene?'shown':'absent'):state.modules[key];
+                const seen=list.filter(tag=>new RegExp('<'+tag+'(?=[\\s/>])','i').test(raw));
+                const partial=seen.some(tag=>
+                    (raw.match(new RegExp('<'+tag+'(?=[\\s/>])','ig'))||[]).length>(raw.match(new RegExp('</'+tag+'\\s*>','ig'))||[]).length);
+                if (!seen.length && status==='absent' && ywPlayKinds.includes(key)) continue;
+                let value=({native:'原生',classic:'经典',play:'已挂载',recovered:'已补回',unverified:'模板可见',shown:'已显示'})[status];
+                if (!value) value=!seen.length?'未检测到':state.stream?'生成中':partial?'疑似未闭合':'检测到标签';
+                if (seen.length && !state.stream && state.active && status==='absent') suspect=true;
+                add(labels[key],value);
+            }
+            if (state.stream) note.push('生成结束后再检查一次。');
+            else if (suspect) note.push('有标签尚未确认显示。请先定位到最新回复，再检查标签和展示正则。');
+            if (row.querySelectorAll('.yw-folio').length>1) note.push('检测到多份画卷，请核对是否重复启用美化。');
+        } else note.push('请打开角色聊天并加载一条 AI 回复。');
+        last=fields.map(([k,v])=>k+'  '+v).concat(note).join('\n');
+        for (const [key,value] of fields) {
+            const line=document.createElement('div'), label=document.createElement('span'), item=document.createElement('b');
+            label.textContent=key;item.textContent=value;line.append(label,item);result.append(line);
+        }
+        for (const msg of note) {const p=document.createElement('p');p.textContent=msg;result.append(p);}
+        result.hidden=copy.hidden=false;
+    };
+    copy.onclick=async()=>{
+        if (!last) return;
+        try { await navigator.clipboard.writeText(last);notice.textContent='已复制脱敏报告'; }
+        catch {
+            const range=document.createRange();range.selectNodeContents(result);
+            const selection=window.getSelection();selection?.removeAllRanges();selection?.addRange(range);
+            notice.textContent='请长按或用复制快捷键复制已选中的报告。';
+        }
+    };
+    root.addEventListener('toggle',()=>{if (!root.open) {last='';result.replaceChildren();result.hidden=copy.hidden=true;notice.textContent='';}});
+}
+
+
 // Pull only. No message strings, DOM nodes, identifiers or exception text leave this boundary.
 export function getYuwenDiagnostics(){
     const chat=document.getElementById('chat');
-    const body=Array.from(chat?.querySelectorAll('.mes[mesid]')||[]).findLast(row=>
-        acceptsEdition(ST_Script.chat?.[row.getAttribute('mesid')]))?.querySelector('.mes_text');
+    const body=ywCheckRow(chat)?.querySelector('.mes_text');
     const view=body && chapterViews.get(body);
     const modules={};
     for(const kind of [...chapterKinds,...ywPlayKinds]){
-        const panel=view?.panels.find(n=>n.isConnected && ywModuleOf(n)===kind);
+        const panel=view?.panels?.find(n=>n.isConnected && !n.matches('.yw-empty') && ywModuleOf(n)===kind);
         modules[kind]=panel ? (ywRecovered.has(panel)?'recovered':panel.dataset.ywNative==='1'?'native':ywPlayKinds.includes(kind)?'play':'classic')
             :body?.querySelector('details[id="'+(kind.startsWith('small_')?'theater':kind)+'-details"]:not(.yw-empty)')?'unverified':'absent';
     }
@@ -19119,8 +19655,9 @@ export function getYuwenDiagnostics(){
         enabled:!!settings.enabled,chapter:!!settings.chapterIndex,active:ywArtActive(),
         observer:!!chat && chat===ywObserverChat && !!chatObserver,
         stream:ST_Script.streamingProcessor?.isFinished===false,
+        formatter:scenePrintInstalled,health:Object.freeze({...ywHealth}),
         waiting:!!ywFinishing,regex:ywRegexBridge.state(),
-        folio:!body?'no-floor':!view?.bar.isConnected?'absent':view.bar.dataset.ready==='true'?'ready':'mounted',
+        folio:!body?'no-floor':!view?.bar?.isConnected?'absent':view.bar.dataset.ready==='true'?'ready':'mounted',
         scene:!!body?.querySelector(ywSceneSelector),modules:Object.freeze(modules)
     });
 }

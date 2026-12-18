@@ -99,6 +99,53 @@
     opacity: 1;
     transform: translateX(-50%) translateY(0) scale(1);
 }
+.ywc-bubble.is-interactive {
+    pointer-events: auto;
+    max-width: min(260px, 74vw);
+    padding: 9px 12px;
+    text-align: left;
+    user-select: text;
+    -webkit-user-select: text;
+}
+.ywc-bubble-text {
+    display: block;
+    word-break: break-word;
+}
+.ywc-bubble-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+    margin-top: 7px;
+}
+.ywc-bubble-btn {
+    appearance: none;
+    border: 1px solid rgba(255, 214, 152, .35);
+    border-radius: 999px;
+    padding: 3px 10px;
+    min-height: 24px;
+    background: rgba(255, 255, 255, .08);
+    color: #fff7ea;
+    font-size: 11.5px;
+    line-height: 1.2;
+    cursor: pointer;
+    transition: background .15s ease, border-color .15s ease;
+}
+.ywc-bubble-btn:hover,
+.ywc-bubble-btn:focus-visible {
+    background: rgba(255, 255, 255, .18);
+    outline: none;
+}
+.ywc-bubble-btn.is-primary {
+    border-color: rgba(255, 190, 108, .75);
+    background: linear-gradient(135deg, rgba(255, 154, 78, .88), rgba(235, 118, 56, .88));
+    color: #fff;
+    font-weight: 600;
+}
+.ywc-bubble-btn.is-primary:hover,
+.ywc-bubble-btn.is-primary:focus-visible {
+    background: linear-gradient(135deg, rgba(255, 168, 96, .96), rgba(242, 128, 66, .96));
+}
 .ywc[data-dock="right"] .ywc-bubble {
     left: auto;
     right: calc(100% - 36px);
