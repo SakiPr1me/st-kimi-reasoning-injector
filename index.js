@@ -203,7 +203,7 @@ function ywEnsureSwipesFallback(message) {
 import { setTranslator } from "./locale-bridge.js?b=1.46.601";
 setTranslator(t);
 connectMessageHost(ST_Script);
-const PLUGIN_VERSION = '1.46.641';
+const PLUGIN_VERSION = '1.46.642';
 const { RegexProvider, runRegexScript } = ST_Regex;
 console.log("[余温工具箱] v" + PLUGIN_VERSION + " 已加载（中/英/韩；兼容 ST 1.13 起（1.13.0 / 1.13.5 / 1.14.0 / …/ 1.19 逐档实证可加载，见 W142）× 旧WebView；标签修复拆分 tag-fixer.js）");
 const extensionName = "kimi_reasoning_injector";
@@ -3455,17 +3455,26 @@ function ywComposeScene(choice,title,verse,parts) {
  
  
 function markContentParagraphs(html, context) {
-    if (!settings.enabled || context.isUser || context.isSystem || context.isReasoning || !/<content\b[^>]*>/i.test(html)) return html;
+    if (!settings.enabled || context.isUser || context.isSystem || context.isReasoning) return html;
     const message = ST_Script.chat?.[context.messageId];
     if (message?.is_system || message?.is_user || isYwNonStoryMessage(message)) return html;
+    const hasContentTag = /<content\b[^>]*>/i.test(html);
+    if (!hasContentTag && /<(?:content|scene|yuwen)\b/i.test(String(message?.mes || ''))) return html;
     const marker = '<span class="yw-indent" aria-hidden="true"></span>';
     const blocks = /^(?:blockquote|pre|code|table|ul|ol|h[1-6]|details|div|center|aside|section|figure|style|script|textarea|button|summary|svg|iframe|think|thinking|thought|reasoning|ywcot)$/;
     const cotCodeBlocks = /^(?:details|pre|code|textarea|style|script|think|thinking|thought|reasoning|ywcot)$/;
     const tokens = /<!--[\s\S]*?-->|<(\/?)([a-z][\w:-]*)(?:[^<>"']|"[^"]*"|'[^']*')*>|[^<]+|</gi;
     const excluded = [];
     let inYwCot = false;
-    let inStory = false;
-    let atStart = false;
+    let inStory = !hasContentTag;
+    let atStart = inStory;
+    const skipPrefixRe = /^(?:[ \t\r\n]|<(?:q|strong|b|em|i|span|font|small|big)\b[^>]*>)*(?:　|&nbsp;|\u00a0|阿七[：:])/i;
+    const indentInternalLines = (text, startFrom = 0) => {
+        if (!text.includes('\n')) return text;
+        const head = text.slice(0, startFrom);
+        const rest = text.slice(startFrom).replace(/(\r?\n[ \t]*)(?![ \t\r\n]|$|(?:　|&nbsp;|\u00a0|阿七[：:]))/gi, '$1' + marker);
+        return head + rest;
+    };
     return html.replace(tokens, (token, closing, tag, offset) => {
         if (token === '<!--YWCOT-->') { inYwCot = true; return token; }
         if (token === '<!--/YWCOT-->') { inYwCot = false; return token; }
@@ -3492,14 +3501,33 @@ function markContentParagraphs(html, context) {
             atStart = true;
             return token;
         }
-        if (!atStart || closing || !token.trim()) return token;
-        if (name) {
-            if (/^(?:img|video|audio|canvas|object|embed|input)$/.test(name)) { atStart = false; return token; }
-            if (!/^(?:q|strong|b|em|i|a|span|ruby|del|s|u|mark|font|small|big)$/.test(name)) return token;
+        if (!name) {
+            if (!token.trim()) {
+                if (token.includes('\n')) atStart = true;
+                return token;
+            }
+            const endsWithNewline = /\r?\n[ \t]*$/.test(token);
+            let out = token;
+            let bodyStart = 0;
+            if (atStart) {
+                atStart = false;
+                const leadMatch = token.match(/^[ \t\r\n]*/);
+                bodyStart = leadMatch ? leadMatch[0].length : 0;
+                if (!html.startsWith(marker, offset) && !skipPrefixRe.test(html.slice(offset, offset + 256))) {
+                    out = token.slice(0, bodyStart) + marker + token.slice(bodyStart);
+                    bodyStart += marker.length;
+                }
+            }
+            out = indentInternalLines(out, bodyStart);
+            if (endsWithNewline) atStart = true;
+            return out;
         }
+        if (!atStart || closing) return token;
+        if (/^(?:img|video|audio|canvas|object|embed|input)$/.test(name)) { atStart = false; return token; }
+        if (!/^(?:q|strong|b|em|i|a|span|ruby|del|s|u|mark|font|small|big)$/.test(name)) return token;
         atStart = false;
-        if (html.startsWith(marker, offset) || /^(?:[ \t\r\n]|<(?:q|strong|b|em|i|span|font|small|big)\b[^>]*>)*(?:　|&nbsp;|\u00a0|阿七[：:])/i.test(html.slice(offset, offset + 256))) return token;
-        return name ? marker + token : token.replace(/^([ \t\r\n]*)/, '$1' + marker);
+        if (html.startsWith(marker, offset) || skipPrefixRe.test(html.slice(offset, offset + 256))) return token;
+        return marker + token;
     });
 }
 function syncContentIndent() {
@@ -13125,6 +13153,12 @@ const YW_PLAY_CLOSE_CSS = `
         min-height: 40px;
         padding: 6px 18px;
     }
+}
+@supports selector(:has(*)) {
+    #chat.yw-indent-active .mes[is_user="false"]:not([is_system="true"]) .mes_text:not(:has(.yw-indent,.custom-yw-indent)) > p:not(:has(.yw-scene,.custom-yw-scene,.yw-volume,.custom-yw-volume,.yw-front,.custom-yw-front,.yw-folio,.yw-stage,details,table,pre,code,img,video,iframe,.yw-aside,.custom-yw-aside,.yw-play-close-bar,.yw-module-progress)),
+    #chat.yw-indent-active .mes[is_user="false"]:not([is_system="true"]) .mes_text:not(:has(.yw-indent,.custom-yw-indent)) > content > p:not(:has(.yw-aside,.custom-yw-aside,pre,code,img,video,iframe)) {
+        text-indent: 2em;
+    }
 }`;
 function ywSwapSheets(force=false) {
     const active=ywArtActive(), id='kimi-settings-style';
@@ -13153,6 +13187,7 @@ function ywCheckMounts(){
         if(!chat)return;
         if(chat!==ywObserverChat || !chatObserver || !chat.classList.contains('kimi-ywcot-hide-envelope'))
             syncYuwenStreamFold();
+        else syncContentIndent();
         for(const body of chat.querySelectorAll('.mes[mesid] .mes_text')){
             const view=chapterViews.get(body);
             if(acceptsEdition(ST_Script.chat?.[body.closest('.mes').getAttribute('mesid')]) && (!view || !body.contains(view.bar) || !body.contains(view.stage) || view.panels.some(p=>!p.isConnected)))
@@ -14812,9 +14847,10 @@ function ywEnsureEarlyHeadArt(body, message, stream, id) {
     const sceneTheme = editionScenes.get(sceneChoice)?.theme || null;
     const sceneEl = body.querySelector('.yw-scene,.custom-yw-scene,.yw-front,.custom-yw-front,.yw-volume,.custom-yw-volume');
     const presetSceneDone = !sceneTheme && !!body.querySelector('center > h3,content,.yw-content-end,.custom-yw-content-end');
-    // Only reveal head artwork once </scene> has closed and rendered in DOM.
-    if (!sceneEl && !presetSceneDone) return;
     const summaryEl = body.querySelector('details:is(.ywcot,.custom-ywcot)>summary');
+    // Reveal thinking fold style & symbol icon immediately as soon as <details.ywcot> appears;
+    // reveal opening-scene artwork once </scene> has closed and rendered in DOM.
+    if (!sceneEl && !presetSceneDone && !summaryEl) return;
     const wanted = [];
     if (sceneEl && sceneTheme && chapterPictures.has(sceneTheme.id)) wanted.push(sceneTheme.id);
     if (foldTheme && summaryEl && chapterPictures.has(foldTheme.id)) wanted.push(foldTheme.id);
@@ -14844,14 +14880,22 @@ function ywEnsureEarlyHeadArt(body, message, stream, id) {
                 return;
             }
             if (!box) {
-                box = document.createElement('span');
-                box.className = 'yw-mini-' + kind;
-                box.dataset.ywEarly = '1';
-                box.setAttribute('aria-hidden', 'true');
-                box.innerHTML = raw.replaceAll('UID', task.uid + kind + '-');
-                ywEarlyMarkup.set(box,raw);
-                task.nodes.set(kind, box);
-                task.roots.set(kind,Array.from(box.childNodes));
+                const reusable = slot.querySelector(':scope > .yw-mini-' + kind);
+                if (reusable && ywEarlyMarkup.get(reusable) === raw && reusable.firstElementChild) {
+                    box = reusable;
+                    delete box.dataset.ywDisposed;
+                    task.nodes.set(kind, box);
+                    task.roots.set(kind, Array.from(box.childNodes));
+                } else {
+                    box = document.createElement('span');
+                    box.className = 'yw-mini-' + kind;
+                    box.dataset.ywEarly = '1';
+                    box.setAttribute('aria-hidden', 'true');
+                    box.innerHTML = raw.replaceAll('UID', task.uid + kind + '-');
+                    ywEarlyMarkup.set(box,raw);
+                    task.nodes.set(kind, box);
+                    task.roots.set(kind,Array.from(box.childNodes));
+                }
             }
             delete box.dataset.ywDisposed;
             const existing = slot.querySelector(':scope > .yw-mini-' + kind);
@@ -14895,9 +14939,9 @@ function ywEnsureEarlyHeadArt(body, message, stream, id) {
                 task.slotObserver.observe(task.nodes.get(k),{childList:true,attributes:true,attributeFilter:['class']});
             }
         }
-        if (mutated) {
+        if (mutated || (foldChoice && row.dataset.ywFold !== foldChoice)) {
             applyYuwenFoldStyle(row);
-            ywStreamRecordHead?.(row);
+            if (mutated) ywStreamRecordHead?.(row);
         }
     };
 
@@ -14907,7 +14951,9 @@ function ywEnsureEarlyHeadArt(body, message, stream, id) {
         return;
     }
 
-    ywClearEarlyHead();
+    const sameTurnUpgrade = !!(ywEarlyHead && ywEarlyHead.stream === stream && ywEarlyHead.body === body
+        && ywEarlyHead.message === message && ywEarlyHead.swipe === swipe);
+    ywClearEarlyHead(sameTurnUpgrade);
     const uid = 'ywEarly' + (++chapterSequence) + '-';
     const owner = {};
     const demand = {};
