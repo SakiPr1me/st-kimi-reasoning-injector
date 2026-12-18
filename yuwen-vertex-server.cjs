@@ -9,20 +9,21 @@ const { pipeline } = require('node:stream/promises');
 
 const info = { id: 'yuwen-vertex', name: '余温 Vertex 支持', description: 'Vertex service account routing and Gemini 4 thinking levels' };
 const protocol = 1;
-const componentVersion = 4;
+const componentVersion = 5;
 const textToolName = 'yuwen_reply_text';
-const modelPattern = /^gemini-4-(carbon|argon|hydrogen|neon)(?:-cyber-permissive)?$/;
+const modelPattern = /^gemini-[a-z0-9._-]+$/i;
+const excludedModelPattern = /(?:^|[-_/])(?:image|tts|live|native-audio|embedding)(?:$|[-_/])|^gemini-(?:1\.\d+|2\.0)(?:-|$)/i;
 const regionPattern = /^(?:global|us|eu|[a-z]+(?:-[a-z]+)+[0-9]+)$/;
 
 function readTarget(body) {
     if (body?.chat_completion_source !== 'vertexai' || body.vertexai_auth_mode !== 'full' || body.reverse_proxy) return null;
-    const family = modelPattern.exec(String(body.model ?? ''))?.[1];
+    const model = String(body.model ?? '').trim();
     const region = String(body.vertexai_region || 'us-central1');
-    if (!family || !regionPattern.test(region)) return null;
+    if (!modelPattern.test(model) || model.includes('..') || excludedModelPattern.test(model) || !regionPattern.test(region)) return null;
     const level = String(body.yw_gemini_thinking_level ?? '');
     return {
-        model: body.model, region, stream: body.stream === true,
-        level: ['LOW', 'MEDIUM', 'HIGH'].includes(level) || (level === 'XHIGH' && ['hydrogen', 'neon'].includes(family)) ? level : '',
+        model, region, stream: body.stream === true,
+        level: ['MINIMAL', 'LOW', 'MEDIUM', 'HIGH', 'XHIGH'].includes(level) ? level : '',
         includeThoughts: body.include_reasoning === true,
         streamTextTool: body.yw_tool_text_stream === true,
     };
@@ -54,9 +55,10 @@ function configureThinking(body, target) {
     if (!body.generationConfig || typeof body.generationConfig !== 'object') body.generationConfig = {};
     const previous = body.generationConfig.thinkingConfig;
     const config = { ...previous, includeThoughts: target.includeThoughts };
-    delete config.thinkingBudget;
-    if (target.level) config.thinkingLevel = target.level;
-    else if (!previous && !target.includeThoughts) return body;
+    if (target.level) {
+        delete config.thinkingBudget;
+        config.thinkingLevel = target.level;
+    } else if (!previous && !target.includeThoughts) return body;
     body.generationConfig.thinkingConfig = config;
     return body;
 }

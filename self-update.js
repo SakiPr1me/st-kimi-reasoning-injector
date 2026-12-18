@@ -1,5 +1,5 @@
 /* 自更新只走宿主已安装仓库；远端网页查询不再是启动更新的前提。 */
-export const SELF_UPDATE_VERSION = '1.0.2';
+export const SELF_UPDATE_VERSION = '1.0.4';
 const REQUEST_WAIT_MS = 60000;
 const START_GAP_MS = 60000;
 const REMOTE_PROBE_TIMEOUT_MS = 5000;
@@ -47,6 +47,7 @@ export function createSelfUpdater(deps) {
     let flight = null, remoteFlight = null, remoteSeq = 0, started = false, sequence = 0, reloadTimer = null;
     const remoteSources = Array.isArray(deps.remoteManifests) ? deps.remoteManifests : DEFAULT_REMOTE_MANIFESTS;
     let state = { stage: 'idle', label: '尚未检查', installed: deps.loadedVersion, remoteVersion: '', hasUpdate: false, elapsedMs: 0, startedAt: 0, updated: false };
+    let hostCheckResult = { checked: false, changed: false, version: deps.loadedVersion, automatic: true, staleNotified: false };
 
     function read(key, fallback = null) {
         try { return JSON.parse(storage.getItem(namespace + ':' + key) || 'null') ?? fallback; } catch (e) { return fallback; }
@@ -133,13 +134,50 @@ export function createSelfUpdater(deps) {
         };
         reloadTimer = delay(tryReload, 3000);
     }
+    function computeDerivedStatus(next) {
+        const installed = validVersion(next.installed) ? next.installed.trim() : deps.loadedVersion;
+        const remoteKnown = validVersion(next.remoteVersion) ? next.remoteVersion.trim() : '';
+        const hasNewerRemote = Boolean(remoteKnown && compareVersions(remoteKnown, deps.loadedVersion) > 0);
+        const hasUpdate = hasNewerRemote || (next.stage === 'ready' && next.updated === true);
+        let stage = next.stage;
+        let label = next.label;
+        let staleSource = false;
+
+        // Reconcile host "up-to-date" result against the official remote version whenever either arrives.
+        if (hostCheckResult.checked && !hostCheckResult.changed && (stage === 'current' || stage === 'failed')) {
+            const ver = validVersion(hostCheckResult.version) ? hostCheckResult.version.trim() : installed;
+            if (remoteKnown && compareVersions(remoteKnown, ver) > 0) {
+                stage = 'failed';
+                label = '官方已有 v' + remoteKnown + '，当前源未同步，建议用官方链接重装';
+                staleSource = true;
+            } else if (!remoteKnown) {
+                // Never claim "已是最新" before official remote version is confirmed.
+                stage = 'current';
+                label = '当前安装源未发现更新 v' + ver;
+            } else {
+                stage = 'current';
+                label = '已是最新 v' + ver;
+            }
+        }
+        return { stage, label, remoteVersion: remoteKnown, hasUpdate, staleSource };
+    }
     function applyRemoteVersion(version) {
         if (!validVersion(version)) return false;
         const clean = version.trim();
-        const newer = compareVersions(clean, deps.loadedVersion) > 0;
-        const hasUpdate = newer || (state.stage === 'ready' && state.updated === true);
-        if (state.remoteVersion === clean && state.hasUpdate === hasUpdate) return true;
-        publish(state.stage, state.label, { remoteVersion: clean, hasUpdate });
+        // Keep the highest valid remote version observed across mirrors.
+        const best = (validVersion(state.remoteVersion) && compareVersions(state.remoteVersion, clean) > 0)
+            ? state.remoteVersion
+            : clean;
+        const derived = computeDerivedStatus({ ...state, remoteVersion: best });
+        if (state.stage === derived.stage && state.label === derived.label
+            && state.remoteVersion === derived.remoteVersion && state.hasUpdate === derived.hasUpdate) {
+            return true;
+        }
+        publish(derived.stage, derived.label, { remoteVersion: derived.remoteVersion, hasUpdate: derived.hasUpdate });
+        if (derived.staleSource && !hostCheckResult.staleNotified) {
+            hostCheckResult.staleNotified = true;
+            notify('warning', derived.label, hostCheckResult.automatic);
+        }
         return true;
     }
     async function fetchRemoteManifestVersion(source) {
@@ -160,19 +198,21 @@ export function createSelfUpdater(deps) {
             return manifest.version.trim();
         } finally { cancel(timer); }
     }
-    async function raceRemote(list) {
+    async function probeRemoteHighest(list, onEachValid) {
         if (!list.length) return '';
-        return await new Promise(resolve => {
-            let pending = list.length, settled = false;
-            for (const src of list) {
-                fetchRemoteManifestVersion(src).then(version => {
-                    if (!settled && validVersion(version)) { settled = true; resolve(version); }
-                }).catch(() => { }).finally(() => {
-                    pending--;
-                    if (!settled && pending === 0) resolve('');
-                });
+        const results = await Promise.allSettled(list.map(src =>
+            fetchRemoteManifestVersion(src).then(version => {
+                if (validVersion(version)) onEachValid?.(version);
+                return version;
+            })
+        ));
+        let highest = '';
+        for (const r of results) {
+            if (r.status === 'fulfilled' && validVersion(r.value)) {
+                if (!highest || compareVersions(r.value, highest) > 0) highest = r.value;
             }
-        });
+        }
+        return highest;
     }
     function checkRemote(force = false) {
         if (remoteFlight && !force) return remoteFlight;
@@ -186,9 +226,12 @@ export function createSelfUpdater(deps) {
         const primary = remoteSources.filter(s => s && !s.fallback);
         const fallback = remoteSources.filter(s => s && s.fallback);
         const seq = ++remoteSeq;
+        const onValid = version => {
+            if (seq === remoteSeq) applyRemoteVersion(version);
+        };
         const job = (async () => {
-            let latest = await raceRemote(primary);
-            if (!latest && fallback.length) latest = await raceRemote(fallback);
+            let latest = await probeRemoteHighest(primary, onValid);
+            if (!latest && fallback.length) latest = await probeRemoteHighest(fallback, onValid);
             if (latest && seq === remoteSeq) {
                 write('remote', { version: latest, at: now() });
                 applyRemoteVersion(latest);
@@ -205,15 +248,34 @@ export function createSelfUpdater(deps) {
         const changed = result ? result.isUpToDate === false : version !== before;
         remove('pending');
         write('installation', { name: folder, global: !!scopeGlobal });
+        hostCheckResult = { checked: true, changed, version, automatic: !!automatic, staleNotified: false };
         const remoteKnown = validVersion(state.remoteVersion) ? state.remoteVersion : '';
-        const nextRemote = (!remoteKnown || compareVersions(version, remoteKnown) > 0) ? version : remoteKnown;
-        const stillNewer = compareVersions(nextRemote, deps.loadedVersion) > 0;
-        publish(changed ? 'ready' : 'current', changed ? '已更新 v' + version : '已是最新 v' + version,
-            { installed: version, updated: changed, remoteVersion: nextRemote, hasUpdate: changed || stillNewer });
+        const nextRemote = remoteKnown && compareVersions(remoteKnown, version) > 0 ? remoteKnown : remoteKnown;
         if (changed) {
+            const updatedRemote = (!remoteKnown || compareVersions(version, remoteKnown) > 0) ? version : remoteKnown;
+            const stillNewer = compareVersions(updatedRemote, deps.loadedVersion) > 0;
+            publish('ready', '已更新 v' + version,
+                { installed: version, updated: true, remoteVersion: updatedRemote, hasUpdate: true || stillNewer });
             notify('success', '余温工具箱文件已核实为 v' + version + '，将等待聊天结束后刷新。', false);
             scheduleReload();
-        } else notify('success', '当前插件文件为 v' + version, automatic);
+            return snapshot();
+        }
+        const derived = computeDerivedStatus({
+            ...state,
+            stage: 'current',
+            label: '',
+            installed: version,
+            updated: false,
+            remoteVersion: nextRemote,
+        });
+        publish(derived.stage, derived.label,
+            { installed: version, updated: false, remoteVersion: derived.remoteVersion, hasUpdate: derived.hasUpdate });
+        if (derived.staleSource) {
+            hostCheckResult.staleNotified = true;
+            notify('warning', derived.label, automatic);
+        } else {
+            notify('success', '当前插件文件为 v' + version, automatic);
+        }
         return snapshot();
     }
     async function run(automatic) {

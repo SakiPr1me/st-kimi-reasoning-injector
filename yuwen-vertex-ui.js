@@ -1,8 +1,17 @@
 export const vertexSupportHealth = '/api/plugins/yuwen-vertex/health';
 export const vertexSupportGenerate = '/api/plugins/yuwen-vertex/generate';
 
+const LEGACY_VERTEX_MODEL_RE = /^gemini-4-(?:carbon|argon|hydrogen|neon)(?:-cyber-permissive)?$/i;
+const SAFE_GEMINI_MODEL_RE = /^gemini-[a-z0-9._-]+$/i;
+const NON_TEXT_OR_OLD_GEMINI_RE = /(?:^|[-_/])(?:image|tts|live|native-audio|embedding)(?:$|[-_/])|^gemini-(?:1\.\d+|2\.0)(?:-|$)/i;
+
+export function isLegacyVertexSupportModel(model) {
+    return LEGACY_VERTEX_MODEL_RE.test(String(model ?? '').trim());
+}
+
 export function isVertexSupportModel(model) {
-    return /^gemini-4-(?:carbon|argon|hydrogen|neon)(?:-cyber-permissive)?$/.test(String(model ?? ''));
+    const s = String(model ?? '').trim();
+    return SAFE_GEMINI_MODEL_RE.test(s) && !s.includes('..') && !NON_TEXT_OR_OLD_GEMINI_RE.test(s);
 }
 
 export function canUseVertexSupportRequest(request) {

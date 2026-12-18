@@ -357,9 +357,608 @@ const styleKeys=new Map([
   ]
 ]);
 const chains={"dash":["杀破折号1(三项全开)","杀破折号2(三项全开)","杀破折号3(三项全开)"],"bang":["杀感叹号1","杀感叹号2","杀感叹号3"]};
+// A signed, prompt-only slot is the only place where a choice takes effect.
+// Never inject rules into a preset lacking that slot. Host depth, placement,
+// edit checks and TT's portable worker remain authoritative.
+const contextSlots = new Map([
+    ['保留2轮正文(开摘要→ON)DS可开可不开','body'],
+    ['不发送<scene>','scene'],
+    ['只保存1轮天气和题记','weather'],
+    ['不发送think、弹幕、剧场','combined'],
+    ['不发送选项','choice'],
+    ['只保留1轮布告栏','events'],
+    ['只保留1轮备忘录','memo'],
+    ['不发送mutter','mutter'],
+]);
+const combinedKeys=['danmaku','theater','extra'];
+const roundChoices=['1','2','3','5','10'];
+const contextRows=[
+    ['body','正文'],['scene','开幕场记'],['weather','天气与题记'],
+    ['danmaku','弹幕'],['choice','推进选项'],['events','世界支线'],
+    ['memo','备忘录与提醒'],['theater','小剧场'],['extra','番外'],['mutter','碎碎念'],
+];
+const CUSTOM_TAG_BLOCKLIST = new Set([
+    // Standard HTML5 structural, formatting, media & form elements
+    'html','head','body','title','base','link','meta','style','script','noscript','template','slot',
+    'section','article','aside','nav','header','footer','main','h1','h2','h3','h4','h5','h6','hgroup','address',
+    'p','div','span','br','hr','wbr','pre','code','blockquote','figure','figcaption','details','summary','dialog',
+    'a','b','i','u','s','em','strong','small','mark','sub','sup','del','ins','kbd','samp','var','abbr','cite','dfn','q','time','data','ruby','rt','rp','bdi','bdo',
+    'ul','ol','li','dl','dt','dd','menu',
+    'table','caption','thead','tbody','tfoot','tr','td','th','col','colgroup',
+    'img','picture','source','svg','math','canvas','audio','video','track','iframe','embed','object','param','map','area',
+    'form','input','textarea','button','select','option','optgroup','datalist','label','fieldset','legend','output','progress','meter',
+    // Yuwen official & internal protocol/thinking modules
+    'content','scene','yuwen','think','thinking','reasoning','cot','user_input','chapter_end',
+    'danmaku','choice','events','todo','remind','zy','extra','small_theater_1','small_theater_2',
+    'mutter','critique','talk','seven','ng_scene','scene_guide',
+]);
+const CUSTOM_TAG_MODES = ['omit', ...roundChoices];
+
+export function normalizeCustomContextTag(raw) {
+    const clean = String(raw ?? '').trim().replace(/^<\/?\s*/, '').replace(/\s*\/?>$/, '').trim();
+    if (!clean) return { ok: false, error: '请输入标签名（如 status 或 状态栏）' };
+    if (!/^[\p{L}_][\p{L}\p{N}_:-]{0,39}$/u.test(clean)) {
+        return { ok: false, error: '标签名仅支持中英文、数字、下划线、冒号或连字符' };
+    }
+    if (CUSTOM_TAG_BLOCKLIST.has(clean.toLowerCase())) {
+        return { ok: false, error: `<${clean}> 属于原生 HTML 或余温内置模块，请用上方官方项，勿作为自定义标签` };
+    }
+    return { ok: true, tag: clean };
+}
+
+export function normalizeCustomContextRules(list) {
+    if (!Array.isArray(list)) return [];
+    const seen = new Set();
+    const out = [];
+    for (const item of list) {
+        if (!item || typeof item !== 'object') continue;
+        const checked = normalizeCustomContextTag(item.tag);
+        if (!checked.ok) continue;
+        const mode = String(item.mode ?? '');
+        // Never coerce an unrecognized mode into destructive 'omit'; skip safely.
+        if (!CUSTOM_TAG_MODES.includes(mode)) continue;
+        const key = checked.tag.toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push({ tag: checked.tag, mode });
+        if (out.length >= 30) break;
+    }
+    return out;
+}
+
+// Unified O(N) lexical protected-range scanner:
+// Finds non-overlapping sorted [start, end) ranges for fenced code blocks, HTML comments,
+// <pre>/<code> blocks, and inline backtick code spans. Fast-paths to [] when none appear.
+function scanLexicalProtected(text) {
+    if (typeof text !== 'string' || !text) return [];
+    if (!text.includes('`') && !text.includes('~~~') && !text.includes('<!--')
+        && !/<(?:pre|code)(?=[\s/>])/i.test(text)) {
+        return [];
+    }
+    const ranges = [];
+    const tokenRx = /^[ \t]{0,3}(`{3,}|~{3,})[^\n]*|<!--|<(\/?)(pre|code)(?=[\s/>])(?:[^<>'"]|"[^"\r\n]*"|'[^'\r\n]*')*>|(`+)/gmi;
+    let m;
+    while ((m = tokenRx.exec(text))) {
+        const start = m.index;
+        const bodyStart = tokenRx.lastIndex;
+        if (m[1]) {
+            // Fenced code block: closes only on a line-start fence of same char and >= length.
+            const fenceChar = m[1][0];
+            const fenceLen = m[1].length;
+            const fenceClose = new RegExp('^[ \\t]{0,3}' + fenceChar + '{' + fenceLen + ',}[ \\t]*\\r?$', 'gm');
+            fenceClose.lastIndex = bodyStart;
+            const fm = fenceClose.exec(text);
+            const end = fm ? fenceClose.lastIndex : text.length;
+            ranges.push([start, end]);
+            tokenRx.lastIndex = end;
+            continue;
+        }
+        if (m[0] === '<!--') {
+            const at = text.indexOf('-->', bodyStart);
+            const end = at >= 0 ? at + 3 : text.length;
+            ranges.push([start, end]);
+            tokenRx.lastIndex = end;
+            continue;
+        }
+        if (m[3]) {
+            // <pre> or <code> HTML element (ignore stray closing tags)
+            if (m[2] || m[0].endsWith('/>')) continue;
+            const tag = m[3].toLowerCase();
+            const closeRx = new RegExp('<\\/' + tag + '\\s*>', 'gi');
+            closeRx.lastIndex = bodyStart;
+            const cm = closeRx.exec(text);
+            const end = cm ? closeRx.lastIndex : text.length;
+            ranges.push([start, end]);
+            tokenRx.lastIndex = end;
+            continue;
+        }
+        if (m[4]) {
+            // Inline backtick code span: match exact backtick run on the same line.
+            const ticks = m[4];
+            const lineEnd = text.indexOf('\n', bodyStart);
+            const limit = lineEnd >= 0 ? lineEnd : text.length;
+            let pos = bodyStart;
+            let found = -1;
+            while (pos < limit) {
+                const idx = text.indexOf(ticks, pos);
+                if (idx < 0 || idx >= limit) break;
+                const beforeTick = idx > bodyStart && text[idx - 1] === '`';
+                const afterTick = idx + ticks.length < text.length && text[idx + ticks.length] === '`';
+                if (!beforeTick && !afterTick) { found = idx + ticks.length; break; }
+                pos = idx + 1;
+            }
+            if (found > 0) {
+                ranges.push([start, found]);
+                tokenRx.lastIndex = found;
+            }
+        }
+    }
+    return ranges;
+}
+
+function advanceRangeIndex(ranges, idx, pos) {
+    while (idx < ranges.length && ranges[idx][1] <= pos) idx++;
+    return idx;
+}
+
+function insideProtected(ranges, idx, pos) {
+    return idx < ranges.length && pos >= ranges[idx][0] && pos < ranges[idx][1];
+}
+
+function mergeRanges(a, b) {
+    if (!a.length) return b.slice();
+    if (!b.length) return a.slice();
+    const all = [...a, ...b].sort((x, y) => x[0] - y[0] || x[1] - y[1]);
+    const out = [all[0].slice()];
+    for (let i = 1; i < all.length; i++) {
+        const last = out[out.length - 1];
+        if (all[i][0] <= last[1]) last[1] = Math.max(last[1], all[i][1]);
+        else out.push(all[i].slice());
+    }
+    return out;
+}
+
+// Scan thinking blocks (<yuwen>/<think>/<thinking>/<reasoning>) while respecting lexical ranges
+// so inline backticks like `</think>` or comments inside thinking never prematurely close it.
+function scanProtectedThinking(text, lexicalRanges) {
+    if (!/<(?:yuwen|think|thinking|reasoning)(?=[\s/>])/i.test(text)) return [];
+    const rx = /<(\/?)(yuwen|think|thinking|reasoning)(?=[\s/>])(?:[^<>'"]|"[^"\r\n]*"|'[^'\r\n]*')*>/gi;
+    const stacks = new Map();
+    const ranges = [];
+    let rIdx = 0, m;
+    while ((m = rx.exec(text))) {
+        const start = m.index;
+        rIdx = advanceRangeIndex(lexicalRanges, rIdx, start);
+        if (insideProtected(lexicalRanges, rIdx, start)) {
+            rx.lastIndex = lexicalRanges[rIdx][1];
+            continue;
+        }
+        const isClose = Boolean(m[1]);
+        const tag = m[2].toLowerCase();
+        if (!isClose) {
+            if (m[0].endsWith('/>')) continue;
+            if (!stacks.has(tag)) stacks.set(tag, []);
+            stacks.get(tag).push(start);
+        } else {
+            const st = stacks.get(tag);
+            if (st && st.length) {
+                const openStart = st.pop();
+                if (st.length === 0) ranges.push([openStart, rx.lastIndex]);
+            }
+        }
+    }
+    for (const st of stacks.values()) {
+        if (st.length) ranges.push([st[0], text.length]);
+    }
+    return mergeRanges([], ranges);
+}
+
+// Scan core story/thinking barrier positions outside lexical ranges so malformed custom tags
+// can NEVER swallow <content>, <scene>, or thinking blocks.
+function scanCoreBarrierPositions(text, lexicalRanges) {
+    const positions = [];
+    const rx = /<\/?(?:content|scene|yuwen|think|thinking|reasoning)(?=[\s/>])(?:[^<>'"]|"[^"\r\n]*"|'[^'\r\n]*')*>/gi;
+    let rIdx = 0, m;
+    while ((m = rx.exec(text))) {
+        const pos = m.index;
+        rIdx = advanceRangeIndex(lexicalRanges, rIdx, pos);
+        if (insideProtected(lexicalRanges, rIdx, pos)) {
+            rx.lastIndex = lexicalRanges[rIdx][1];
+            continue;
+        }
+        positions.push(pos);
+    }
+    return positions;
+}
+
+function hasBarrierInSpan(barriers, start, end) {
+    if (!barriers.length) return false;
+    // Binary search first barrier > start
+    let lo = 0, hi = barriers.length;
+    while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (barriers[mid] <= start) lo = mid + 1;
+        else hi = mid;
+    }
+    return lo < barriers.length && barriers[lo] < end;
+}
+
+// Find sorted, merged [start, end) removal ranges for ONLY valid paired (or self-closing)
+// target custom tags outside fenced code blocks, inline backticks, HTML comments, <pre>/<code>,
+// and thinking blocks. Never crosses core story or thinking boundaries.
+function findCustomTagRemovals(text, targetTagList) {
+    if (typeof text !== 'string' || !text || !Array.isArray(targetTagList) || !targetTagList.length) return [];
+    const targets = new Set(targetTagList.map(t => String(t).toLowerCase()));
+    const escapeRx = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const targetAlt = Array.from(targets).map(escapeRx).join('|');
+    if (!targetAlt) return [];
+    if (!new RegExp('<(?:' + targetAlt + ')(?=[\\s/>])', 'i').test(text)) return [];
+
+    const lexicalRanges = scanLexicalProtected(text);
+    const thinkingRanges = scanProtectedThinking(text, lexicalRanges);
+    const protectedRanges = mergeRanges(lexicalRanges, thinkingRanges);
+    const barriers = scanCoreBarrierPositions(text, lexicalRanges);
+
+    const tagRx = new RegExp('<(/?)(' + targetAlt + ')(?=[\\s/>])(?:[^<>\'"]|"[^"\\r\\n]*"|\'[^\'\\r\\n]*\')*>', 'giu');
+    const stacks = new Map();
+    const removals = [];
+    let pIdx = 0, m;
+    while ((m = tagRx.exec(text))) {
+        const start = m.index;
+        const end = tagRx.lastIndex;
+        pIdx = advanceRangeIndex(protectedRanges, pIdx, start);
+        if (insideProtected(protectedRanges, pIdx, start)) {
+            tagRx.lastIndex = protectedRanges[pIdx][1];
+            continue;
+        }
+        const isClose = Boolean(m[1]);
+        const tag = m[2].toLowerCase();
+        if (!isClose) {
+            if (m[0].endsWith('/>')) {
+                removals.push([start, end]);
+            } else {
+                if (!stacks.has(tag)) stacks.set(tag, []);
+                stacks.get(tag).push(start);
+            }
+        } else {
+            const st = stacks.get(tag);
+            if (!st || !st.length) continue;
+            const openStart = st.pop();
+            // Reject any span that would swallow a core story/thinking tag (<content>/<scene>/<yuwen>/...).
+            if (hasBarrierInSpan(barriers, openStart, end)) {
+                st.length = 0;
+                continue;
+            }
+            removals.push([openStart, end]);
+        }
+    }
+    return removals.length ? mergeRanges([], removals) : [];
+}
+
+function applyRemovals(text, removals) {
+    if (!removals.length) return text;
+    let out = '', cursor = 0;
+    for (const [s, e] of removals) {
+        if (s > cursor) out += text.slice(cursor, s);
+        cursor = Math.max(cursor, e);
+    }
+    if (cursor < text.length) out += text.slice(cursor);
+    return out;
+}
+
+// Strip ONLY valid paired (or self-closing) target custom tags outside protected ranges,
+// preserving every unrelated byte (including blank lines) verbatim.
+export function stripCustomTagsOutsideProtected(text, targetTagList) {
+    const merged = findCustomTagRemovals(text, targetTagList);
+    return merged.length ? applyRemovals(text, merged) : text;
+}
+
+function isRealAssistantHistoryMessage(msg) {
+    if (!msg || msg.role !== 'assistant') return false;
+    // Skip tool call wrappers, function calls, assistant prefills, and example dialogue injections.
+    if (msg.tool_calls?.length || msg.function_call || msg.tool_call_id) return false;
+    if (msg.partial === true || msg.example === true || msg.is_example === true) return false;
+    if (/^example_/i.test(String(msg.name || ''))) return false;
+    if (typeof msg.content === 'string') return msg.content.trim().length > 0;
+    if (Array.isArray(msg.content)) {
+        return msg.content.some(part => part && part.type === 'text' && typeof part.text === 'string' && part.text.trim().length > 0);
+    }
+    return false;
+}
+
+export function trimCustomContextMessages(messages, rawRules) {
+    if (!Array.isArray(messages) || !messages.length) return false;
+    const rules = normalizeCustomContextRules(rawRules);
+    if (!rules.length) return false;
+    let assistantTurn = 0;
+    let anyChanged = false;
+    for (let i = messages.length - 1; i >= 0; i--) {
+        const msg = messages[i];
+        if (!isRealAssistantHistoryMessage(msg)) continue;
+        const activeTags = [];
+        for (const r of rules) {
+            if (r.mode === 'omit' || assistantTurn >= Number(r.mode)) activeTags.push(r.tag);
+        }
+        assistantTurn++;
+        if (!activeTags.length) continue;
+        if (typeof msg.content === 'string') {
+            const next = stripCustomTagsOutsideProtected(msg.content, activeTags);
+            if (next !== msg.content) { msg.content = next; anyChanged = true; }
+        } else if (Array.isArray(msg.content)) {
+            const segments = [];
+            let offset = 0;
+            for (let p = 0; p < msg.content.length; p++) {
+                const part = msg.content[p];
+                if (part && part.type === 'text' && typeof part.text === 'string') {
+                    const start = offset;
+                    offset += part.text.length;
+                    segments.push({ partIndex: p, start, end: offset, text: part.text });
+                }
+            }
+            if (!segments.length) continue;
+            if (segments.length === 1) {
+                const seg = segments[0];
+                const next = stripCustomTagsOutsideProtected(seg.text, activeTags);
+                if (next !== seg.text) { msg.content[seg.partIndex].text = next; anyChanged = true; }
+                continue;
+            }
+            // Concatenate text parts without sentinels and map exact [start, end) removal intervals
+            // back to each segment's original offsets, preserving images, non-text parts, order, and empty segments.
+            const joined = segments.map(s => s.text).join('');
+            const removals = findCustomTagRemovals(joined, activeTags);
+            if (!removals.length) continue;
+            let rIdx = 0;
+            for (const seg of segments) {
+                if (seg.start === seg.end) continue;
+                while (rIdx < removals.length && removals[rIdx][1] <= seg.start) rIdx++;
+                const localRemovals = [];
+                for (let j = rIdx; j < removals.length && removals[j][0] < seg.end; j++) {
+                    const ls = Math.max(removals[j][0], seg.start) - seg.start;
+                    const le = Math.min(removals[j][1], seg.end) - seg.start;
+                    if (le > ls) localRemovals.push([ls, le]);
+                }
+                if (localRemovals.length) {
+                    const nextText = applyRemovals(seg.text, localRemovals);
+                    if (nextText !== seg.text) {
+                        msg.content[seg.partIndex].text = nextText;
+                        anyChanged = true;
+                    }
+                }
+            }
+        }
+    }
+    return anyChanged;
+}
+
+function contextMode(prefs,key){
+    const v=prefs?.[key];
+    if(v==='keep' || v==='omit')return v;
+    if(roundChoices.includes(v) && key!=='mutter' && !combinedKeys.includes(key))return v;
+    return 'auto';
+}
+function contextDefaultShort(rule){
+    if(!rule || rule.disabled)return '保留';
+    const d=rule.minDepth;
+    if(d==null || d<=0)return '不发';
+    return d%2===0 ? (d/2)+'轮' : '深度≥'+d;
+}
+function contextKey(r){
+    return r?.promptOnly===true && r.markdownOnly===false &&
+        r.placement?.length===1 && r.placement[0]===2 ? contextSlots.get(r.scriptName) : undefined;
+}
+// Sentinel trimString with TT macro token `{{` routes ONLY explicitly overridden prompt-only
+// context rules through TT's own main-thread fallback (runRegexScripts) so safeContextMatcher
+// protects fenced code blocks / <pre> / <code> consistently on both sync and batch paths, while
+// default 'auto' mode stays 100% on TT Worker. The private-use sentinel never matches user text.
+const TT_CTX_SYNC_TRIM = ['\uE000{{//yw_ctx_sync}}\uE001'];
+function contextCopy(r,findRegex,minDepth,tt){
+    return {...r,disabled:false,placement:[2],trimStrings:tt?TT_CTX_SYNC_TRIM.slice():[],findRegex,minDepth,maxDepth:null};
+}
+const combinedSafeBranches = {
+    2: '((?<!\\x60)<Danmaku>(?!\\x60)(?:(?!<\\/?Danmaku>|<\\/?(?:content|scene)\\b)[\\s\\S])*?<\\/Danmaku>)',
+    5: '((?<!\\x60)<extra>(?!\\x60)(?:(?!<\\/?extra>|<\\/?(?:content|scene)\\b)[\\s\\S])*?<\\/extra>)',
+    7: '((?<!\\x60)<small_theater_1[^>]*>(?!\\x60)(?:(?!<\\/?small_theater_1\\b|<\\/?(?:content|scene)\\b)[\\s\\S])*?<\\/small_theater_1[^>]*>)',
+    8: '((?<!\\x60)<small_theater_2[^>]*>(?!\\x60)(?:(?!<\\/?small_theater_2\\b|<\\/?(?:content|scene)\\b)[\\s\\S])*?<\\/small_theater_2[^>]*>)',
+};
+const safeContextSources = new Set();
+function contextRule(r,key,prefs,tt){
+    if(key==='combined'){
+        // This exact official alternation has nine branches, no inner '|'.
+        // Keep its single matching pass, and upgrade explicit module branches to
+        // non-crossing patterns so unclosed tags can never swallow <content>/<scene>.
+        // Leading (?:) keeps top-level alternatives=1 so TT gatedReplace never specialises away safeContextMatcher.
+        if(!combinedKeys.some(k=>contextMode(prefs,k)!=='auto'))return;
+        const pieces=r.findRegex.slice(1,-3).split('|');
+        if(pieces.length!==9 || !r.findRegex.endsWith('/gm'))return;
+        const keys=[null,null,'danmaku',null,null,'extra',null,'theater','theater'];
+        const selected=[];
+        for(let i=0;i<pieces.length;i++){
+            const mode=keys[i]?contextMode(prefs,keys[i]):'auto';
+            const active=mode==='auto' ? !r.disabled : mode==='omit';
+            if(active)selected.push(combinedSafeBranches[i] || pieces[i]);
+        }
+        if(!selected.length)return null;
+        const combinedSrc='/(?:)(?:'+selected.join('|')+')/gm';
+        safeContextSources.add(combinedSrc);
+        return contextCopy(r,combinedSrc,null,tt);
+    }
+    const mode=contextMode(prefs,key);
+    if(mode==='auto')return;
+    if(mode==='keep')return null;
+    const min=mode==='omit'?null:2*Number(mode);
+    // An explicit selection applies to all complete peers, never a partial
+    // opening followed by a different module. Keep the literal-backtick guard.
+    const source=contextPatterns[key] ?? r.findRegex;
+    if(contextPatterns[key])safeContextSources.add(source);
+    return contextCopy(r,source,min,tt);
+}
+const contextPatterns={
+    body: /(?<!\x60)<content>(?!\x60)(?:(?!<\/?content>|<\/?scene\b)[\s\S])*?<\/content>/g.source,
+    scene: /(?<!\x60)<scene>(?!\x60)(?:(?!<\/?scene>|<\/?content\b)[\s\S])*?<\/scene>/g.source,
+    events: /(?<!\x60)<Events>(?!\x60)(?:(?!<\/?Events>|<\/?(?:content|scene)\b)[\s\S])*?<\/Events>/g.source,
+    choice: /(?<!\x60)<choice>(?!\x60)(?:(?!<\/?choice>|<\/?(?:content|scene)\b)[\s\S])*?<\/choice>/g.source,
+    memo: /(?<!\x60)<todo>(?!\x60)(?:(?!<\/?(?:todo|remind|scene|content|choice|Events|Danmaku|extra|small_theater_[12]|mutter|zy)\b)[\s\S])*?<\/todo>\s*<remind>(?:(?!<\/?(?:todo|remind|scene|content|choice|Events|Danmaku|extra|small_theater_[12]|mutter|zy)\b)[\s\S])*?<\/remind>/g.source,
+    weather: /(?<!\x60)<scene>\s*((?:(?:(?!<\/?scene>)[\s\S])*?\r?\n)?)[ \t]*天气[ \t]*[:：](?:(?!<\/?scene>)[^\n])*\r?\n[ \t]*题记[ \t]*[:：](?:(?!<\/?scene>)[^\n])*\s*<\/scene>/g.source,
+    mutter: /(?:)(?:(?<!\x60)<mutter\b[^>]*>(?!\x60)(?:(?!<\/?(?:mutter|content|scene|yuwen|think|thinking|reasoning)\b)[\s\S])*?<\/mutter\s*>|(?<!\x60)<mutter\b[^>]*>(?!\x60)(?:(?!<\/?(?:mutter|content|scene|yuwen|status|Events|choice|Danmaku|extra|small_theater_[12]|todo|remind)\b)[\s\S])*$)/gi.source,
+};
+for(const k of Object.keys(contextPatterns)){
+    contextPatterns[k]='/'+contextPatterns[k]+'/'+(k==='mutter'?'gi':'g');
+    safeContextSources.add(contextPatterns[k]);
+}
+
+function escapeAttr(s){return String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+function customModeOptions(selected){
+    const labels={omit:'不发送'};
+    return CUSTOM_TAG_MODES.map(v=>'<option value="'+v+'"'+(v===selected?' selected':'')+'>'+(labels[v]||'最近 '+v+' 轮')+'</option>').join('');
+}
+
+export function contextControls(prefs, customList){
+    const labels={auto:'跟随预设',keep:'全部保留',omit:'不发送'};
+    const customRules = normalizeCustomContextRules(customList);
+    return '<details class="yw-mini-grp" data-yw-context style="min-width:0">'+
+        '<summary class="yw-mini-hd" style="cursor:pointer">上下文管理</summary>'+
+        '<p class="kimi-hint">只调整发给 AI 的历史回复，聊天记录和预设保持原样。每轮按一问一答计算，续写和群聊以酒馆深度为准。</p>'+
+        '<div style="display:grid;gap:8px;min-width:0">'+contextRows.map(([key,label])=>{
+            const value=contextMode(prefs,key);
+            return '<label style="display:grid;grid-template-columns:minmax(0,1fr) minmax(96px,42%);align-items:center;gap:6px;margin:0"><span>'+label+
+                '</span><select data-yw-context-key="'+key+'" style="box-sizing:border-box;width:100%;min-width:0;margin:0">'+
+                ['auto','keep','omit',...roundChoices].filter(v=>contextMode({[key]:v},key)===v).map(v=>
+                    '<option value="'+v+'"'+(v===value?' selected':'')+'>'+(labels[v]||'最近 '+v+' 轮')+'</option>').join('')+
+                '</select></label>';
+        }).join('')+'</div>'+
+        '<p class="kimi-hint">天气与题记只在保留的场记内生效。备忘录与提醒成对处理。碎碎念选「跟随预设」时，沿用原有发送开关。</p>'+
+        '<p class="kimi-hint" data-yw-context-note role="status"></p>'+
+        '<button type="button" class="menu_button" data-yw-context-reset style="width:auto;max-width:100%;margin:4px 0 8px">官方项全部跟随预设</button>'+
+        '<div data-yw-custom-tags-box style="border-top:1px dashed rgba(128,128,128,.28);padding-top:8px;margin-top:4px;display:grid;gap:6px;min-width:0">'+
+        '<div style="font-size:12px;font-weight:600">自定义标签裁剪（全局生效 · 角色卡专属模块）</div>'+
+        '<p class="kimi-hint" style="margin:0">随工具箱全局生效（跨角色卡与预设），填模块标签名即可，自动跳过代码块、注释与思维链内示例，仅裁剪真实 AI 历史回复。</p>'+
+        '<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;min-width:0">'+
+        '<input type="text" class="text_pole" data-yw-ctag-input placeholder="如 status 或 状态栏" style="flex:1 1 110px;min-width:0;margin:0" />'+
+        '<select data-yw-ctag-mode style="flex:0 0 auto;min-width:86px;margin:0">'+customModeOptions('omit')+'</select>'+
+        '<button type="button" class="menu_button" data-yw-ctag-add style="width:auto;margin:0;padding:4px 10px">添加</button>'+
+        '</div>'+
+        '<p class="kimi-hint" data-yw-ctag-err style="margin:0;color:#d9534f;display:none"></p>'+
+        '<div data-yw-ctag-list style="display:grid;gap:5px;min-width:0">'+customRules.map(r=>
+            '<div data-yw-ctag-row="'+escapeAttr(r.tag)+'" style="display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:6px">'+
+            '<code style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">&lt;'+escapeAttr(r.tag)+'&gt;</code>'+
+            '<select data-yw-ctag-row-mode="'+escapeAttr(r.tag)+'" style="margin:0;min-width:84px">'+customModeOptions(r.mode)+'</select>'+
+            '<button type="button" class="menu_button" data-yw-ctag-del="'+escapeAttr(r.tag)+'" aria-label="删除" style="width:auto;margin:0;padding:2px 8px">×</button>'+
+            '</div>'
+        ).join('')+'</div>'+
+        '</div></details>';
+}
+export function bindContextControls(box,settings,bridge,save){
+    if(!box)return;
+    const inputs=Array.from(box.querySelectorAll('select[data-yw-context-key]'));
+    const legacy=document.getElementById('kimi_reasoning_injector_mutter_omit_prompt');
+    const cInput=box.querySelector('[data-yw-ctag-input]');
+    const cMode=box.querySelector('[data-yw-ctag-mode]');
+    const cAdd=box.querySelector('[data-yw-ctag-add]');
+    const cErr=box.querySelector('[data-yw-ctag-err]');
+    const cList=box.querySelector('[data-yw-ctag-list]');
+    const showCustomErr=(msg)=>{
+        if(!cErr)return;
+        cErr.textContent=msg||'';
+        cErr.style.display=msg?'block':'none';
+    };
+    const renderCustomList=()=>{
+        if(!cList)return;
+        const rules=normalizeCustomContextRules(settings.ywContextCustomTags);
+        cList.innerHTML=rules.map(r=>
+            '<div data-yw-ctag-row="'+escapeAttr(r.tag)+'" style="display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:6px">'+
+            '<code style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">&lt;'+escapeAttr(r.tag)+'&gt;</code>'+
+            '<select data-yw-ctag-row-mode="'+escapeAttr(r.tag)+'" style="margin:0;min-width:84px">'+customModeOptions(r.mode)+'</select>'+
+            '<button type="button" class="menu_button" data-yw-ctag-del="'+escapeAttr(r.tag)+'" aria-label="删除" style="width:auto;margin:0;padding:2px 8px">×</button>'+
+            '</div>'
+        ).join('');
+    };
+    const refresh=()=>{
+        const active=bridge.contextKeys();
+        const defaults=bridge.contextDefaults?.() || new Map();
+        const missing=[];
+        for(const [key,label] of contextRows){
+            const el=inputs.find(n=>n.dataset.ywContextKey===key);
+            const autoOpt=el?.querySelector('option[value="auto"]');
+            if(autoOpt){
+                const defLabel=defaults.get(key);
+                autoOpt.textContent=defLabel ? ('跟随预设(' + defLabel + ')') : '跟随预设';
+            }
+            el.value=contextMode(settings.ywContext,key);
+            el.disabled=!active.has(key);
+            if(el.disabled)missing.push(label);
+        }
+        const override=active.has('mutter') && contextMode(settings.ywContext,'mutter')!=='auto';
+        if(legacy){
+            legacy.disabled=override;
+            legacy.checked=override ? settings.ywContext.mutter==='omit' : !!settings.mutterOmitPrompt;
+        }
+        const hint=box.querySelector('[data-yw-context-note]');
+        const activeCustomCount=normalizeCustomContextRules(settings.ywContextCustomTags).length;
+        hint.textContent=!settings.enabled?'工具箱已关闭，当前使用酒馆原规则。':
+            (!active.size?'没有检测到可接管的官方规则。':
+            (missing.length?'当前缺少对应官方规则，暂不可用的项目有'+missing.join('、')+'。':'仅接管已识别的官方规则。')+
+            (active.has('scene') && settings.ywContext?.scene==='omit'?'场记整块不发送，天气与题记也会省略。':'')+
+            (override?'碎碎念的发送由此处控制。':''))+
+            (activeCustomCount?'（另有 '+activeCustomCount+' 条自定义标签裁剪全局生效）':'');
+        renderCustomList();
+    };
+    const addCustom=()=>{
+        if(!cInput)return;
+        const checked=normalizeCustomContextTag(cInput.value);
+        if(!checked.ok){showCustomErr(checked.error);return;}
+        const rules=normalizeCustomContextRules(settings.ywContextCustomTags);
+        if(rules.some(r=>r.tag.toLowerCase()===checked.tag.toLowerCase())){
+            showCustomErr(`已存在 <${checked.tag}>，可直接修改下方保留轮数`);
+            return;
+        }
+        if(rules.length>=30){showCustomErr('最多添加 30 条自定义标签');return;}
+        const mode=CUSTOM_TAG_MODES.includes(cMode?.value)?cMode.value:'omit';
+        settings.ywContextCustomTags=[...rules,{tag:checked.tag,mode}];
+        cInput.value='';
+        showCustomErr('');
+        renderCustomList();
+        save();
+    };
+    cAdd?.addEventListener('click',addCustom);
+    cInput?.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();addCustom();}});
+    cList?.addEventListener('change',e=>{
+        const tag=e.target?.dataset?.ywCtagRowMode;
+        if(!tag)return;
+        const mode=CUSTOM_TAG_MODES.includes(e.target.value)?e.target.value:'omit';
+        settings.ywContextCustomTags=normalizeCustomContextRules(settings.ywContextCustomTags).map(r=>
+            r.tag.toLowerCase()===tag.toLowerCase()?{...r,mode}:r);
+        save();
+    });
+    cList?.addEventListener('click',e=>{
+        const btn=e.target?.closest?.('[data-yw-ctag-del]');
+        const tag=btn?.dataset?.ywCtagDel;
+        if(!tag)return;
+        settings.ywContextCustomTags=normalizeCustomContextRules(settings.ywContextCustomTags).filter(r=>
+            r.tag.toLowerCase()!==tag.toLowerCase());
+        showCustomErr('');
+        renderCustomList();
+        save();
+    });
+    box.addEventListener('toggle',()=>{if(box.open)refresh()});
+    box.addEventListener('change',e=>{
+        if(!inputs.includes(e.target))return;
+        const k=e.target.dataset.ywContextKey,v=e.target.value;
+        if(!bridge.contextKeys().has(k)||contextMode({[k]:v},k)!==v){refresh();return;}
+        const next={...settings.ywContext};
+        if(v==='auto')delete next[k];else next[k]=v;
+        settings.ywContext=next;
+        refresh();save();
+    });
+    box.querySelector('[data-yw-context-reset]').addEventListener('click',()=>{
+        settings.ywContext={};refresh();save();
+    });
+    refresh();
+    return refresh;
+}
+
 // Project only reads made by the host executor. Settings editors, serialization,
 // script lists and third-party reads always receive the unmodified originals.
-function ruleOverlay(deps,compatible,busy){
+function ruleOverlay(deps,compatible,busy,tt){
     const {enabled,preference,digest}=deps;
     const managers=new Map();
     let globalHook;
@@ -393,6 +992,16 @@ function ruleOverlay(deps,compatible,busy){
         for(let i=0;i<input.length;i++){
             const r=input[i],meta=plan[i];
             if(!meta){out.push(r);continue;}
+            if(meta.type==='context' && pref.ywContext){
+                const slot=contextKey(r);
+                if(slot){
+                    const copy=contextRule(r,slot,pref.ywContext,tt);
+                    if(copy!==undefined){
+                        if(copy)out.push(copy);
+                        continue;
+                    }
+                }
+            }
             const {key}=meta;
             const mode=key && flags[key];
             if(key && (pref.ywCleanEnabled===false || mode==='off' ||
@@ -459,7 +1068,7 @@ export function createRegexBridge(deps) {
     let compatible=false;
     try{compatible=digest(Function.prototype.toString.call(engine.runRegexScript).replaceAll('\r\n','\n'))===hostTag;}catch{}
     const prefs=deps.preference;
-    const overlay=ruleOverlay(deps,compatible,()=>reading);
+    const overlay=ruleOverlay(deps,compatible,()=>reading,tt);
     const policies=compatible && !tt;
     const enabledHere=enabled;
     const allowed={allowedOnly:true};
@@ -470,6 +1079,32 @@ export function createRegexBridge(deps) {
     const expectedBySource=new Map();
     let own,hook;
 
+    function contextDefaults(){
+        const map=new Map();
+        const counts=new Map();
+        if(!compatible || !installed || !enabled() || provider?.get!==hook || reading)return map;
+        try{
+            reading=true;
+            const record=(k,short)=>{
+                const nextCount=(counts.get(k)||0)+1;
+                counts.set(k,nextCount);
+                if(nextCount>1)map.set(k,'多条规则');
+                else map.set(k,short);
+            };
+            for(const rule of [...list('GLOBAL'),...list('PRESET')]){
+                const key=contextKey(rule);
+                if(!key || identify(rule,digest,true)!=='context')continue;
+                const short=contextDefaultShort(rule);
+                if(key==='combined')combinedKeys.forEach(k=>record(k,short));
+                else record(key,short);
+            }
+        }catch{return new Map();}
+        finally{reading=false;}
+        return map;
+    }
+    function contextKeys(){
+        return new Set(contextDefaults().keys());
+    }
     function before(text,ctx){
         clear();
         if(!installed||!enabled()||ctx.isSystem||ctx.isReasoning||ctx.isUser)return text;
@@ -488,10 +1123,51 @@ export function createRegexBridge(deps) {
         formatter.addHook(before,{stage:formatter.stage.BEFORE_REGEX,order:101});
         formatter.addHook(text=>{clear();return text;},{stage:formatter.stage.AFTER_REGEX,order:-1});
     }
+    function safeContextMatcher(original) {
+        const temp = new RegExp(original.source, original.flags);
+        let lastText = null, ranges = [];
+        temp.exec = function(text) {
+            if (typeof text !== 'string') return RegExp.prototype.exec.call(this, text);
+            if (text !== lastText) {
+                lastText = text;
+                ranges = scanLexicalProtected(text);
+            }
+            if (!ranges.length) return RegExp.prototype.exec.call(this, text);
+            while (true) {
+                const m = RegExp.prototype.exec.call(this, text);
+                if (!m) return null;
+                const s = m.index;
+                let blocked = false;
+                for (let i = 0; i < ranges.length; i++) {
+                    if (ranges[i][1] <= s) continue;
+                    if (ranges[i][0] > s) break;
+                    // Allow combined's top-level HTML-comment branch while still protecting
+                    // comments nested inside fenced code blocks / <pre> / <code>.
+                    if (m[0].startsWith('<!--') && ranges[i][0] === s && text.startsWith('<!--', ranges[i][0])) {
+                        break;
+                    }
+                    blocked = true;
+                    this.lastIndex = Math.max(this.lastIndex, ranges[i][1]);
+                    break;
+                }
+                if (!blocked) return m;
+                if (!this.global && !this.sticky) return null;
+            }
+        };
+        return temp;
+    }
     function wrap(previous){
         return function get(pattern){
             const original=previous.apply(this,arguments);
-            if(get!==hook || reading || !installed || !enabledHere() || !candidates.has(pattern) || !(original instanceof RegExp))return original;
+            if(get!==hook || reading || !installed || !enabledHere() || !(original instanceof RegExp))return original;
+            if(safeContextSources.has(pattern)){
+                const stack=new Error().stack?.split('\n');
+                if(stack && /\brunRegexScript\b/.test(stack[2]) && /\/extensions\/regex\/engine\.js/.test(stack[2])){
+                    return safeContextMatcher(original);
+                }
+                return original;
+            }
+            if(!candidates.has(pattern))return original;
             const derived=deps.isBoundary(original);
             if(!derived && (Object.getPrototypeOf(original)!==RegExp.prototype ||
                 Object.hasOwn(original,'exec') || Object.hasOwn(original,Symbol.replace)))return original;
@@ -598,7 +1274,7 @@ export function createRegexBridge(deps) {
             }
         }
     }
-    return {bind,sync,policies,compatible,state:()=>!enabled()?'off':!installed||provider.get!==hook?'fallback':tt?'sync':'active'};
+    return {bind,sync,contextKeys,contextDefaults,policies,compatible,state:()=>!enabled()?'off':!installed||provider.get!==hook?'fallback':tt?'sync':'active'};
 }
 
 

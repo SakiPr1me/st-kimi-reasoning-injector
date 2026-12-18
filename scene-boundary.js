@@ -1666,6 +1666,14 @@ export function createBoundaryRegExp(findRegexString, opts) {
       }
       let b;
       if (displayTag) {
+        // No opening tag => no boundary. A cheap necessary condition avoids
+        // walking code fences twice for every partial thinking update. A hit
+        // always goes through the original parser (case, tags, quotes, fences).
+        const opener = '<' + displayTag;
+        let candidate = str.indexOf('<', matchStart);
+        while (candidate >= 0 && str.slice(candidate, candidate + opener.length).toLowerCase() !== opener)
+          candidate = str.indexOf('<', candidate + 1);
+        if (candidate < 0) return fail();
         // 成对的 yuwen 仅用于跳过笔记里的标签引用。看到实际正文后就不再寻找开幕分界。
         const notesEnd = findFirstRealTag(str, [], matchStart, true);
         b = findFirstRealTag(str, [displayTag], notesEnd < 0 ? matchStart : notesEnd, false, stopTag);

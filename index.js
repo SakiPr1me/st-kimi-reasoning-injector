@@ -1,8 +1,9 @@
-import { createRegexBridge, matches as ywDisplayRule } from './regex-bridge.js?b=1.46.630';
+import { connectMessageHost, captureMessage, currentMessage, writeMessages } from './message-writes.js?b=1.46.634';
+import { createRegexBridge, matches as ywDisplayRule, contextControls, bindContextControls, trimCustomContextMessages } from './regex-bridge.js?b=1.46.634';
 import { recoverOfficial, directDisplay, extraPage, bindExtraPages } from './presentation.js?b=1.46.628';
-import { supported as isSupportedYwPanel, preparePanelStyles, decodeNativePayload, refreshPanelTypography, stopPanelTypography, buildNativeMountHtml, formatPanelBlocks, createPanelHost, mountNativePanels, releaseClosedPanels } from './native-panels.js?b=1.46.628';
+import { supported as isSupportedYwPanel, preparePanelStyles, decodeNativePayload, refreshPanelTypography, stopPanelTypography, buildNativeMountHtml, formatPanelBlocks, createPanelHost, mountNativePanels, releaseClosedPanels } from './native-panels.js?b=1.46.634';
 import { extension_settings } from "../../../extensions.js";
-import { canUseVertexSupportRequest, vertexSupportHealth, vertexSupportGenerate, loadVertexInstallers } from "./yuwen-vertex-ui.js?b=v1.46.598";
+import { canUseVertexSupportRequest, isLegacyVertexSupportModel, vertexSupportHealth, vertexSupportGenerate, loadVertexInstallers } from "./yuwen-vertex-ui.js?b=v1.46.634";
 import { saveSettings, saveSettingsDebounced, substituteParams, eventSource, event_types, messageFormatting, stopGeneration, Generate, getRequestHeaders, is_send_press, saveChatConditional, appendMediaToMessage, addCopyToCodeBlocks, extractMessageBias, removeMacros, showSwipeButtons } from "../../../../script.js";
  
  
@@ -12,8 +13,8 @@ import { getLocalVariable, getGlobalVariable, setLocalVariable } from "../../../
 import { toggleDrawer, regexFromString } from "../../../utils.js";
 import * as tavernLib from "../../../../lib.js";
 import { fixMarkdown, power_user } from "../../../power-user.js";
-import { stTagMountSettings, setTagBoundaryProvider } from "./tag-fixer.js?b=v1.46.616";
-import { isSceneBoundaryMatcher, buildScenePlan, buildEffectiveScenePlan, normalizeSceneConfig, createSceneRuntime, makeOmitTagRegex } from './scene-boundary.js?b=1.46.628';
+import { stTagMountSettings, setTagBoundaryProvider } from "./tag-fixer.js?b=v1.46.634";
+import { isSceneBoundaryMatcher, buildScenePlan, buildEffectiveScenePlan, normalizeSceneConfig, createSceneRuntime, makeOmitTagRegex } from './scene-boundary.js?b=1.46.633';
 import { inflateSync } from './vendor/inflate.js?b=1.46.617';
 function ywAsset(value) {
     let bytes;
@@ -36,7 +37,7 @@ import { nsfwInit, buildInjection as nsfwBuildInjection, nsfwParse, nsfwApply, n
 import { oai_settings } from "../../../openai.js";  
 import { createCustomModelManager } from './custom-models.js?b=1.46.619';
 import { createSchemeSwitcher } from './scheme-api.js?b=v1.0.0';
-import { createSelfUpdater } from './self-update.js?b=v1.0.2';
+import { createSelfUpdater } from './self-update.js?b=v1.0.4';
 
 import { createPresetControls, deferCard, once as ywOnce } from './panel-loader.js?b=1.46.617';
 import { createTalkFloors } from './talk-floors.js?b=v1.1.1';
@@ -201,7 +202,8 @@ function ywEnsureSwipesFallback(message) {
 
 import { setTranslator } from "./locale-bridge.js?b=1.46.601";
 setTranslator(t);
-const PLUGIN_VERSION = '1.46.632';
+connectMessageHost(ST_Script);
+const PLUGIN_VERSION = '1.46.634';
 const { RegexProvider, runRegexScript } = ST_Regex;
 console.log("[余温工具箱] v" + PLUGIN_VERSION + " 已加载（中/英/韩；兼容 ST 1.13 起（1.13.0 / 1.13.5 / 1.14.0 / …/ 1.19 逐档实证可加载，见 W142）× 旧WebView；标签修复拆分 tag-fixer.js）");
 const extensionName = "kimi_reasoning_injector";
@@ -1523,7 +1525,8 @@ function onSettingsReady(generateData) {
             else {
                 generateData.reasoning_effort = level === 'MINIMAL' ? 'min' : level.toLowerCase();
                 generateData.yw_gemini_thinking_level = level;
-                if (generateData.chat_completion_source === 'vertexai' && /^gemini-4-(?:carbon|argon|neon|hydrogen)(?:-|$)/i.test(model)
+                if (generateData.chat_completion_source === 'vertexai' && isGeminiModelName(model)
+                    && !/^gemini-(?:1\.\d+|2\.0)(?:-|$)/i.test(model)
                     && typeof window !== 'undefined' && window.__TAURITAVERN__) {
                     applyTtVertexThinkingLevel(generateData, level);
                 }
@@ -2427,6 +2430,10 @@ function applyRequestInjections(bodyObj) {
 
         if (applySceneOmitTag(msgs)) changed = true;
 
+        if (settings.enabled && msgs && Array.isArray(settings.ywContextCustomTags) && settings.ywContextCustomTags.length) {
+            if (trimCustomContextMessages(msgs, settings.ywContextCustomTags)) changed = true;
+        }
+
         if (changed && msgs && msgs.length) {
             const last = msgs[msgs.length - 1];
             const rc = last && last.reasoning_content;
@@ -2491,7 +2498,8 @@ window.fetch = async function(...args) {
             if (!isTt && settings.enabled && endpoint.origin === window.location.origin
                 && endpoint.pathname === '/api/backends/chat-completions/generate'
                 && canUseVertexSupportRequest(parsed) && !config.signal?.aborted
-                && await ywCheckVertexSupport()) {
+                && await ywCheckVertexSupport()
+                && (ywVertexSupportState === 'ready' || isLegacyVertexSupportModel(parsed.model))) {
                 args[0] = vertexSupportGenerate;
                 usedVertexSupport = true;
             }
@@ -2518,18 +2526,43 @@ window.fetch = async function(...args) {
     if (chatToolRequest && settings.toolTextStream === true && settings.enabled && !config.signal?.aborted) {
         toolAttempt = ++toolTextAttempt;
         try {
-            const transport = await import('./tool-text-stream.js?b=v1.46.526');
+            const transport = await import('./tool-text-stream.js?b=v1.46.634');
             const body = args[1] === config ? chatToolRequest : JSON.parse(args[1].body);
-            const plan = transport.prepareToolTextRequest(body, { isTt: !!window.__TAURITAVERN__ });
+            const plan = transport.prepareToolTextRequest(body, {
+                isTt: !!window.__TAURITAVERN__,
+                autoStopEnabled: settings.autoStopEnabled === true,
+                storage: typeof localStorage !== 'undefined' ? localStorage : null,
+            });
             if (plan.body) {
-                args[1] = { ...args[1], body: JSON.stringify(plan.body) };
+                const reqAttempt = toolAttempt;
+                const hostSignal = args[1]?.signal || config?.signal || null;
+                let upstreamAbort = null;
+                if (plan.mode === 'dual' && typeof AbortController === 'function') {
+                    upstreamAbort = new AbortController();
+                    if (hostSignal) {
+                        if (hostSignal.aborted) upstreamAbort.abort(hostSignal.reason);
+                        else hostSignal.addEventListener('abort', () => {
+                            try { upstreamAbort.abort(hostSignal.reason); } catch { }
+                        }, { once: true });
+                    }
+                }
+                args[1] = upstreamAbort
+                    ? { ...args[1], body: JSON.stringify(plan.body), signal: upstreamAbort.signal }
+                    : { ...args[1], body: JSON.stringify(plan.body) };
                 restoreToolReply = response => transport.restoreToolTextResponse(response, plan, channel => {
                     const status = { tool: 'toolTextConfirmed', plain: 'toolTextPlain', blocked: 'toolTextBlocked',
                         rate: 'toolTextRate', limit: 'toolTextLimit', nonstream: 'toolTextNonstream',
                         cancelled: 'toolTextCancelled', failed: 'toolTextFailed' }[channel];
-                    updateToolTextStatus(config.signal?.aborted ? 'toolTextCancelled' : status, toolAttempt);
+                    updateToolTextStatus(hostSignal?.aborted ? 'toolTextCancelled' : status, reqAttempt);
+                }, () => {
+                    // Per-request upstream cancellation ONLY: never call global stopGeneration() so the
+                    // host consumes the full body cleanly and a stale request can never abort a newer turn.
+                    if (upstreamAbort && !upstreamAbort.signal.aborted) {
+                        console.log('[余温工具箱] 双盒子 1 号正文已收齐 → 仅关闭当前上游连接（下游正常收尾）');
+                        try { upstreamAbort.abort('yw_dual_box_complete'); } catch { }
+                    }
                 });
-                updateToolTextStatus('toolTextRequested', toolAttempt);
+                updateToolTextStatus('toolTextRequested', reqAttempt);
             } else {
                 updateToolTextStatus(t('toolTextSkipped') + plan.reason, toolAttempt);
             }
@@ -2611,7 +2644,7 @@ function captureRerollTask(reason = earlyRerollReason) {
     const scope = rerollScope(), chat = scope.chat;
     const id = (chat?.length || 0) - 1, msg = chat?.[id];
     return rerollGuard.token({ ...scope, id, msg, sid: msg?.swipe_id, len: msg?.swipes?.length,
-        gs: String(msg?.gen_started ?? ''), reason });
+        gs: String(msg?.gen_started ?? ''), reason, original:reason==='nomutter' ? msg?.mes : undefined });
 }
 function rerollTaskCurrent(task, branch = true) {
     if (!rerollGuard.owns(task, rerollScope())) return false;
@@ -2622,7 +2655,8 @@ function rerollTaskCurrent(task, branch = true) {
 }
 function rerollExecutionAllowed(task) {
     return rerollTaskCurrent(task) && !manualStopClicked && !lastGenManuallyStopped
-        && rerollReasonSwitchOn(task.reason);
+        && rerollReasonSwitchOn(task.reason)
+        && (task.reason!=='nomutter' || (task.msg?.mes===task.original && !autoStopHitIn(task.original).hit));
 }
 function cancelRerollTasks() {
     rerollGuard.cancelTokens();
@@ -2630,6 +2664,8 @@ function cancelRerollTasks() {
     rerollRetryTarget = -1;
     autoSwipeBusy = false;
     activeRerollTask = null;
+    lastRerollAttempt = null;
+    if (ywRecoveryWatch) {clearInterval(ywRecoveryWatch);ywRecoveryWatch=0;}
     rerollFuseDisarm();
 }
 function rerollLimitReached() {
@@ -2643,6 +2679,7 @@ function rerollLimitReached() {
 }
 let activeRerollTask = null;
 let lastRerollAttempt = null;
+let ywRecoveryWatch = 0;
 let generationOutput = null;
 let pendingSwipePreparation = null;
 function captureGenerationOutput(type) {
@@ -2652,7 +2689,10 @@ function captureGenerationOutput(type) {
         msg: reuse ? msg : null, oldMsg: msg, sid: msg?.swipe_id, len: msg?.swipes?.length,
         gs: String(msg?.gen_started ?? ''), mes: String(msg?.mes ?? ''), rs: String(msg?.extra?.reasoning ?? '').trim(),
         token: false, bound: null,
-        history: chat.map(m => ({ ref: m, text: String(m?.mes ?? ''), role: m?.is_user ? 'user' : m?.is_system ? 'system' : 'assistant' })),
+        // Only the latest-state request rewrite consumes the pre-generation snapshot.
+        history: outgoingNsfwPolicy()==='latest' ? chat.map(m => ({
+            ref:m, text:String(m?.mes ?? ''), role:m?.is_user ? 'user' : m?.is_system ? 'system' : 'assistant'
+        })) : null,
         historyTargetId: reuse || (type === 'regenerate' && msg && !msg.is_user) ? id : null };
     const prep = pendingSwipePreparation;
     if (type === 'swipe' && prep && !prep.owner && prep.msg === msg && prep.swipes === msg?.swipes
@@ -2666,7 +2706,7 @@ function generationHistoryForRequest(msgs) {
     const fallback = () => Array.isArray(msgs) ? msgs.map(m => ({ ...m })) : [];
     try {
         const out = generationOutput, scope = rerollScope();
-        if (!out || !Array.isArray(scope.chat) || !rerollGuard.owns(out.ownership, scope)) return fallback();
+        if (!out?.history || !Array.isArray(scope.chat) || !rerollGuard.owns(out.ownership, scope)) return fallback();
         const chat = scope.chat, type = out.type, targetId = out.historyTargetId;
         const replacing = type === 'swipe' || type === 'regenerate';
         const continuing = type === 'continue' || type === 'append';
@@ -2823,10 +2863,10 @@ function gateAllowsJudgment(messageId, tag) {
  
  
 let streamGateSeq = -1, streamGateAllowed = true, streamGateDesc = '';
-function streamingGateAllows(messageId) {
-    if (!currentGenerationOutput(messageId)) return false;
+function streamingGateAllows(messageId, output) {
+    if (!output) return false;
     if (settings.rerollNewBranchGate === false) return true;
-    if (generationOutput?.bound) return true;
+    if (output.bound) return true;
     
 
     try {
@@ -2950,27 +2990,27 @@ function checkStreamingAbort(messageId) {
      
      
     if (!settings.rerollOnEnglishThinking && !settings.rerollOnNoThinking && settings.rerollOnKeyword === false && !bodyMarkerArmed()) return;
-    if (!currentGenerationOutput(messageId) || settings.rerollLockOn || manualStopClicked || lastGenManuallyStopped) return;
+    const output = currentGenerationOutput(messageId);
+    if (!output || settings.rerollLockOn || manualStopClicked || lastGenManuallyStopped) return;
      
      
      
-    if (!streamingGateAllows(messageId)) return;
+    if (!streamingGateAllows(messageId,output)) return;
     try {
-        const ctx = (typeof window !== 'undefined' && window.SillyTavern?.getContext) ? window.SillyTavern.getContext() : null;
-        const msg = ctx?.chat?.[messageId];
+        const msg = output.bound;
         if (!msg || msg.is_user || msg.is_system) return;
         const modes = effectiveInjectModes();
 
         const reasoning = String(msg.extra?.reasoning ?? '').trim();
         const mes = String(msg.mes ?? '');
-        const marker = effectiveFoldMarker();
-        const output = currentGenerationOutput(messageId);
-        if (!output) return;
+        const marker = (settings.rerollOnNoThinking || settings.rerollOnEnglishThinking) ? effectiveFoldMarker() : '';
         const continuing = output.type === 'continue' || output.type === 'append';
         const startMes0 = continuing ? output.mes : null;
         const startRs0 = continuing ? output.rs : null;
         const newMes0 = continuing && mes.startsWith(startMes0) ? mes.slice(startMes0.length) : mes;
         const newRs0 = continuing && reasoning.startsWith(startRs0) ? reasoning.slice(startRs0.length) : reasoning;
+        let markerOffset;
+        const markerPosition=()=>markerOffset ??= foldMarkerIndex(newMes0,marker);
         if (isVertexErrorNotice(newMes0)) return;
         let stopReason = '';
 
@@ -2984,7 +3024,7 @@ function checkStreamingAbort(messageId) {
                 let sample = newRs0;
                 if (!sample) {
                      
-                    const markerIdx = foldMarkerIndex(newMes0, marker);
+                    const markerIdx = markerPosition();
                     sample = markerIdx > 0 ? newMes0.slice(0, markerIdx) : newMes0;
                 }
                 sample = stripUrlsAndTags(sample).trim().slice(0, 120);  
@@ -3000,7 +3040,7 @@ function checkStreamingAbort(messageId) {
          
          
         if (!stopReason && settings.rerollOnNoThinking) {
-            const markerIdx = foldMarkerIndex(newMes0, marker);  
+            const markerIdx = markerPosition();  
             if (markerIdx === 0 && newRs0.length === 0 && newMes0.length > marker.length) {
                 stopReason = `无思考直接出了<${marker}>`; earlyRerollReason = 'nothink';    
             }
@@ -3014,7 +3054,7 @@ function checkStreamingAbort(messageId) {
          
          
         if (!stopReason && settings.rerollOnNoThinking && settings.rerollMinThinkingTokens > 0) {
-            const markerIdx = foldMarkerIndex(newMes0, marker);  
+            const markerIdx = markerPosition();  
             if (markerIdx >= 0) {  
                 const thinkingPart = newRs0 + (markerIdx > 0 ? newMes0.slice(0, markerIdx) : '');
                 const estTokens = Math.round(thinkingPart.replace(/\s/g, '').length / 1.5);
@@ -3185,6 +3225,7 @@ function autoStopPairArmedAt(t, pair) {
 
 function autoStopMaskCode(text) {
     const s = String(text == null ? '' : text);
+    if (!s.includes('\x60') && !s.includes('~~~')) return s;
     const lines = s.split('\n');
     let fence = null, changed = false;
     for (let i = 0; i < lines.length; i++) {
@@ -3221,23 +3262,33 @@ function autoStopFindMarker(text, marker, from) {
 }
 const AUTO_STOP_MENTION_RE = /`[ \t]*(?:<([A-Za-z][\w:-]*)>[^`\r\n]*?<\/\1>|<[^`<>\r\n]{1,60}>)[ \t]*`/g;
 function autoStopMaskMentions(text) {
-    return autoStopMaskCode(text).replace(AUTO_STOP_MENTION_RE, m => ' '.repeat(m.length));
+    const masked=autoStopMaskCode(text);
+    return masked.includes('\x60') ? masked.replace(AUTO_STOP_MENTION_RE, m => ' '.repeat(m.length)) : masked;
 }
 const MUTTER_TAG = /(?<!\\)<(\/?)([a-z][\w:-]*)(?=[\s/>])(?:[^<>'"]|"[^"\r\n]*"|'[^'\r\n]*')*>/gi;
+const MUTTER_STOP_MODULES = new Set([
+    'content', 'scene', 'yuwen', 'think', 'thinking', 'reasoning',
+    'events', 'choice', 'danmaku', 'extra', 'small_theater_1', 'small_theater_2', 'todo', 'remind', 'status',
+]);
 
 function stripMutter(text) {
     if (typeof text !== 'string' || !/<mutter(?=[\s/>])/i.test(text)) return text;
     const masked = autoStopMaskMentions(text).replace(/<!--[\s\S]*?(?:-->|$)/g, part => part.replace(/[^\r\n]/g, ' '));
     let output = '', cursor = 0, inside = false;
     for (const tag of masked.matchAll(MUTTER_TAG)) {
-        const isMutter = tag[2].toLowerCase() === 'mutter';
+        const name = tag[2].toLowerCase();
+        const isMutter = name === 'mutter';
         if (inside) {
             if (isMutter && tag[1]) {
                 cursor = tag.index + tag[0].length;
                 inside = false;
                 continue;
             }
-             
+            // Allow inline HTML (<b>, <i>, <span>, etc.) inside <mutter>...</mutter>;
+            // only break out of an unclosed <mutter> when hitting a real story/module tag.
+            if (!isMutter && !MUTTER_STOP_MODULES.has(name)) {
+                continue;
+            }
             cursor = tag.index - (text.slice(cursor, tag.index).match(/\s*$/)?.[0].length ?? 0);
         }
         if (isMutter && !tag[1]) {
@@ -3265,6 +3316,9 @@ function isAssistantMutterMessage(message) {
  
 function filterMutterPrompt(messages) {
     if (!settings.enabled || !settings.mutterOmitPrompt) return;
+    // This legacy generation interceptor runs after the host regex pipeline.
+    // An explicit signed keep takes precedence here, never for unknown presets.
+    if (settings.ywContext?.mutter === 'keep' && ywRegexBridge.contextKeys().has('mutter')) return;
     for (const message of messages) {
         if (isAssistantMutterMessage(message)) message.mes = stripMutter(message.mes);
     }
@@ -4932,6 +4986,97 @@ const PLAY_SLOTS = [
     ['extra', 'HTML番外'],
 ];
 const EMPTY_MODULE_HINT = '当前没有获取到哦~打开预设对应模块看看~！';
+const YW_PLAY_CLOSE_CHEVRON = '<svg class="yw-play-close-ico" viewBox="0 0 12 8" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 6.2 6 1.8l4.5 4.4"/></svg>';
+function ywScrollBackToAnchor(target) {
+    try {
+        const scroller = document.getElementById('chat');
+        if (scroller && scroller.scrollHeight > scroller.clientHeight + 4 && target?.isConnected) {
+            const sRect = scroller.getBoundingClientRect();
+            const tRect = target.getBoundingClientRect();
+            if (tRect.top < sRect.top + 80) {
+                scroller.scrollTop = Math.max(0, scroller.scrollTop + (tRect.top - sRect.top) - 120);
+            }
+        }
+    } catch (e) { }
+}
+function ywCreatePlayCloseBar(extraClass = '') {
+    const closeBar = document.createElement('div');
+    closeBar.className = extraClass ? ('yw-play-close-bar ' + extraClass) : 'yw-play-close-bar';
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'yw-play-close';
+    closeBtn.innerHTML = YW_PLAY_CLOSE_CHEVRON + '<span>收起</span>' + YW_PLAY_CLOSE_CHEVRON;
+    closeBtn.setAttribute('aria-label', '收起小剧场');
+    closeBar.append(closeBtn);
+    return { closeBar, closeBtn };
+}
+const YW_CLASSIC_PLAY_OWNED = 'classic-play-close';
+function isEligibleClassicPlayDetails(el) {
+    if (!(el instanceof HTMLDetailsElement)) return false;
+    if (!settings.enabled || ywArtActive()) return false;
+    if (el.matches('.yw-play,.custom-yw-play,.yw-end,.custom-yw-end,.yw-empty')) return false;
+    if (!el.matches('details#theater-details,details#custom-theater-details,details#extra-details,details#custom-extra-details')) return false;
+    if (!el.closest('#chat .mes_text')) return false;
+    const mes = el.closest('#chat .mes');
+    if (mes && (mes.getAttribute('is_user') === 'true' || mes.getAttribute('is_system') === 'true')) return false;
+    const summaryEl = el.querySelector(':scope > summary');
+    if (!summaryEl) return false;
+    const sumText = (summaryEl.textContent || '').trim();
+    const isTheater = el.id === 'theater-details' || el.id === 'custom-theater-details';
+    const hasOfficialStruct = Boolean(
+        el.querySelector(':scope > .theater-content,:scope > .custom-theater-content,:scope > .theater-body,:scope > .extra-content,:scope > .custom-extra-content,:scope > .extra-body,:scope > .extra-card,:scope > .story-content')
+        || summaryEl.matches('.theater-summary,.custom-theater-summary,.extra-summary,.custom-extra-summary')
+    );
+    if (isTheater) {
+        if (!hasOfficialStruct && !/小剧场|Theater/i.test(sumText)) return false;
+        if (!hasOfficialStruct && /\b(?:settings?|options?|config|debug|panel|menu)\b/i.test(sumText)) return false;
+        return true;
+    }
+    // #extra-details / #custom-extra-details: guard strictly against third-party "Extra settings" etc.
+    if (hasOfficialStruct) return true;
+    if (/番外|小剧场/.test(sumText)) return true;
+    if (/^(?:[✦✧★☆🎭📖🎬\s]*)(?:Extra(?:\s*(?:Story|Chapter|Episode|Scene|Theater))?)(?:[\s·—\-:：|].*)?$/i.test(sumText)
+        && !/\b(?:settings?|options?|config|debug|panel|menu|info|tools?)\b/i.test(sumText)) {
+        return true;
+    }
+    return false;
+}
+function ywEnsureClassicPlayCloseBar(el) {
+    if (!el.open || !isEligibleClassicPlayDetails(el)) return;
+    let barEl = el.querySelector(`:scope > .yw-classic-play-close-bar[data-yw-owned="${YW_CLASSIC_PLAY_OWNED}"]`);
+    if (barEl) {
+        if (barEl !== el.lastElementChild) el.append(barEl);
+        return;
+    }
+    const { closeBar, closeBtn } = ywCreatePlayCloseBar('yw-classic-play-close-bar');
+    closeBar.dataset.ywOwned = YW_CLASSIC_PLAY_OWNED;
+    closeBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        el.open = false;
+        ywScrollBackToAnchor(el);
+    });
+    el.append(closeBar);
+}
+function ywSyncClassicPlayCloseBars() {
+    if (typeof document === 'undefined') return;
+    if (!settings.enabled || ywArtActive()) {
+        document.querySelectorAll(`#chat .yw-classic-play-close-bar[data-yw-owned="${YW_CLASSIC_PLAY_OWNED}"]`).forEach(el => el.remove());
+        return;
+    }
+    document.querySelectorAll('#chat .mes_text details[open]').forEach(el => ywEnsureClassicPlayCloseBar(el));
+}
+let ywClassicPlayCloseBound = false;
+function ywBindClassicPlayClose() {
+    if (ywClassicPlayCloseBound || typeof document === 'undefined') return;
+    ywClassicPlayCloseBound = true;
+    document.addEventListener('toggle', (event) => {
+        const el = event.target;
+        if (!(el instanceof HTMLDetailsElement) || !el.open) return;
+        ywEnsureClassicPlayCloseBar(el);
+    }, true);
+}
+ywBindClassicPlayClose();
 function mountChapterPlays(view, plays, prior, signal, uid, anchorAfter) {
     const { theme, bar } = view;
     const stage = document.createElement('div');
@@ -5007,16 +5152,8 @@ function mountChapterPlays(view, plays, prior, signal, uid, anchorAfter) {
         return tab;
     });
 
-    const closeBar = document.createElement('div');
-    closeBar.className = 'yw-play-close-bar';
+    const { closeBar, closeBtn } = ywCreatePlayCloseBar();
     closeBar.hidden = true;
-    const closeBtn = document.createElement('button');
-    closeBtn.type = 'button';
-    closeBtn.className = 'yw-play-close';
-    const closeChevron = '<svg class="yw-play-close-ico" viewBox="0 0 12 8" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 6.2 6 1.8l4.5 4.4"/></svg>';
-    closeBtn.innerHTML = closeChevron + '<span>收起</span>' + closeChevron;
-    closeBtn.setAttribute('aria-label', '收起小剧场');
-    closeBar.append(closeBtn);
 
     function reflect() {
         ticket.setAttribute('aria-expanded', String(view.expanded));
@@ -5038,17 +5175,7 @@ function mountChapterPlays(view, plays, prior, signal, uid, anchorAfter) {
     closeBtn.addEventListener('click', () => switchChapterPage(stage, () => {
         view.expanded = false;
         reflect();
-        try {
-            const scroller = document.getElementById('chat');
-            if (scroller && scroller.scrollHeight > scroller.clientHeight + 4) {
-                const sRect = scroller.getBoundingClientRect();
-                const target = (bar && bar.isConnected) ? bar : stage;
-                const tRect = target.getBoundingClientRect();
-                if (tRect.top < sRect.top + 80) {
-                    scroller.scrollTop = Math.max(0, scroller.scrollTop + (tRect.top - sRect.top) - 120);
-                }
-            }
-        } catch (e) { }
+        ywScrollBackToAnchor((bar && bar.isConnected) ? bar : stage);
     }, signal), { signal });
     ticket.setAttribute('aria-controls', orderedPlayPanels.map(p => p.id).join(' '));
     view.playNodes = orderedPlayPanels;
@@ -6258,6 +6385,7 @@ function redrawChapterIndexes(skipScenes = false) {
             if (freshBody) paintChapter(freshBody);
         }
     }
+    ywSyncClassicPlayCloseBars();
 }
 let refreshEditionPicker;
 if (event_types.GENERATION_STARTED) eventSource.on(event_types.GENERATION_STARTED, (type, options, dryRun) => {
@@ -6604,6 +6732,7 @@ function ywRawPresentation(text,context) {
     return render(text);
 }
 
+let refreshYwContext;
 const ywRegexBridge=createRegexBridge({
     engine:ST_Regex,digest:tavernLib.sha256,compile:regexFromString,
     preference:()=>settings,hostSettings:extension_settings,
@@ -6737,6 +6866,10 @@ function checkAutoStop(text) {
     if (autoStopTriggered) return;
     if (!text) return;
     const marker = String(settings.autoStopMarker || '<NG_scene>');
+    // Masks replace characters only with literal spaces. For a marker without
+    // spaces absence in the cumulative source proves absence after masking.
+    // This also handles token splits, edits and rewinds without storing chat text.
+    if (typeof text==='string' && !marker.includes(' ') && !text.includes(marker)) return;
     const g = autoStopHitIn(text, marker);
     if (!g.on) return;                         
     if (marker && g.hit) {
@@ -6767,6 +6900,7 @@ function rerollReasonSwitchOn(reason) {
     if (!settings.enabled || settings.rerollPaused || settings.rerollLockOn) return false;
     if (reason === 'empty' || reason === 'pvp') return !!settings.rerollOnEmpty;
     if (reason === 'english') return !!settings.rerollOnEnglishThinking;
+    if (reason === 'nomutter') return !!settings.rerollOnNoMutter && !!String(settings.autoStopMarker || '').trim();
     if (reason === 'nothink') return !!settings.rerollOnNoThinking;    
     if (reason === 'keyword') return settings.rerollOnKeyword !== false && !!String(settings.rerollKeywords || '').trim();
     if (reason === 'bodymarker') return bodyMarkerArmed();    
@@ -6848,6 +6982,7 @@ function checkNativeReroll(messageId) {
              
              
             shouldReroll = true;
+            reasonKind = 'nothink';
             reason = '无思维链直接出正文';
         }
          
@@ -6862,6 +6997,7 @@ function checkNativeReroll(messageId) {
              
              
             if (estTokens2 < settings.rerollMinThinkingTokens) {
+                reasonKind = 'nothink';
                 shouldReroll = true;
                 reason = markerIdx2 >= 0
                     ? `思考只有${estTokens2}token就出了${marker}（思维太短）`
@@ -6886,6 +7022,7 @@ function checkNativeReroll(messageId) {
                  
                 console.log('[余温工具箱] 本次为 autoStop 主动截断（标记已出现）→ 不判半截楼');
             } else {
+                reasonKind = 'nomutter';
                 shouldReroll = true;
                 reason = '生成结束仍无截断标记（半截楼/疑似截断）';
             }
@@ -7070,6 +7207,7 @@ function rerollFuseArm() {
 }
 
 function rerollFuseDisarm() {
+    rerollFuseTask = null;
     if (rerollFuseTimer) { try { clearInterval(rerollFuseTimer); } catch (e) { } rerollFuseTimer = null; }
     rerollFuseUntil = 0;
     rerollFuseStuckSince = 0;
@@ -7449,69 +7587,27 @@ function updateRerollStatus() {
 
  
  
-async function reRenderMessage(id) {
-    try {
-        const ctx = (typeof window !== 'undefined' && window.SillyTavern?.getContext) ? window.SillyTavern.getContext() : null;
-        const msg = ctx?.chat?.[id];
-        if (!msg || typeof msg.mes !== 'string') return;
-        const TH = window.TavernHelper;
-        let rendered = false;
-        if (TH?.setChatMessages) {
-            try {
-                await TH.setChatMessages([{ message_id: id, message: msg.mes }]);
-                rendered = true;
-            } catch (e) { console.warn('[余温工具箱] setChatMessages 失败:', e); }
-        }
-        if (!rendered && TH?.refreshOneMessage) {
-            try {
-                if (ctx.chat[id]) ctx.chat[id].mes = msg.mes;
-                if (ctx.saveChat) await ctx.saveChat();
-                await TH.refreshOneMessage(id);
-                rendered = true;
-            } catch (e) { console.warn('[余温工具箱] refreshOneMessage 失败:', e); }
-        }
-        if (!rendered && ST_Script.chat?.[id]===msg && typeof ST_Script.updateMessageBlock==='function') {
-            ST_Script.updateMessageBlock(id,msg);
-            rendered=true;
-        }
-        if (!rendered) {
-            const el = document.querySelector(`.mes[mesid="${id}"] .mes_text`);
-            if (el) el.innerHTML = messageFormatting(applyReplacements(msg.mes, 'display'), msg.name || '', msg.is_system, msg.is_user, id);
-        }
-    } catch (e) { console.warn('[余温工具箱] 重渲染失败:', e); }
+async function fixMesForMessage(id, automatic=false) {
+    if (!settings.enabled) return false;
+    const ref = captureMessage(window.SillyTavern?.getContext?.(),id);
+    if (!ref) return false;
+    const text = normalizeParagraphs(ref.before);
+    if (text === ref.before) return false;
+    const [done] = await writeMessages([{ref,text}], {verify:!automatic});
+    if (!done || !currentMessage(ref,text)) return false;
+    origMesMap.set(id,done);
+    return true;
 }
-
- 
-function fixMesForMessage(id) {
-    if (!settings.enabled) return false;  
-    try {
-        const ctx = (typeof window !== 'undefined' && window.SillyTavern?.getContext) ? window.SillyTavern.getContext() : null;
-        const msg = ctx?.chat?.[id];
-        if (!msg || typeof msg.mes !== 'string') return false;
-        const fixed = normalizeParagraphs(msg.mes);
-        if (fixed === msg.mes) return false;  
-        if (!origMesMap.has(id)) origMesMap.set(id, msg.mes);  
-        msg.mes = fixed;
-        reRenderMessage(id);
-        console.log(`[余温工具箱] 已修正消息#${id} 正文换行（原文已暂存可回退）`);
-        return true;
-    } catch (e) { console.warn('[余温工具箱] 修正失败:', e); return false; }
-}
-
- 
-function revertMesForMessage(id) {
-    try {
-        const ctx = (typeof window !== 'undefined' && window.SillyTavern?.getContext) ? window.SillyTavern.getContext() : null;
-        const msg = ctx?.chat?.[id];
-        if (!msg || !origMesMap.has(id)) {
-            console.log(`[余温工具箱] 消息#${id} 无修正记录，无法回退`);
-            return;
-        }
-        msg.mes = origMesMap.get(id);
-        origMesMap.delete(id);
-        reRenderMessage(id);
-        console.log(`[余温工具箱] 已回退消息#${id} 为修正前原文`);
-    } catch (e) { console.warn('[余温工具箱] 回退失败:', e); }
+async function revertMesForMessage(id) {
+    const record = origMesMap.get(id);
+    if (!record || !currentMessage(record.ref,record.text)) {
+        window.toastr?.info?.('没有匹配当前文字和分支的换行记录，已保留现有内容。');
+        return false;
+    }
+    const ref = {...record.ref, before:record.text};
+    const [done] = await writeMessages([{ref,text:record.ref.before}]);
+    if (done && origMesMap.get(id)===record) origMesMap.delete(id);
+    return !!done;
 }
 
  
@@ -8169,7 +8265,7 @@ function ywSetNsfwMaster(want) {
 let ywChainInjectionState = null;
 let ywInjectionPanelSync = null;
 let ywVertexSupportState = 'idle';
-const YW_VERTEX_COMPONENT_VERSION = 4;
+const YW_VERTEX_COMPONENT_VERSION = 5;
 let ywVertexSupportCheck = null;
 let ywVertexInstallerPromise = null;
 
@@ -12036,6 +12132,53 @@ if (settings.reasoningHeightCss) applyReasoningHeightCss(true);
  
 const KIMI_MAIN_MENU_CSS = `
 .yw-library[data-yw-wait] > * {display:none!important}
+.yw-p1-body {
+    padding: 6px 8px !important;
+}
+.yw-p1-tabs {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 3px;
+    padding: 2px;
+    margin: 4px 0 4px;
+    border-radius: 8px;
+    border: 1px solid color-mix(in srgb, currentColor 16%, transparent);
+    background: color-mix(in srgb, currentColor 4%, transparent);
+}
+.yw-p1-tab {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 0;
+    min-height: 28px;
+    padding: 3px 6px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: inherit;
+    font-size: 0.85em;
+    font-weight: 500;
+    line-height: 1.2;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    opacity: 0.72;
+    cursor: pointer;
+    transition: background .15s ease, opacity .15s ease, box-shadow .15s ease;
+}
+.yw-p1-tab:hover { opacity: 0.96; background: color-mix(in srgb, currentColor 6%, transparent); }
+.yw-p1-tab[aria-selected="true"] {
+    opacity: 1;
+    font-weight: 600;
+    background: color-mix(in srgb, var(--SmartThemeQuoteColor, currentColor) 18%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--SmartThemeQuoteColor, currentColor) 36%, transparent);
+}
+.yw-p1-pane[hidden] { display: none !important; }
+.yw-p1-pane > .yw-sub-body {
+    padding: 2px 0 0 !important;
+    margin: 0 !important;
+    border: 0 !important;
+}
 .yw-library[data-yw-wait]::before {content:"正在展开画境…";display:block;padding:1em;text-align:center;opacity:.8}
 #yw-unified-console-settings[data-yw-wait]::before{content:"正在打开余温总控台…";display:block;padding:1em;text-align:center}
 #yw-unified-console-settings[data-yw-wait] ~ details.kimi-card{display:none!important}
@@ -12160,9 +12303,11 @@ function trackYuwenThinkingTime(text) {
     const regex = RegexProvider.instance.get(clock.rule);
     if (!regex) return;
     const previousIndex = regex.lastIndex;
-    regex.lastIndex = 0;
-    const match = regex.exec(text);
-    regex.lastIndex = previousIndex;
+    let match;
+    try {
+        regex.lastIndex = 0;
+        match = regex.exec(text);
+    } finally { regex.lastIndex = previousIndex; }
     const boundary = match && match.index === 0 ? match[0].length : null;
     if (clock.first == null) {
         const prefix = boundary == null ? text : text.slice(0, boundary);
@@ -12176,9 +12321,9 @@ function trackYuwenThinkingTime(text) {
     const message = ST_Script.chat?.[stream.messageId];
     if (!message || message.is_user || message.is_system) return;
     const swipe = String(message.swipe_id ?? 0);
-    const times = yuwenThinkingTimes.get(message) ?? new Map();
-    yuwenThinkingTimes.set(message, times);
-    times.set(swipe, clock);
+    let times = yuwenThinkingTimes.get(message);
+    if (!times) yuwenThinkingTimes.set(message, times=new Map());
+    if (times.get(swipe)!==clock) times.set(swipe, clock);
     if (boundary !== null && /^<[\w-]+>[\s\S]/.test(text.slice(boundary, boundary + 120))) {
         clock.done = true;  
         delete clock.text;
@@ -12542,6 +12687,9 @@ const YW_PLAY_CLOSE_CSS = `
     justify-content: center;
     margin: 8px 0 2px;
 }
+#chat .mes_text .yw-play-close-bar.yw-classic-play-close-bar {
+    margin-top: 8px !important;
+}
 #chat .mes_text .yw-play-close-bar[hidden] {
     display: none !important;
 }
@@ -12586,7 +12734,7 @@ function ywSwapSheets(force=false) {
     let sheet=document.getElementById(id);
     if(!sheet){sheet=document.createElement('style');sheet.id=id;}
     if(force || sheet.dataset.story!==String(active)){
-        sheet.textContent=(active?KIMI_SETTINGS_CSS+YW_PLAY_CLOSE_CSS+(window.__TAURITAVERN__?'':YW_DRAW_CULL):ywUiOnly(KIMI_SETTINGS_CSS))+KIMI_MAIN_MENU_CSS;
+        sheet.textContent=(active?KIMI_SETTINGS_CSS+(window.__TAURITAVERN__?'':YW_DRAW_CULL):ywUiOnly(KIMI_SETTINGS_CSS))+YW_PLAY_CLOSE_CSS+KIMI_MAIN_MENU_CSS;
         sheet.dataset.story=String(active);
     }
     if(!sheet.isConnected)document.head.append(sheet);
@@ -12594,6 +12742,7 @@ function ywSwapSheets(force=false) {
 }
 function ywRefreshLifecycle() {
     ywRegexBridge.sync();
+    refreshYwContext?.();
     const before=ywLifeActive;
     ywPresetAwake=ywResolvePreset();
     if(before===ywArtActive()){connectChatObserver();return;}
@@ -12630,6 +12779,7 @@ for(const type of new Set([event_types.OAI_PRESET_CHANGED_AFTER,event_types.PRES
 
 function syncYuwenStreamFold() {
     ywRegexBridge.sync();
+    refreshYwContext?.();
     stopYuwenStreamFold?.();
     stopYuwenStreamFold = undefined;
     const chat = document.getElementById('chat');
@@ -12843,8 +12993,9 @@ function fmtThinkingTime(ms, live) {
 function reasoningTimerTick(row) {
     if (!settings.enabled || !settings.reasoningTimer) return;
     try {
-        const ctx = (typeof window !== 'undefined' && window.SillyTavern?.getContext) ? window.SillyTavern.getContext() : null;
         const detailsList = (row || document.getElementById('chat'))?.querySelectorAll('.mes_reasoning_details') || [];
+        if (!detailsList.length) return;
+        const ctx = window.SillyTavern?.getContext?.();
         detailsList.forEach(details => {
             const mesEl = details.closest('.mes');
             const mesid = mesEl?.getAttribute('mesid');
@@ -13092,7 +13243,7 @@ eventSource.on(event_types.MESSAGE_RECEIVED, (id, type) => {
             }
         }
     }
-    if (settings.enabled && settings.fixMesOnGenerate !== false && isAssistant && !isEmpty) fixMesForMessage(id);
+    if (settings.enabled && settings.fixMesOnGenerate !== false && isAssistant && !isEmpty) void fixMesForMessage(id,true);
      
      
      
@@ -13144,14 +13295,9 @@ eventSource.on(event_types.MESSAGE_RECEIVED, async (id, type) => {
         if (!__fmtOK && settings.nsfwHideRaw) {
             const wrapped = nsfwWrapBlocks(mes);
             if (wrapped !== mes) {
-                msg.mes = wrapped;
-                try {
-                    if (Array.isArray(msg.swipes) && typeof msg.swipe_id === 'number' && msg.swipes[msg.swipe_id] != null) {
-                        msg.swipes[msg.swipe_id] = wrapped;
-                    }
-                } catch (e) { }
-                try { if (ctx.saveChat) await ctx.saveChat(); } catch (e) { }
-                try { await reRenderMessage(id); } catch (e) { }
+                const ref = captureMessage(ctx,id);
+                if (!ref || ref.before!==mes || !(await writeMessages([{ref,text:wrapped}],{verify:false})).length
+                    || !currentMessage(ref,wrapped)) return;
                 mes = wrapped;
             }
         }
@@ -13705,7 +13851,7 @@ eventSource.on(event_types.GENERATION_AFTER_COMMANDS, () => {
  
 eventSource.on(event_types.STREAM_TOKEN_RECEIVED, (text) => {
     if (text) streamGotToken = true;
-    if (generationOutput && generationOutput.seq === genStartSeq && generationOutput.chat === rerollScope().chat) generationOutput.token = true;
+    if (generationOutput && !generationOutput.token && generationOutput.seq === genStartSeq && generationOutput.chat === rerollScope().chat) generationOutput.token = true;
 });
 eventSource.on(event_types.STREAM_TOKEN_RECEIVED, trackYuwenThinkingTime);
 eventSource.on(event_types.STREAM_TOKEN_RECEIVED, checkAutoStop);
@@ -13715,7 +13861,6 @@ eventSource.on(event_types.STREAM_TOKEN_RECEIVED, checkAutoStop);
 
 
 
-let ywRecoveryWatch;
 function ywWatchReroll(){
     if(ywRecoveryWatch || !settings.enabled)return;
     ywRecoveryWatch=setInterval(()=>{
@@ -14066,6 +14211,7 @@ eventSource.on(event_types.CHAT_CHANGED, () => {
     vertexRegionRetry.clearPending();
     rerollRequestFailure = undefined;
     generationOutput = null;
+    if (reasoningTimerInterval) {clearInterval(reasoningTimerInterval);reasoningTimerInterval=null;}
     genStartSeq++;
     lastGenManuallyStopped = false;
     try { if (settings.nsfwEnabled) { nsfwMountSender(); nsfwStartObserver(); } } catch (e) { }    
@@ -14217,7 +14363,7 @@ function connectChatObserver() {
             ywFoldMutations?.(mutations);
             observeChapterNodes(mutations);
         }
-        if (!isGenerating) return;
+        if (!isGenerating || !settings.enabled) return;
         const seen = new Set();
         for (const mut of mutations) {
             if (mut.type==='attributes' && mut.attributeName!=='mesid') continue;
@@ -14285,52 +14431,36 @@ const wordApplyUndo = new Map();
 
  
  
-function applyRuleToHistory(ruleIdx) {
-    const rule = Array.isArray(settings.wordReplacements) ? settings.wordReplacements[ruleIdx] : null;
-    if (!rule) return 0;
-    const ctx = (typeof window !== 'undefined' && window.SillyTavern?.getContext) ? window.SillyTavern.getContext() : null;
-    const chat = ctx?.chat;
-    if (!Array.isArray(chat)) return 0;
-    const undo = [];
-    let count = 0;
-    for (let i = 0; i < chat.length; i++) {
-        const m = chat[i];
-        if (!m || typeof m.mes !== 'string') continue;
-         
-         
-        const replaced = applySingleRule(rule, m.mes, true);
-        if (replaced !== m.mes) {
-            undo.push({ id: i, original: m.mes });
-            m.mes = replaced;
-            reRenderMessage(i);
-            count++;
-        }
+async function applyRuleToHistory(ruleIdx) {
+    const rule = settings.wordReplacements?.[ruleIdx];
+    const ctx = window.SillyTavern?.getContext?.();
+    if (!rule || !Array.isArray(ctx?.chat)) return 0;
+    const rows = [];
+    for (let id=0; id<ctx.chat.length; id++) {
+        const ref = captureMessage(ctx,id);
+        if (!ref) continue;
+        const text = applySingleRule(rule,ref.before,true);
+        if (text!==ref.before) rows.push({ref,text});
     }
-     
-    if (undo.length) wordApplyUndo.set(rule, undo);
-    return count;
+    if (!rows.length) return 0;
+    const done = await writeMessages(rows);
+    if (!done.length || !currentMessage(done[0].ref,done[0].text)) return null;
+    wordApplyUndo.set(rule,done);
+    return done.length;
 }
-
- 
-function undoRuleToHistory(ruleIdx) {
-    const rule = Array.isArray(settings.wordReplacements) ? settings.wordReplacements[ruleIdx] : null;
-    if (!rule) return 0;
+async function undoRuleToHistory(ruleIdx) {
+    const rule = settings.wordReplacements?.[ruleIdx];
     const undo = wordApplyUndo.get(rule);
-    if (!undo || !undo.length) return 0;
-    const ctx = (typeof window !== 'undefined' && window.SillyTavern?.getContext) ? window.SillyTavern.getContext() : null;
-    const chat = ctx?.chat;
-    if (!Array.isArray(chat)) return 0;
-    let count = 0;
-    for (const { id, original } of undo) {
-        const m = chat[id];
-        if (m && typeof m.mes === 'string' && m.mes !== original) {
-            m.mes = original;
-            reRenderMessage(id);
-            count++;
-        }
+    if (!undo?.length) return 0;
+    const rows = undo.map(record=>({ref:{...record.ref,before:record.text},text:record.ref.before,record}));
+    const done = await writeMessages(rows);
+    if (wordApplyUndo.get(rule)===undo) {
+        const restored = new Set(done.map(row=>row.record));
+        const rest = undo.filter(r=>!restored.has(r));
+        if (rest.length) wordApplyUndo.set(rule,rest);
+        else wordApplyUndo.delete(rule);
     }
-    wordApplyUndo.delete(rule);
-    return count;
+    return done.length || null;
 }
 
 function htmlEscape(s) {
@@ -15036,9 +15166,14 @@ function initSettingsPanel() {
     </select>
 </div>
 
-<!-- ═══ 子卡 1：预设美化（默认展开，图库默认直接可见）═══ -->
-<details class="yw-p1-sub" data-p1-sub="beauty" open>
-    <summary><span class="yw-sub-t">预设美化</span><span class="yw-sub-badge" id="${extensionName}_beauty_badge"></span></summary>
+<div class="yw-p1-tabs" role="tablist" aria-label="基础设置分页">
+    <button type="button" class="yw-p1-tab" role="tab" data-p1-tab="beauty" aria-selected="true">预设美化</button>
+    <button type="button" class="yw-p1-tab" role="tab" data-p1-tab="tools" aria-selected="false">${t('baseGroupShortcuts')}</button>
+    <button type="button" class="yw-p1-tab" role="tab" data-p1-tab="float" aria-selected="false">${t('baseGroupFloat')}</button>
+</div>
+
+<!-- ═══ 页签 1：预设美化（默认显示）═══ -->
+<div class="yw-p1-pane" role="tabpanel" data-p1-pane="beauty">
     <div class="yw-sub-body">
         <section data-yw-wait aria-busy="true" class="yw-library" id="${extensionName}_library">
             <div hidden>
@@ -15067,12 +15202,10 @@ function initSettingsPanel() {
             <div class="yw-pref-row">
                 <label class="yw-pill-chk" title="原生显示思维链、场记、四页签与小剧场。关闭后交回预设美化正则与酒馆助手。"><input type="checkbox" data-yw="native-panels"><span>原生极速渲染</span></label>
                 <label class="yw-pill-chk" title="有弹幕默认开弹幕，无弹幕有推进默认开推进"><input type="checkbox" data-yw="default-open"><span>默认展开</span></label>
-                <label class="yw-pill-chk" title="开幕场记标题首字轻放大"><input type="checkbox" data-yw="first-big"><span>首字放大</span></label>
-                <label class="yw-pill-chk" title="开幕场记标题首字主色点染"><input type="checkbox" data-yw="first-color"><span>首字染色</span></label>
+                <span class="yw-pill-group" role="group" aria-label="开幕场记标题首字设置"><span class="yw-pill-grp-lbl">首字</span><label class="yw-pill-sub" title="开幕场记标题首字轻放大"><input type="checkbox" data-yw="first-big"><span>放大</span></label><label class="yw-pill-sub" title="开幕场记标题首字主色点染"><input type="checkbox" data-yw="first-color"><span>染色</span></label></span>
                 <button type="button" class="yw-mix-btn" data-yw="mix-toggle" aria-expanded="false">分开混搭 ▾</button>
             </div>
             <div class="yw-pool-box" data-yw="pool-box">
-                <div class="yw-pool-hd"><span data-yw="pool-size"></span><small>可多选组合</small></div>
                 <div class="yw-pool-pills" aria-label="随机池多选"><button type="button" data-pool-opt="all">全库</button><button type="button" data-pool-opt="favorites">我的收藏</button><button type="button" data-pool-opt="绘本光影">绘本光影</button><button type="button" data-pool-opt="鎏金华章">鎏金华章</button><button type="button" data-pool-opt="东方清韵">东方清韵</button><button type="button" data-pool-opt="和风物语">和风物语</button><button type="button" data-pool-opt="软萌拾趣">软萌拾趣</button><button type="button" data-pool-opt="手札草木">手札草木</button></div>
             </div>
             <div class="yw-stage-shell">
@@ -15147,12 +15280,12 @@ function initSettingsPanel() {
             </div>
         </section>
     </div>
-</details>
+</div>
 
-<!-- ═══ 子卡 2：便捷小功能（默认收起，分 3 组紧凑排布）═══ -->
-<details class="yw-p1-sub" data-p1-sub="tools">
-    <summary><span class="yw-sub-t">${t('baseGroupShortcuts')}</span><span class="yw-sub-hint">正文 · 思维链 · 预设快捷</span></summary>
+<!-- ═══ 页签 2：便捷小功能 ═══ -->
+<div class="yw-p1-pane" role="tabpanel" data-p1-pane="tools" hidden>
     <div class="yw-sub-body yw-tools-body">
+        ${ywRegexBridge.compatible ? contextControls(settings.ywContext, settings.ywContextCustomTags) : ''}
         ${ywRegexBridge.compatible?`<details class="yw-mini-grp" data-yw-clean>
             <summary class="yw-mini-hd" style="cursor:pointer">文风清理 · 杀八股</summary>
             <label class="checkbox_label"><input type="checkbox" id="${extensionName}_ywCleanEnabled" ${settings.ywCleanEnabled!==false?'checked':''}>启用文风清理</label>
@@ -15206,11 +15339,10 @@ function initSettingsPanel() {
             </div>
         </div>
     </div>
-</details>
+</div>
 
-<!-- ═══ 子卡 3：悬浮窗与快捷入口（默认收起）═══ -->
-<details class="yw-p1-sub" data-p1-sub="float">
-    <summary><span class="yw-sub-t">${t('baseGroupFloat')}</span><span class="yw-sub-hint">悬浮球 · 菜单 · 行内按钮</span></summary>
+<!-- ═══ 页签 3：悬浮窗与快捷入口 ═══ -->
+<div class="yw-p1-pane" role="tabpanel" data-p1-pane="float" hidden>
     <div class="yw-sub-body">
 <div class="kimi-entry-panel">
     <label class="kimi-entry-master">
@@ -15336,7 +15468,7 @@ function initSettingsPanel() {
     </label>
 </div>
     </div>
-</details>
+</div>
 </div>
 </details>
 
@@ -16057,6 +16189,7 @@ ${(settings.clinePriority && settings.clinePriority.length ? settings.clinePrior
         syncContentIndent();
         const ywChat=document.getElementById('chat');
         if (settings.enabled) ywPresetAwake = ywResolvePreset();
+        ywSyncClassicPlayCloseBars();
         syncYuwenStreamFold();
         if (ywChat) applyYuwenFoldStyle(ywChat);
         if (settings.chapterIndex) redrawChapterIndexes();
@@ -16197,6 +16330,21 @@ ${(settings.clinePriority && settings.clinePriority.length ? settings.clinePrior
         saveSettingsDebounced();
     });
     mountEditionPicker(document.getElementById(extensionName + '_library'));
+    const p1TabButtons = Array.from(panelScope.panel.querySelectorAll('.yw-p1-tab[data-p1-tab]'));
+    const p1Panes = Array.from(panelScope.panel.querySelectorAll('.yw-p1-pane[data-p1-pane]'));
+    const selectP1Tab = (tabKey) => {
+        for (const btn of p1TabButtons) btn.setAttribute('aria-selected', String(btn.dataset.p1Tab === tabKey));
+        for (const pane of p1Panes) pane.hidden = pane.dataset.p1Pane !== tabKey;
+        if (tabKey === 'tools') refreshYwContext?.();
+    };
+    for (const btn of p1TabButtons) {
+        btn.addEventListener('click', () => selectP1Tab(btn.dataset.p1Tab));
+    }
+
+    const ctxBox = panelScope.panel.querySelector('[data-yw-context]');
+    const ctxRefresh = bindContextControls(ctxBox, settings, ywRegexBridge, saveSettingsDebounced);
+    refreshYwContext = ctxRefresh;
+    panelScope.own(() => { if (refreshYwContext === ctxRefresh) refreshYwContext = undefined; });
     const cleanBox=document.getElementById(extensionName+'_ywCleanEnabled')?.closest('[data-yw-clean]');
     cleanBox?.addEventListener('change',e=>{
         const input=e.target,key=input.dataset.ywCleanKey;
@@ -17109,9 +17257,10 @@ ${(settings.clinePriority && settings.clinePriority.length ? settings.clinePrior
         renderWordReplaceRows();
         saveSettingsDebounced();
     });
-    $("#" + extensionName + "_word_list").on("click", ".wr-apply-hist", function () {
+    $("#" + extensionName + "_word_list").on("click", ".wr-apply-hist", async function () {
         const idx = Number($(this).attr("data-idx"));
-        const n = applyRuleToHistory(idx);
+        const n = await applyRuleToHistory(idx);
+        if (n===null) return;
         console.log(`[余温工具箱] 已应用该条规则到 ${n} 条历史消息`);
          
         try {
@@ -17119,9 +17268,10 @@ ${(settings.clinePriority && settings.clinePriority.length ? settings.clinePrior
             else toastr.info('没有历史消息匹配该条规则（0 条被替换）', '余温工具箱', { timeOut: 3000 });
         } catch (e) {   }
     });
-    $("#" + extensionName + "_word_list").on("click", ".wr-undo", function () {
+    $("#" + extensionName + "_word_list").on("click", ".wr-undo", async function () {
         const idx = Number($(this).attr("data-idx"));
-        const n = undoRuleToHistory(idx);
+        const n = await undoRuleToHistory(idx);
+        if (n===null) return;
         if (n > 0) console.log(`[余温工具箱] 已回退该条规则 ${n} 条历史消息`);
         else console.log('[余温工具箱] 该条规则没有可回退的记录');
          
@@ -18261,6 +18411,7 @@ function ywDblEditEnter(mesid, mesEl, mesText, info) {
     const cs = getComputedStyle(ta);
     const lineH = parseFloat(cs.lineHeight) || 20;
     const sess = {
+        owner: captureMessage(ctx,mesid), saving:false,
         mesid: mesid, mesEl: mesEl, mesText: mesText, ta: ta, chatEl:document.getElementById('chat'),
         rawAtEntry: raw, rawSquashLen: ywDblEditSquashWithMap(raw).out.length,
         bTop: parseFloat(cs.borderTopWidth) || 0, bLeft: parseFloat(cs.borderLeftWidth) || 0,
@@ -18659,6 +18810,7 @@ function ywDblEditDrop() {
 
  
 function ywDblEditCancel(sess, why) {
+    if (sess?.committing) return null;
     if (!sess || ywDblEditSess !== sess || sess.closing) return null;
     let wantTop = null, prefix = '', lineText = '';
     try {
@@ -18708,13 +18860,16 @@ async function ywDblEditRegexEngine() {
 
  
 async function ywDblEditCommit(sess) {
-    if (!sess || ywDblEditSess !== sess || sess.closing) return;
+    if (!sess || ywDblEditSess !== sess || sess.closing || sess.saving) return;
     const ctx = ywDblEditCtx();
-    if (!ctx || !ctx.chat) return;
-    const mesid = sess.mesid;
-    const mes = ctx.chat[mesid];
-    if (!mes) return;
+    const mesid = sess.mesid, ref = sess.owner;
+    const live = () => ywDblEditSess===sess && !sess.closing && sess.ta.isConnected
+        && sess.mesEl.contains(sess.ta) && Number(sess.mesEl.getAttribute('mesid'))===mesid;
+    const conflict = () => window.toastr?.warning?.('楼层或分支已经变化，请复制草稿后重新打开。');
+    if (!live() || !currentMessage(ref)) return conflict();
+    const mes = ref.message;
     const newText = String(sess.ta.value || '');
+    sess.saving = true;
      
     let wantTop = null, prefix = '', lineText = '';
     try {
@@ -18732,6 +18887,8 @@ async function ywDblEditCommit(sess) {
          
         let text = newText;
         const eng = await ywDblEditRegexEngine();
+        if (!live()) return;
+        if (!currentMessage(ref) || sess.ta.value!==newText) return conflict();
         if (eng) {
             const extraType = mes.extra && mes.extra.type;
             const placement = mes.is_user ? eng.regex_placement.USER_INPUT
@@ -18751,22 +18908,28 @@ async function ywDblEditCommit(sess) {
             text = substituteParams(text);
             if (bias) text = removeMacros(text);
         } catch (e) { }
-        if (!mes.extra || typeof mes.extra !== 'object') mes.extra = {};
-        mes.mes = text;
-        if (mes.swipe_id !== undefined) {
-            try { ywEnsureSwipes(mes); } catch (e) { }
-            if (Array.isArray(mes.swipes)) mes.swipes[mes.swipe_id] = text;
+        if (!live() || !currentMessage(ref)) return conflict();
+        const appliedBias = mes.is_system || mes.is_user || mes.extra?.type==='NARRATOR' ? bias || null : null;
+        sess.ta.readOnly = true;
+        sess.committing = true;
+        const metadata = ctx.chatMetadata, oldTainted = metadata?.tainted;
+        if (metadata) metadata.tainted = true;
+        const [saved] = await writeMessages([{ref,text}],{refresh:false,bias:appliedBias});
+        if (!saved) {
+            if (metadata && currentMessage(ref) && metadata.tainted===true) {
+                if (oldTainted===undefined) delete metadata.tainted;
+                else metadata.tainted=oldTainted;
+            }
+            return;
         }
-        if (mes.is_system || mes.is_user || (mes.extra && mes.extra.type === 'NARRATOR')) mes.extra.bias = bias || null;
-        else mes.extra.bias = null;
-        try { if (ctx.chatMetadata) ctx.chatMetadata.tainted = true; } catch (e) { }
-         
+        if (!live() || !currentMessage(ref,text)) return;
         ywDblEditDrop();
-         
-        
-
-        if (ctx.eventSource && ctx.eventTypes) await ctx.eventSource.emit(ctx.eventTypes.MESSAGE_EDITED, mesid);
-        let text2 = (ctx.chat[mesid] && ctx.chat[mesid].mes !== undefined) ? String(ctx.chat[mesid].mes) : String(text);
+        if (ctx.eventSource && ctx.eventTypes) {
+            try { await ctx.eventSource.emit(ctx.eventTypes.MESSAGE_EDITED,mesid); }
+            catch (error) { console.warn('[余温工具箱] 编辑事件处理失败',error); }
+        }
+        if (!currentMessage(ref,text) || ywDblEditSess) return;
+        const text2 = String(text);
         const mesElNow = document.querySelector('#chat .mes[mesid="' + mesid + '"]') || mesElAt;
         const mesTextNow = mesElNow ? mesElNow.querySelector('.mes_text') : null;
         if (mesTextNow) {
@@ -18783,7 +18946,7 @@ async function ywDblEditCommit(sess) {
         }
          
         if (ctx.eventSource && ctx.eventTypes) await ctx.eventSource.emit(ctx.eventTypes.MESSAGE_UPDATED, mesid);
-        try { await saveChatConditional(); } catch (e) { console.warn('[余温工具箱] 双击改字：落盘失败（界面已改，请手动保存）：', e); }
+        if (!currentMessage(ref,text) || ywDblEditSess) return;
          
         try { showSwipeButtons(); } catch (e) { }
          
@@ -18793,7 +18956,7 @@ async function ywDblEditCommit(sess) {
             [220, 500].forEach(function (ms) {
                 setTimeout(function () {
                     try {
-                        if (!mesTextNow || !document.body.contains(mesTextNow)) return;
+                    if (!currentMessage(ref,text) || ywDblEditSess || !mesTextNow?.isConnected) return;
                         const r2 = ywDblEditAnchorRendered(sess, mesTextNow, prefix, wantTop, lineText);
                         sess.lastResult = { what: 'save-late', res: r2 };
                     } catch (e) { }
@@ -18802,7 +18965,10 @@ async function ywDblEditCommit(sess) {
         } catch (e) { }
     } catch (err) {
         console.warn('[余温工具箱] 双击改字：保存时出错：', err);
-        try { ywDblEditDrop(); } catch (e) { }
+        window.toastr?.warning?.('编辑未完全完成，请核对当前楼层。');
+    } finally {
+        sess.saving = sess.committing = false;
+        if (sess.ta) sess.ta.readOnly = false;
     }
 }
 

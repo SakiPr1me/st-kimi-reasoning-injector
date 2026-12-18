@@ -294,14 +294,18 @@ export function mountEditionPicker(root, state) {
         if (poolSizeEl) poolSizeEl.textContent = '随机池：' + status;
 
         const allBtn = root.querySelector('[data-pool-opt="all"]');
-        if (allBtn) allBtn.setAttribute('aria-pressed', String(!hasFilter));
+        if (allBtn) {
+            const allCount = (!hasFilter && excluded.size) ? effCount : chapterChoices.length;
+            allBtn.textContent = '全库（' + allCount + '套）';
+            allBtn.setAttribute('aria-pressed', String(!hasFilter));
+        }
         for (const btn of root.querySelectorAll('[data-pool-opt]')) {
             const k = btn.dataset.poolOpt;
             if (k === 'all') continue;
             const on = shelves.has(k);
             btn.setAttribute('aria-pressed', String(on));
             if (k === 'favorites') {
-                btn.textContent = favoriteEditions.size ? '我的收藏 ' + favoriteEditions.size : '我的收藏';
+                btn.textContent = '我的收藏';
             }
         }
 

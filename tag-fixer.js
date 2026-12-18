@@ -1,4 +1,4 @@
-import * as ywHostScript from '../../../../script.js';
+import { captureMessage, currentMessage, writeMessages } from './message-writes.js?b=1.46.634';
 import { extension_settings } from "../../../extensions.js";
 import { saveSettingsDebounced, messageFormatting, eventSource, event_types } from "../../../../script.js";
 import { t } from "./locale-bridge.js?b=1.46.601"; // 三语文案（index.js 导出；函数声明循环引用安全）
@@ -998,68 +998,43 @@ function getContext() {
 
 // ========== 核心：修复最后一条 AI 消息 + 即时渲染 ==========
 
-// 统一的"写入 + 渲染 + 记录撤销"入口。手动修复和自动修复都走这里。
-// TavernHelper 是 Slash Runner 暴露到 window 的稳定 API；
-// setChatMessages 同时负责数据更新 + 保存 + 触发渲染（含 Regex 美化）。
-async function applyFixedMessage(ctx, messageId, text, recordUndo = true) {
-	if (recordUndo) {
-		// fixed 记录写入后的文本，供回退前校验消息是否已被再次改动（防覆盖新内容）
-		undoSlot = { chatId: ctx.chatId ?? null, messageId, original: ctx.chat[messageId]?.mes ?? null, fixed: text };
-		updateUndoBtn();
-		// v1.13.3：眼睛+批量回退记录下沉到公共入口 —— 修复最后一条/每轮自动修复/修复全部 三条路径行为一致
-		const iPrev = batchUndo.findIndex(r => r.messageId === messageId);
-		if (iPrev >= 0) batchUndo.splice(iPrev, 1); // 重复修复同一楼只留最新记录（original 均为该楼当前原文）
-		batchUndo.push({ chatId: ctx.chatId ?? null, messageId, original: ctx.chat[messageId]?.mes ?? null, fixed: text, applied: true });
-	}
-
-	const owner=ctx.chat?.[messageId], swipe=owner?.swipe_id;
-	let rendered = false;
-	const TH = window.TavernHelper;
-
-	if (TH?.setChatMessages) {
-		try {
-			await TH.setChatMessages([{ message_id: messageId, message: text }]);
-			rendered = true;
-		} catch (e) {
-			console.warn('[TagAutoFixer] TavernHelper.setChatMessages 失败:', e);
-		}
-	}
-
-	if (!rendered && TH?.refreshOneMessage) {
-		// 回退：手动写数据 + 保存 + 单独触发渲染
-		try {
-			if (ctx.chat[messageId]) ctx.chat[messageId].mes = text;
-			if (ctx.saveChat) await ctx.saveChat();
-			await TH.refreshOneMessage(messageId);
-			rendered = true;
-		} catch (e) {
-			console.warn('[TagAutoFixer] refreshOneMessage 失败:', e);
-		}
-	}
-
-	if (!rendered) {
-		// The host already owns Markdown, the display hooks and TT transactions.
-        if (!owner || ctx.chat[messageId]!==owner || owner.swipe_id!==swipe) return false;
-        const previous=owner.mes;
-        owner.mes=text;
-        if (Array.isArray(owner.swipes) && typeof owner.swipes[swipe??0]==='string') owner.swipes[swipe??0]=text;
-        for (const extra of [owner.extra,owner.swipe_info?.[swipe??0]?.extra]) {
-            if (extra && extra.display_text===previous) extra.display_text=text;
-        }
-        if (typeof ctx.saveChat==='function') await ctx.saveChat();
-        else await ywHostScript.saveChatConditional?.();
-        if (ywHostScript.chat?.[messageId]===owner && owner.swipe_id===swipe && owner.mes===text &&
-            typeof ywHostScript.updateMessageBlock==='function') {
-            ywHostScript.updateMessageBlock(messageId,owner);
-            rendered=true;
-        }
-	}
-
-	if (recordUndo) {
-		addEyeToMessage(messageId);
-		updateUndoAllBtn();
-	}
-	return rendered;
+// Keep undo records only for rows that survived saving and still belong to this chat.
+function recordFixed(rows) {
+    const ids = new Set(rows.map(r=>r.ref.id));
+    for (let i=batchUndo.length-1; i>=0; i--) if (ids.has(batchUndo[i].messageId)) batchUndo.splice(i,1);
+    for (const {ref,text} of rows) {
+        undoSlot = {ref,chatId:ref.chatId,messageId:ref.id,original:ref.before,fixed:text,applied:true};
+        batchUndo.push(undoSlot);
+    }
+    for (const node of document.querySelectorAll('#chat .mes[mesid]')) {
+        const id=Number(node.getAttribute('mesid'));
+        if (ids.has(id)) addEyeToMessage(id);
+    }
+    updateUndoBtn();
+    updateUndoAllBtn();
+}
+async function applyFixedMessage(ctx, messageId, text, recordUndo=true, automatic=false) {
+    const ref=captureMessage(ctx,messageId);
+    if (!ref || !currentMessage(ref)) return false;
+    const rows=await writeMessages([{ref,text}],{verify:!automatic});
+    if (!rows.length || !currentMessage(ref,text)) return false;
+    if (recordUndo) recordFixed(rows);
+    return true;
+}
+async function restoreTags(records) {
+    const jobs=records.filter(r=>r.applied && r.ref).map(r=>({
+        ref:{...r.ref,before:r.fixed},text:r.original,record:r
+    }));
+    const done=await writeMessages(jobs);
+    for (const {record} of done) {
+        const idx=batchUndo.indexOf(record);
+        if (idx>=0) batchUndo.splice(idx,1);
+        if (undoSlot===record) undoSlot=null;
+        document.querySelector('#chat .mes[mesid="'+record.messageId+'"] > .kimi-tag-eye')?.remove();
+    }
+    updateUndoBtn();
+    updateUndoAllBtn();
+    return done.length;
 }
 
 // ========== 撤销：回退上一次修复 ==========
@@ -1096,32 +1071,8 @@ function updateUndoBtn() {
 }
 
 async function undoLastFix() {
-	if (!undoSlot) { toastr?.info?.('没有可回退的修复'); return; }
-	const ctx = getContext();
-	if (!ctx) { toastr?.warning?.('无法获取聊天上下文'); return; }
-	const slot = undoSlot;
-
-	if (slot.chatId && ctx.chatId && slot.chatId !== ctx.chatId) {
-		undoSlot = null; updateUndoBtn();
-		toastr?.info?.('已切换聊天，上次修复无法回退');
-		return;
-	}
-	if (!ctx.chat[slot.messageId]) {
-		undoSlot = null; updateUndoBtn();
-		toastr?.warning?.('消息不存在或已被删除');
-		return;
-	}
-	// 防呆：消息已被重生成 / 滑动 / 手动编辑过 → 不再用旧文本覆盖
-	if (slot.fixed !== undefined && ctx.chat[slot.messageId].mes !== slot.fixed) {
-		undoSlot = null; updateUndoBtn();
-		toastr?.info?.('该消息已被改动过，无法回退（自动作废）');
-		return;
-	}
-
-	const rendered = await applyFixedMessage(ctx, slot.messageId, slot.original, false);
-	undoSlot = null;
-	updateUndoBtn();
-	toastr?.success?.(rendered ? '✅ 已回退到修复前' : '✅ 已回退（可能需要切换聊天以刷新显示）');
+    if (!undoSlot) return toastr?.info?.('没有可回退的修复');
+    if (await restoreTags([undoSlot])) toastr?.success?.('已回退到修复前');
 }
 
 // 眼睛防抹除：ST 在 swipe/编辑/删除后会重建楼层 DOM，👁 随之消失但修复记录还在——
@@ -1181,11 +1132,8 @@ function registerAutoFix() {
 			const result = fixTagsInText(mes.mes);
 			if (result.fixed === 0) return;
 			if (!settings.autoFixEnabled) { autoScanMessage(ctx, messageId, result); return; }
-			const rendered = await applyFixedMessage(ctx, messageId, result.text);
-			console.log(`[TagAutoFixer] 自动修复 ${result.fixed} 个标签 (message ${messageId})`);
-			toastr?.success?.(rendered
-				? `✅ 自动修复 ${result.fixed} 个标签`
-				: `✅ 自动修复 ${result.fixed} 个标签（可能需要切换聊天以刷新显示）`);
+            if (await applyFixedMessage(ctx,messageId,result.text,true,true))
+                toastr?.success?.('自动修复 '+result.fixed+' 个标签');
 		} catch (e) {
 			console.error('[TagAutoFixer] 自动修复失败:', e);
 		}
@@ -1213,10 +1161,8 @@ async function fixLastMessage() {
 		}
 
 		console.log(`[TagAutoFixer] 修复了 ${result.fixed} 个标签`);
-		const rendered = await applyFixedMessage(ctx, lastIdx, result.text);
-		toastr?.success?.(rendered
-			? `✅ 已修复 ${result.fixed} 个标签`
-			: `✅ 已修复 ${result.fixed} 个标签（可能需要切换聊天以刷新显示）`);
+        if (await applyFixedMessage(ctx,lastIdx,result.text))
+            toastr?.success?.('已修复 '+result.fixed+' 个标签');
 
 	} catch (e) {
 		console.error('[TagAutoFixer] 修复失败:', e);
@@ -1311,7 +1257,7 @@ function toggleTagDiff(id) {
 		return;
 	}
 	const rec = batchUndo.find(r => r.messageId === id);
-	if (!rec) { el.querySelector('.kimi-tag-eye')?.remove(); return; }
+	if (!rec || (rec.ref && !currentMessage(rec.ref,rec.fixed))) { el.querySelector('.kimi-tag-eye')?.remove(); return; }
 	renderTagDiff(id, el, msg, rec, diffCollapsed.get(id) === true);
 }
 
@@ -1380,59 +1326,35 @@ async function undoFloorFix(id) {
 		toastr?.info?.('已清除该楼的扫描标记（原文未被修改过）');
 		return;
 	}
-	const msg = ctx.chat?.[id];
-	if (!msg) { batchUndo.splice(idx, 1); updateUndoAllBtn(); return; }
-	if (msg.mes !== rec.fixed) {
-		batchUndo.splice(idx, 1); updateUndoAllBtn();
-		toastr?.info?.('\u8be5\u6d88\u606f\u5df2\u88ab\u6539\u52a8\u8fc7\uff0c\u65e0\u6cd5\u56de\u9000\uff08\u81ea\u52a8\u4f5c\u5e9f\uff09');
-		return;
-	}
-	await applyFixedMessage(ctx, id, rec.original, false);
-	batchUndo.splice(idx, 1);
-	updateUndoAllBtn();
-	toastr?.success?.('\u2705 \u5df2\u56de\u9000\u8be5\u697c\u5c42\u5230\u4fee\u590d\u524d');
+    if (await restoreTags([rec])) toastr?.success?.('已回退该楼层到修复前');
 }
 
-// 修复全部楼层：直接写入原文；有改动的楼层挂 \ud83d\udc41；记录可回退快照
 async function fixAllMessages() {
-	const ctx = getContext();
-	if (!ctx?.chat?.length) { toastr?.warning?.('\u6ca1\u6709\u804a\u5929\u6d88\u606f'); return; }
-	let fixedFloors = 0, fixedTags = 0;
-	for (let i = 0; i < ctx.chat.length; i++) {
-		const mes = ctx.chat[i];
-		if (!mes || mes.is_user) continue;
-		if (typeof mes.mes !== 'string' || !mes.mes.includes('<')) continue;
-		const result = fixTagsInText(mes.mes);
-		if (result.fixed === 0) continue;
-		await applyFixedMessage(ctx, i, result.text); // recordUndo=true：统一记录 batchUndo + 挂眼睛
-		fixedFloors++; fixedTags += result.fixed;
-	}
-	updateUndoAllBtn();
-	if (fixedFloors === 0) toastr?.success?.('\u2705 \u5168\u90e8\u697c\u5c42\u6807\u7b7e\u5747\u6b63\u786e\uff0c\u65e0\u9700\u4fee\u590d');
-	else toastr?.success?.(`\u2705 \u5df2\u4fee\u590d ${fixedFloors} \u4e2a\u697c\u5c42\uff08\u5171 ${fixedTags} \u5904\u6807\u7b7e\uff09\u3002\u70b9\u697c\u5c42\u5185 \ud83d\udc41 \u67e5\u770b\u6539\u52a8\uff0c\u53ef\u5355\u6761/\u5168\u90e8\u56de\u9000`);
+    const ctx=getContext();
+    if (!ctx?.chat?.length) return toastr?.info?.('没有聊天消息');
+    const jobs=[];
+    for (let id=0;id<ctx.chat.length;id++) {
+        const msg=ctx.chat[id];
+        if (!msg || msg.is_user || msg.is_system || typeof msg.mes!=='string' || !msg.mes.includes('<')) continue;
+        const {text,fixed}=fixTagsInText(msg.mes);
+        if (fixed) jobs.push({ref:captureMessage(ctx,id),text,fixed});
+    }
+    if (!jobs.length) return toastr?.info?.('没有需要修复的标签');
+    const done=await writeMessages(jobs);
+    if (!done.length || !currentMessage(done[0].ref,done[0].text)) return;
+    recordFixed(done);
+    toastr?.success?.('已修复 '+done.length+' 个楼层，共 '+done.reduce((n,r)=>n+r.fixed,0)+' 处标签');
 }
 
-// 回退全部：逐条恢复（跳过已被再次改动的）
 async function undoAllFixes() {
-	const ctx = getContext();
-	if (!ctx) return;
-	if (!batchUndo.length) { toastr?.info?.('\u6ca1\u6709\u53ef\u56de\u9000\u7684\u4fee\u590d'); return; }
-	let n = 0, skip = 0;
-	for (const rec of [...batchUndo]) {
-		if (!rec.applied) { // 仅扫描记录：只清眼睛，无原文可回退
-			document.querySelector(`.mes[mesid="${rec.messageId}"] > .kimi-tag-eye`)?.remove();
-			batchUndo.splice(batchUndo.indexOf(rec), 1);
-			continue;
-		}
-		const msg = ctx.chat?.[rec.messageId];
-		if (!msg || msg.mes !== rec.fixed) { skip++; batchUndo.splice(batchUndo.indexOf(rec), 1); continue; }
-		await applyFixedMessage(ctx, rec.messageId, rec.original, false);
-		batchUndo.splice(batchUndo.indexOf(rec), 1);
-		n++;
-	}
-	document.querySelectorAll('.kimi-tag-eye').forEach(e => e.remove());
-	updateUndoAllBtn();
-	toastr?.success?.(`\u2705 \u5df2\u56de\u9000 ${n} \u4e2a\u697c\u5c42${skip ? `\uff08${skip} \u6761\u5df2\u88ab\u6539\u52a8\u81ea\u52a8\u8df3\u8fc7\uff09` : ''}`);
+    if (!batchUndo.length) return toastr?.info?.('没有可回退的修复');
+    for (let i=batchUndo.length-1;i>=0;i--) {
+        if (batchUndo[i].applied) continue;
+        document.querySelector('#chat .mes[mesid="'+batchUndo[i].messageId+'"] > .kimi-tag-eye')?.remove();
+        batchUndo.splice(i,1);
+    }
+    const count=await restoreTags(batchUndo.slice());
+    if (count) toastr?.success?.('已回退 '+count+' 个楼层');
 }
 
 // CDP/控制台调试出口（仿 st-chat-sync 的 __stChatSyncDebug 模式）
@@ -1578,7 +1500,7 @@ jQuery(async () => {
 	// 自动修复监听（每轮 AI 输出结束自动修）
 	registerAutoFix();
 	// 切换聊天时，隐藏上一个聊天的"回退修复"按钮；批量修复回退记录跨聊天作废
-	eventSource.on(event_types.CHAT_CHANGED, () => { updateUndoBtn(); batchUndo.length = 0; updateUndoAllBtn(); });
+	eventSource.on(event_types.CHAT_CHANGED, () => { undoSlot=null; updateUndoBtn(); batchUndo.length = 0; updateUndoAllBtn(); });
 });
 
 })();// 挂载「标签修复」设置卡到余温设置面板的 tag_slot（跟随余温 initSettingsPanel 重建，幂等）

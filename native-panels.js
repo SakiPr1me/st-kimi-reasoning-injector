@@ -1,6 +1,8 @@
 // 余温工具箱 · 四大核心模块原生渲染引擎（弹幕 / 推进+备忘录+提醒 / 世界支线 / 摘要）
 // 彻底脱离酒馆助手 iframe，复用全部 440 套画境 .page 样式，Open Shadow DOM 隔离外部主题污染。
 
+import { lockMessages, rollbackFields } from './message-writes.js?b=1.46.634';
+
 export const NATIVE_PANELS_VERSION = '1.1.0';
 
 const MODULE_BASE_CSS = {
@@ -460,7 +462,6 @@ function note(parent,value){
     line.textContent=text;
     parent.append(line);
 }
-const pendingSaves=new WeakSet();
 export function createPanelHost(adapter) {
     const warn=msg=>window.toastr?.warning?.(msg);
     return {
@@ -487,7 +488,7 @@ export function createPanelHost(adapter) {
                     const stream=adapter.stream();
                     if (stream?.isFinished===false && Number(stream.messageId)===Number(row.getAttribute('mesid')))
                         return warn('这一楼还在生成，完成后再修改。');
-                    if (pendingSaves.has(message)) return warn('正在保存上一处修改，请稍后再试。');
+
                     const raw=decodeNativePayload(element.dataset.ywPayload);
                     const local=patchRecord(raw,action,true);
                     const next=patchRecord(message.mes,action);
@@ -506,7 +507,15 @@ export function createPanelHost(adapter) {
                     if ((message.swipes?.length && (!Number.isInteger(branch) || typeof message.swipes[branch]!=='string' || !plan(message.swipes,branch))) ||
                         !plan(message.extra,'display_text') || !plan(message.swipe_info?.[branch]?.extra,'display_text'))
                         return warn('分支或显示文本已经变化，未修改原文。');
-                    pendingSaves.add(message);
+                    const release=lockMessages([message]);
+                    if (!release) return warn('正在保存上一处修改，请稍后再试。');
+                    const branches=message.swipes, info=message.swipe_info?.[branch]?.extra;
+                    for (const change of changes) {
+                        const obj=change[0];
+                        change.push(()=>obj===branches ? message.swipes===branches :
+                            obj===info ? message.swipe_info?.[branch]?.extra===info :
+                            message.swipe_id===swipe && (obj===message || obj===message.extra));
+                    }
                     const paint=payload=>{
                         if (!current()) return;
                         element.dataset.ywPayload=payload;
@@ -519,15 +528,15 @@ export function createPanelHost(adapter) {
                         paint(encodeNativePayload(local));
                         if (await adapter.save()===false) throw new Error('save declined');
                     } catch {
-                        if (message.swipe_id===swipe && changes.every(([o,k,,after])=>o[k]===after)) {
-                            for (const [o,k,before] of changes) o[k]=before;
+                        rollbackFields(changes);
+                        if (message.swipe_id===swipe && message.mes===changes[0][2]) {
                             paint(previous);
                             const body=row.querySelector('.mes_text');
                             if (body?.isConnected && !current() && adapter.chat()?.[row.getAttribute('mesid')]===message) adapter.redraw(row);
                         }
                         warn('没能确认保存，请检查这一楼后重试。');
                     } finally {
-                        pendingSaves.delete(message);
+                        release();
                     }
                 }
             };
