@@ -90,8 +90,9 @@ export function directDisplay(text,{scene,play,streaming,fold,autoFold}) {
         if (kind==='aside' && raw.includes('\x60')) continue;
         if (!metBoundary && (kind==='scene' || kind==='critique') && fold && autoFold) {
             const before=text.slice(0,start);
-            if (before.trim() && !/[<>]|\x60|~~~/.test(before)) {
-                output+=foldMarkup(before)+'\n\n';
+            const cleaned=before.replace(/<\/(?:yuwen|think|thinking|reasoning)\s*>/gi,'');
+            if (cleaned.trim() && !/[<>]|\x60|~~~/.test(cleaned)) {
+                output+=foldMarkup(cleaned)+'\n\n';
                 cursor=start;
             }
         }

@@ -1,6 +1,6 @@
 import { connectMessageHost, captureMessage, currentMessage, writeMessages } from './message-writes.js?b=1.46.634';
 import { createRegexBridge, matches as ywDisplayRule, contextControls, bindContextControls, trimCustomContextMessages, normalizeCustomContextRules, stripCustomTagsOutsideProtected } from './regex-bridge.js?b=1.46.636';
-import { recoverOfficial, directDisplay, extraPage, bindExtraPages } from './presentation.js?b=1.46.628';
+import { recoverOfficial, directDisplay, extraPage, bindExtraPages } from './presentation.js?b=1.46.637';
 import { supported as isSupportedYwPanel, preparePanelStyles, decodeNativePayload, refreshPanelTypography, stopPanelTypography, buildNativeMountHtml, formatPanelBlocks, createPanelHost, mountNativePanels, releaseClosedPanels } from './native-panels.js?b=1.46.634';
 import { extension_settings } from "../../../extensions.js";
 import { canUseVertexSupportRequest, isLegacyVertexSupportModel, vertexSupportHealth, vertexSupportGenerate, loadVertexInstallers } from "./yuwen-vertex-ui.js?b=v1.46.634";
@@ -203,7 +203,7 @@ function ywEnsureSwipesFallback(message) {
 import { setTranslator } from "./locale-bridge.js?b=1.46.601";
 setTranslator(t);
 connectMessageHost(ST_Script);
-const PLUGIN_VERSION = '1.46.636';
+const PLUGIN_VERSION = '1.46.637';
 const { RegexProvider, runRegexScript } = ST_Regex;
 console.log("[余温工具箱] v" + PLUGIN_VERSION + " 已加载（中/英/韩；兼容 ST 1.13 起（1.13.0 / 1.13.5 / 1.14.0 / …/ 1.19 逐档实证可加载，见 W142）× 旧WebView；标签修复拆分 tag-fixer.js）");
 const extensionName = "kimi_reasoning_injector";
@@ -5449,12 +5449,12 @@ function ywLegacySlot(node,body){
     let style=node.previousElementSibling;
     if(style?.matches('p:empty'))style=style.previousElementSibling;
     if(!style?.matches('style') || yw_styles[tavernLib.sha256(style.textContent.replace(/\.mes_text /g,'').replace(/\s/g,''))]!==kind)style=null;
-    if(kind==='extra'||kind==='theater')return style&&!node.querySelector('iframe,button,form,input,script,details')?{node,kind,style}:undefined;
+    if(kind==='extra'||kind==='theater')return !node.querySelector('iframe,button,form,input,script,details')?{node,kind,style}:undefined;
     const ta=node.querySelector('textarea#raw-data');
     if(ta && node.querySelectorAll('textarea').length===1 && !node.querySelector('iframe')){
         const fixed=node.cloneNode(true);
         fixed.querySelector('textarea').textContent='';
-        if(ywRawHashes[ywSignature(fixed.innerHTML)]===kind)return {kind,node,style,raw:ta.value};
+        if(ywRawHashes[ywSignature(fixed.innerHTML)]===kind || ta.style.display==='none')return {kind,node,style,raw:ta.value};
         return;
     }
 
@@ -5463,8 +5463,10 @@ function ywLegacySlot(node,body){
         [...node.children].some(x=>x!==head && x!==code.parentElement && !x.matches('br,p:empty')))return;
     const text=code.textContent;
     const m=/<textarea id="raw-data" style="display:\s*none;?">([\s\S]*?)<\/textarea>/i.exec(text);
-    if(!m || yw_pages[ywSignature(text.slice(0,m.index)+m[0].slice(0,m[0].indexOf('>')+1)+'</textarea>'+text.slice(m.index+m[0].length))]!==kind)return;
-    return {kind,node,style,raw:m[1]};
+    if(!m)return;
+    if(yw_pages[ywSignature(text.slice(0,m.index)+m[0].slice(0,m[0].indexOf('>')+1)+'</textarea>'+text.slice(m.index+m[0].length))]===kind || ywOldNames[kind])
+        return {kind,node,style,raw:m[1]};
+    return;
 }
 function ywRepairFloor(body,message,panels){
     if(scenePrintInstalled && !body.querySelector(ywOldSelector+','+ywRawSelector+',scene,center>h3')){
@@ -5533,7 +5535,7 @@ function ywRepairFloor(body,message,panels){
         const names=tags.length?tags.map(f=>f[1].toLowerCase()):[kind==='summary'?'zy':kind];
         const nodes=rawNodes.filter(n=>names.includes(n.localName) && !n.querySelector('script,button,iframe,details,pre,code,div,section') &&
             rawNodes.filter(x=>x.localName===n.localName).length===1);
-        if(!slot && !nodes.length && (scenePrintInstalled || body.querySelector(ywOldSelector)))return;
+        if(!slot && !nodes.length && (scenePrintInstalled || body.querySelector('details[id="'+kind+'-details"]')))return;
         if(!slot && nodes.length && tags.length)raw=fields(raw).filter(f=>nodes.some(n=>n.localName===f[1].toLowerCase())).map(f=>f[0]).join('\n');
         if(!add(kind,ywPanelMarkup(kind,raw,message)))return;
         payloads.set(kind,raw.trim());
@@ -6338,6 +6340,10 @@ function ywPanelMarkup(kind, raw, msg, page) {
 }
 const ywTemplateAt = new RegExp(chapterPattern.source,'y');
 function formatChapterIndex(text, context) {
+    if (settings.enabled && settings.chapterIndex && !ywPresetAwake && !context.isUser && !context.isSystem && !context.isReasoning && ywHasPairedTags(text)) {
+        ywPresetAwake = true;
+        queueMicrotask(() => { ywRegexBridge.sync(); syncYuwenStreamFold(); });
+    }
     if (!ywArtActive() || context.isUser || context.isSystem || context.isReasoning) return text;
     const msg = ST_Script.chat?.[context.messageId];
     if (msg?.is_user || msg?.is_system || isYwNonStoryMessage(msg)) return text;
@@ -6349,7 +6355,9 @@ function formatChapterIndex(text, context) {
     const official = native && ywOfficialPreset();
     return formatPanelBlocks(text, {
         native, official, streaming, template: ywTemplateAt,
-        known: sample => !!yw_templates[ywSignature(sample)],
+        known: sample => !!yw_templates[ywSignature(sample)] || (native && !sample.includes('data-custom-mod') &&
+            /<summary\b[^>]*>[\s\S]*?(?:弹幕·Danmaku|Next·推进|布告栏·Events|Summary·摘要)/i.test(sample) &&
+            /<textarea id="raw-data" style="display:\s*none;?"><\/textarea>/i.test(sample)),
         render: (kind, raw, page) => ywPanelMarkup(kind, raw, msg, page)
     });
 }
@@ -6707,6 +6715,10 @@ function ywSourceRules() {
 }
 let ywHeaderMemo;
 function ywRawPresentation(text,context) {
+    if (settings.enabled && settings.chapterIndex && !ywPresetAwake && !context.isUser && !context.isSystem && !context.isReasoning && ywHasPairedTags(text)) {
+        ywPresetAwake = true;
+        queueMicrotask(() => { ywRegexBridge.sync(); syncYuwenStreamFold(); });
+    }
     if (!ywDirectEnabled(context)) return text;
     if (text.includes('<style>') && (text.includes('ywcot') || text.includes('阿七')) && !readSceneBoundaryConfig()?.enabled)
         text=recoverOfficial(text,ywSourceRules(),tavernLib.sha256);
@@ -12678,22 +12690,37 @@ let stopYuwenStreamFold, ywStreamReset;
 // Resolve only on host preset transitions. A missing preset name is common during TT boot.
 let ywPresetAwake=true, ywLifeActive, ywViewportLife;
 function ywArtActive(){return !!(settings.enabled && settings.chapterIndex && ywPresetAwake);}
+const YW_PAIR_LEFT = /<\/?(?:Danmaku|small_theater_[12]|zy|yuwen)\b/i;
+const YW_PAIR_RIGHT = /<(?:scene|content|Events|todo|remind)\b/i;
+function ywHasPairedTags(text) {
+    return typeof text === 'string' && YW_PAIR_LEFT.test(text) && YW_PAIR_RIGHT.test(text);
+}
 function ywResolvePreset(){
     // An imported global template can be the only surviving preset signal.
     if(!extension_settings.disabledExtensions?.includes('regex') && ST_Regex.SCRIPT_TYPES?.GLOBAL!=null) {
         try {
             const list=ST_Regex.getScriptsByType?.(ST_Regex.SCRIPT_TYPES.GLOBAL,{allowedOnly:true});
-            if(list?.some(r=>ywDisplayRule(r,tavernLib.sha256)))return true;
+            if(list?.some(r=>ywDisplayRule(r,tavernLib.sha256) || (!r?.disabled && YW_OFFICIAL_REGEX_NAMES.includes(r?.scriptName))))return true;
         }catch{ /* During boot the host may not have loaded extension settings yet. */ }
     }
     const name=String(oai_settings?.preset_settings_openai || getCurrentPresetName() || '').trim();
     if(name.includes('余温'))return true;
     const scripts=oai_settings?.extensions?.regex_scripts;
-    if(Array.isArray(scripts)&&scripts.some(r=>ywDisplayRule(r,tavernLib.sha256) || r?.id==='69114fdc-b6fc-48d7-8864-ce9a132c8425'))return true;
-    const paired=t=>/<(?:Danmaku|small_theater_[12]|zy)\b/i.test(t)&&/<(?:scene|content|Events|todo|remind)\b/i.test(t);
-    return !!oai_settings?.prompts?.some?.(p=>p?.content && paired(p.content)) || !name &&
-        !!ST_Script.chat?.slice?.(-6)?.some?.(m=>acceptsEdition(m)&&paired(m.mes));
-
+    if(Array.isArray(scripts)&&scripts.some(r=>ywDisplayRule(r,tavernLib.sha256) || r?.id==='69114fdc-b6fc-48d7-8864-ce9a132c8425'
+        || YW_OFFICIAL_REGEX_NAMES.includes(r?.scriptName) || r?.scriptName==='防止4A错误匹配标签'))return true;
+    // Split-entry prompts are the norm in Yuwen & custom presets: match paired tags across the preset as a whole.
+    if(Array.isArray(oai_settings?.prompts)) {
+        let hasL=false, hasR=false;
+        for(const p of oai_settings.prompts) {
+            const c=p?.content;
+            if(typeof c!=='string' || !c) continue;
+            if(!hasL && YW_PAIR_LEFT.test(c)) hasL=true;
+            if(!hasR && YW_PAIR_RIGHT.test(c)) hasR=true;
+            if(hasL && hasR) return true;
+        }
+    }
+    // Require paired Yuwen tags in recent chat messages so non-Yuwen presets with lone generic tags stay dormant.
+    return !!ST_Script.chat?.slice?.(-6)?.some?.(m=>acceptsEdition(m)&&ywHasPairedTags(m.extra?.display_text ?? m.mes));
 }
 function ywUiOnly(css) {
     // Keep the original cascade in full mode. The compact sheet includes the
@@ -12808,7 +12835,7 @@ function ywBindLifecycle(chat){
     }
     connectChatObserver();
 }
-for(const type of new Set([event_types.OAI_PRESET_CHANGED_AFTER,event_types.PRESET_CHANGED,event_types.APP_READY].filter(Boolean)))
+for(const type of new Set([event_types.OAI_PRESET_CHANGED_AFTER,event_types.PRESET_CHANGED,event_types.CHAT_CHANGED,event_types.APP_READY].filter(Boolean)))
     eventSource.on(type,()=>queueMicrotask(ywRefreshLifecycle));
 
 function syncYuwenStreamFold() {
