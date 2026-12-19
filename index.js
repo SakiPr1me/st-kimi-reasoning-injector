@@ -203,7 +203,7 @@ function ywEnsureSwipesFallback(message) {
 import { setTranslator } from "./locale-bridge.js?b=1.46.601";
 setTranslator(t);
 connectMessageHost(ST_Script);
-const PLUGIN_VERSION = '1.46.649';
+const PLUGIN_VERSION = '1.46.650';
 const { RegexProvider, runRegexScript } = ST_Regex;
 console.log("[余温工具箱] v" + PLUGIN_VERSION + " 已加载（中/英/韩；兼容 ST 1.13 起（1.13.0 / 1.13.5 / 1.14.0 / …/ 1.19 逐档实证可加载，见 W142）× 旧WebView；标签修复拆分 tag-fixer.js）");
 const extensionName = "kimi_reasoning_injector";
@@ -3658,6 +3658,13 @@ function markContentParagraphs(html, context) {
         if (name && blocks.test(name)) {
             if (!closing && name === 'code' && !excluded.length) atStart = false;
             if (closing) {
+                // Showdown may put </ol> or </ul> after the enclosing fold's
+                // </div></details>. Close dangling lists with their own parent.
+                if ((name === 'div' || name === 'details') && excluded.at(-1) !== name) {
+                    let i = excluded.length - 1;
+                    while (i >= 0 && (excluded[i] === 'ol' || excluded[i] === 'ul')) i--;
+                    if (excluded[i] === name) excluded.length = i + 1;
+                }
                 if (excluded.at(-1) === name) excluded.pop();
                 if (!excluded.length && inStory && name !== 'code') atStart = true;
             } else if (!token.endsWith('/>')) excluded.push(name);
