@@ -203,7 +203,7 @@ function ywEnsureSwipesFallback(message) {
 import { setTranslator } from "./locale-bridge.js?b=1.46.601";
 setTranslator(t);
 connectMessageHost(ST_Script);
-const PLUGIN_VERSION = '1.46.648';
+const PLUGIN_VERSION = '1.46.649';
 const { RegexProvider, runRegexScript } = ST_Regex;
 console.log("[余温工具箱] v" + PLUGIN_VERSION + " 已加载（中/英/韩；兼容 ST 1.13 起（1.13.0 / 1.13.5 / 1.14.0 / …/ 1.19 逐档实证可加载，见 W142）× 旧WebView；标签修复拆分 tag-fixer.js）");
 const extensionName = "kimi_reasoning_injector";
@@ -3614,6 +3614,22 @@ function ywComposeScene(choice,title,verse,parts) {
 }
  
  
+// Carry the real closing boundary across Showdown paragraph splitting and DOM repair.
+function ywPinStoryEnd(text, context) {
+    if (!ywDirectEnabled(context) || power_user?.encode_tags || typeof text !== 'string' ||
+        !/<\/content\s*>/i.test(text) || !/<content(?=[\s>])/i.test(text)) return text;
+    const source = autoStopMaskMentions(text);
+    const tokens = /<!--[\s\S]*?(?:-->|$)|<(yuwen|think|thinking|thought|reasoning|ywcot|pre|code|script|style|textarea|template|details|extra|small_theater_[12])\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)|(?<!\\)<(\/?)content(?=[\s>])[^<>]*>/gi;
+    let depth = 0, end = 0;
+    for (const token of source.matchAll(tokens)) {
+        if (token[2] == null) continue;
+        if (!token[2]) depth++;
+        else if (depth && --depth === 0) end = token.index + token[0].length;
+    }
+    if (!end || depth || text.includes('data-yw-story-end=')) return text;
+    return text.slice(0,end) + '\n\n<div data-yw-story-end="1" hidden></div>\n\n' + text.slice(end);
+}
+
 function markContentParagraphs(html, context) {
     if (!settings.enabled || context.isUser || context.isSystem || context.isReasoning) return html;
     const message = ST_Script.chat?.[context.messageId];
@@ -5572,6 +5588,8 @@ function findLastStoryContentBlock(body, anchor, raw) {
     // and third-party image cards) up to the first hard module/footer/card boundary.
     // Only advance lastConfirmed on substantive prose (never on trailing standalone images),
     // while allowing <hr> scene breaks followed by inline illustration + continuation prose.
+    const pinned = pickLast(body.querySelectorAll('[data-yw-story-end="1"]'));
+    if (pinned) return pinned;
     const marked = pickLast(body.querySelectorAll('.yw-content-end,.custom-yw-content-end'));
     const start = marked || pickLast(body.querySelectorAll('content'));
     if (marked && marked.nextSibling === anchorTop && anchorTop) return marked;
@@ -6677,8 +6695,8 @@ function observeChapterNodes(records) {
                 const cl = node.classList;
                 if (cl && (cl.contains('yw-folio') || cl.contains('yw-stage') || (node.tagName === 'DETAILS' && cl.contains('yw-empty')))) continue;
                 const tag = node.tagName;
-                if (node.matches(ywRawSelector) || tag === 'CONTENT' || tag === 'BI' || tag === 'DETAILS' || tag === 'SUMMARY' || cl?.contains('yw-native-panel') || node.matches('.yw-volume,.custom-yw-volume,.yw-front,.custom-yw-front,.edit_textarea,#curEditTextarea,.reasoning_edit_textarea,.kimi-tag-diff') || cl?.contains('yw-content-end') || cl?.contains('custom-yw-content-end')
-                    || (node.firstElementChild && (node.querySelector('.yw-content-end,.custom-yw-content-end,content,bi') || node.querySelector(chapterSelector+','+ywRawSelector+','+ywOldSelector)))) {
+                if (node.matches(ywRawSelector) || node.hasAttribute('data-yw-story-end') || tag === 'CONTENT' || tag === 'BI' || tag === 'DETAILS' || tag === 'SUMMARY' || cl?.contains('yw-native-panel') || node.matches('.yw-volume,.custom-yw-volume,.yw-front,.custom-yw-front,.edit_textarea,#curEditTextarea,.reasoning_edit_textarea,.kimi-tag-diff') || cl?.contains('yw-content-end') || cl?.contains('custom-yw-content-end')
+                    || (node.firstElementChild && (node.querySelector('.yw-content-end,.custom-yw-content-end,content,bi,[data-yw-story-end]') || node.querySelector(chapterSelector+','+ywRawSelector+','+ywOldSelector)))) {
                     bodyDirty = true;
                     break;
                 }
@@ -7332,6 +7350,7 @@ function ywRegisterFormatter(formatter) {
         if(m && !ctx.isUser && !ctx.isSystem && !ctx.isReasoning)ywExecuted.set(m,m.swipe_id??0);
         return result;
     }, { stage: formatter.stage.AFTER_REGEX });
+    add(ywPinStoryEnd, { stage:formatter.stage.AFTER_REGEX, order: (formatter.order?.LATEST ?? 100) + 5 });
     if (formatter.stage.AFTER_MARKDOWN) add(markContentParagraphs, { stage: formatter.stage.AFTER_MARKDOWN });
     ywRegexBridge.bind({stage:formatter.stage,addHook:add});
     ywFormatters.add(formatter);
