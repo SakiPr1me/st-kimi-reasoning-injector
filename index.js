@@ -203,7 +203,7 @@ function ywEnsureSwipesFallback(message) {
 import { setTranslator } from "./locale-bridge.js?b=1.46.601";
 setTranslator(t);
 connectMessageHost(ST_Script);
-const PLUGIN_VERSION = '1.46.645';
+const PLUGIN_VERSION = '1.46.646';
 const { RegexProvider, runRegexScript } = ST_Regex;
 console.log("[余温工具箱] v" + PLUGIN_VERSION + " 已加载（中/英/韩；兼容 ST 1.13 起（1.13.0 / 1.13.5 / 1.14.0 / …/ 1.19 逐档实证可加载，见 W142）× 旧WebView；标签修复拆分 tag-fixer.js）");
 const extensionName = "kimi_reasoning_injector";
@@ -5335,8 +5335,9 @@ function emptyChapter(slot) {
     return panel;
 }
 const STORY_CONTENT_EXCLUDE = 'details.ywcot,details.custom-ywcot,.mes_reasoning,.mes_reasoning_details,pre,code';
-const STORY_HARD_BLOCK_SEL = '.yw-folio,.yw-stage,.yw-play-close-bar,.yw-end,.custom-yw-end,.yw-play,.custom-yw-play,.yw-empty,.yw-native-panel,.yw-scene,.custom-yw-scene,.yw-volume,.custom-yw-volume,.yw-front,.custom-yw-front,style,script,iframe,horae,horaeevent,pre,table,form,textarea,button,[data-custom-mod]';
-const STORY_HARD_INNER_SEL = '.yw-folio,.yw-stage,.yw-play-close-bar,.yw-end,.custom-yw-end,.yw-play,.custom-yw-play,.yw-empty,.yw-native-panel,details:not(.yw-critique):not(.custom-yw-critique),iframe,script,style,pre,table,form,input,select,textarea,[data-custom-mod]';
+const STORY_HARD_BLOCK_SEL = '.yw-folio,.yw-stage,.yw-play-close-bar,.yw-end,.custom-yw-end,.yw-play,.custom-yw-play,.yw-empty,.yw-native-panel,.yw-scene,.custom-yw-scene,.yw-volume,.custom-yw-volume,.yw-front,.custom-yw-front,footer,[role="contentinfo"],[role="banner"],style,script,iframe,horae,horaeevent,pre,table,form,textarea,button,[data-custom-mod]';
+const STORY_HARD_INNER_SEL = '.yw-folio,.yw-stage,.yw-play-close-bar,.yw-end,.custom-yw-end,.yw-play,.custom-yw-play,.yw-empty,.yw-native-panel,details:not(.yw-critique):not(.custom-yw-critique),footer,[role="contentinfo"],iframe,script,style,pre,table,form,input,select,textarea,[data-custom-mod]';
+const STORY_FOOTER_TOKEN_RE = /(?:^|[-_\s])(?:footer|banner|signature|copyright|credit|watermark|promo|sponsor|status|hud|disclaimer)(?:$|[-_\s])/i;
 const STORY_MEDIA_SEL = 'img,picture,figure,video,canvas';
 const STORY_PROSE_SEL = 'p,blockquote,h1,h2,h3,h4,h5,h6,ul,ol,content,.yw-aside,.custom-yw-aside,details.yw-critique,details.custom-yw-critique,span,em,strong,b,i,q,a';
 function findLastStoryContentBlock(body, anchor) {
@@ -5358,12 +5359,18 @@ function findLastStoryContentBlock(body, anchor) {
         return null;
     };
     const visibleTextLen = node => String(node?.textContent || '').replace(/[\s\u00a0\u200b-\u200d\ufeff]/g, '').length;
+    const isFooterLike = node => {
+        if (node.nodeType !== 1) return false;
+        const cls = typeof node.className === 'string' ? node.className : '';
+        const nid = typeof node.id === 'string' ? node.id : '';
+        return (!!cls && STORY_FOOTER_TOKEN_RE.test(cls)) || (!!nid && STORY_FOOTER_TOKEN_RE.test(nid));
+    };
     const isHardBoundary = node => {
         if (!node || node === anchor || node === anchorTop) return true;
         if (node.nodeType === 3 || node.nodeType === 8) return false;
         if (node.nodeType !== 1) return true;
         if (anchor && node.contains(anchor)) return true;
-        if (node.matches(STORY_HARD_BLOCK_SEL)) return true;
+        if (node.matches(STORY_HARD_BLOCK_SEL) || isFooterLike(node)) return true;
         if (node.matches('details') && !node.matches('details.yw-critique,details.custom-yw-critique')) return true;
         return !!node.querySelector(STORY_HARD_INNER_SEL);
     };
@@ -5387,7 +5394,9 @@ function findLastStoryContentBlock(body, anchor) {
         return visibleTextLen(node) > 0;
     };
     // Walk direct childNodes (including bare Text nodes, <br>, empty <p>, <p><img></p>, <figure>,
-    // and third-party image cards) up to the first hard module/card boundary.
+    // and third-party image cards) up to the first hard module/footer/card boundary.
+    // Only advance lastConfirmed on substantive prose (never on trailing standalone images),
+    // while allowing <hr> scene breaks followed by inline illustration + continuation prose.
     const marked = pickLast(body.querySelectorAll('.yw-content-end,.custom-yw-content-end'));
     if (marked) {
         let node = marked.nextSibling;
@@ -5406,8 +5415,6 @@ function findLastStoryContentBlock(body, anchor) {
             if (media) sawMedia = true;
             if (prose && sawMedia) {
                 sawProseAfterMedia = true;
-                lastConfirmed = node;
-            } else if (media && sawProseAfterMedia) {
                 lastConfirmed = node;
             }
             node = node.nextSibling;
@@ -5717,7 +5724,7 @@ function ywRepairFloor(body,message,panels){
     }
 
     if(rawNodes.length || !scenePrintInstalled)formatPanelBlocks(visible,{
-        native:true,official:true,streaming:false,template:null,known:()=>false,
+        native:true,official:ywOfficialPreset(),streaming:false,template:null,known:()=>false,
         render:(kind,raw)=>{recover(kind,raw);return '';}
     });
     if(missingScene || !scenePrintInstalled || old.some(x=>x.raw==null) || rawNodes.some(n=>ywPlayKinds.includes(n.localName))){
@@ -6988,11 +6995,20 @@ function ywDirectEnabled(context) {
     return !(message?.is_user || message?.is_system || isYwNonStoryMessage(message));
 }
 const YW_OFFICIAL_REGEX_NAMES = ['开幕场记美化','思维链隔离美化','弹幕美化','弹幕美化（折叠往期）','弹幕美化（展开）','推进+备忘录美化','选项+备忘录美化','世界支线美化','布告栏美化','摘要美化','文字小剧场美化','番外美化','HTML番外美化'];
+const YW_RULE_CONTENT_SIG = /(?:Danmaku|small_theater_[12]|ywcot|yw-end|yw-scene|yw-play|yuwen|danmaku-details|advance-details|events-details|summary-details|extra-details|theater-details|阿七|<scene\b|<Events\b|<todo\b|<remind\b|<zy\b|<extra\b)/i;
+const YW_THINK_CTX_RE = /<(?:scene|yuwen|danmaku|zy|small_theater_[12]|critique|todo|remind)\b/i;
+function ywRuleLooksYuwen(r, allowDisabled = false) {
+    if (!r || (!allowDisabled && r.disabled)) return false;
+    if (ywDisplayRule(r, tavernLib.sha256)) return true;
+    if (!YW_OFFICIAL_REGEX_NAMES.includes(r.scriptName)) return false;
+    return YW_RULE_CONTENT_SIG.test(String(r.findRegex || '')) || YW_RULE_CONTENT_SIG.test(String(r.replaceString || ''));
+}
+let ywPresetMatchedMeta = false;
 function ywOfficialPreset() {
-    if(ywPresetAwake) return true;
+    if (ywPresetMatchedMeta) return true;
     return String(oai_settings?.preset_settings_openai || getCurrentPresetName() || '').includes('余温') ||
-        !!oai_settings?.extensions?.regex_scripts?.some?.(r=>YW_OFFICIAL_REGEX_NAMES.includes(r?.scriptName)) ||
-        !!ywSourceRules().some(r=>YW_OFFICIAL_REGEX_NAMES.includes(r?.scriptName));
+        !!oai_settings?.extensions?.regex_scripts?.some?.(r=>ywRuleLooksYuwen(r, true)) ||
+        !!ywSourceRules().some(r=>ywRuleLooksYuwen(r, false));
 }
 function ywSourceRules() {
     if (extension_settings.disabledExtensions?.includes('regex')) return [];
@@ -7015,7 +7031,7 @@ function ywRawPresentation(text,context) {
     if (text.includes('<style>') && (text.includes('ywcot') || text.includes('阿七')) && !readSceneBoundaryConfig()?.enabled)
         text=recoverOfficial(text,ywSourceRules(),tavernLib.sha256);
     if (!/<(?:scene|critique|small_theater_[12]|extra|think|thinking|reasoning|yuwen|mutter)\b|阿七[：:]/i.test(text)) return text;
-    if (!ywOfficialPreset() && !/<(?:content|scene)\b/i.test(text) && !/<(?:Danmaku|zy|small_theater_[12]|critique|choice|Events|todo|remind)\b/i.test(text)) return text;
+    if (!ywOfficialPreset() && !YW_THINK_CTX_RE.test(text) && !/<Events\b/.test(text) && !ywHasPairedTags(text)) return text;
     const message=ST_Script.chat?.[context.messageId];
     const stream=ST_Script.streamingProcessor;
     // Only reuse an unchanged completed header before the first story.
@@ -13240,19 +13256,20 @@ function ywHasPairedTags(text) {
     return YW_PAIR_LEFT.test(raw) && YW_PAIR_RIGHT.test(raw) &&
         /<\/?(?:small_theater_[12]|zy|yuwen|scene|Events|todo|remind)\b/i.test(raw);
 }
-function ywResolvePreset(){
-    // An imported global template can be the only surviving preset signal.
+function ywResolvePresetMeta(){
+    // An imported global template can be the only surviving preset signal,
+    // but require either exact official digest or Yuwen content markers so a colliding third-party name does not hijack <think>.
     if(!extension_settings.disabledExtensions?.includes('regex') && ST_Regex.SCRIPT_TYPES?.GLOBAL!=null) {
         try {
             const list=ST_Regex.getScriptsByType?.(ST_Regex.SCRIPT_TYPES.GLOBAL,{allowedOnly:true});
-            if(list?.some(r=>ywDisplayRule(r,tavernLib.sha256) || (!r?.disabled && YW_OFFICIAL_REGEX_NAMES.includes(r?.scriptName))))return true;
+            if(list?.some(r=>ywRuleLooksYuwen(r,false)))return true;
         }catch{ /* During boot the host may not have loaded extension settings yet. */ }
     }
     const name=String(oai_settings?.preset_settings_openai || getCurrentPresetName() || '').trim();
     if(name.includes('余温'))return true;
     const scripts=oai_settings?.extensions?.regex_scripts;
-    if(Array.isArray(scripts)&&scripts.some(r=>ywDisplayRule(r,tavernLib.sha256) || r?.id==='69114fdc-b6fc-48d7-8864-ce9a132c8425'
-        || YW_OFFICIAL_REGEX_NAMES.includes(r?.scriptName) || r?.scriptName==='防止4A错误匹配标签'))return true;
+    if(Array.isArray(scripts)&&scripts.some(r=>ywRuleLooksYuwen(r, true) || r?.id==='69114fdc-b6fc-48d7-8864-ce9a132c8425'
+        || r?.scriptName==='防止4A错误匹配标签'))return true;
     // Split-entry prompts are the norm in Yuwen & custom presets: match paired tags across the preset as a whole.
     if(Array.isArray(oai_settings?.prompts)) {
         let hasL=false, hasR=false;
@@ -13264,6 +13281,11 @@ function ywResolvePreset(){
             if(hasL && hasR) return true;
         }
     }
+    return false;
+}
+function ywResolvePreset(){
+    ywPresetMatchedMeta = ywResolvePresetMeta();
+    if (ywPresetMatchedMeta) return true;
     // Require paired Yuwen tags in recent chat messages so non-Yuwen presets with lone generic tags stay dormant.
     return !!ST_Script.chat?.slice?.(-6)?.some?.(m=>acceptsEdition(m)&&ywHasPairedTags(m.extra?.display_text ?? m.mes));
 }
