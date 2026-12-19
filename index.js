@@ -203,7 +203,7 @@ function ywEnsureSwipesFallback(message) {
 import { setTranslator } from "./locale-bridge.js?b=1.46.601";
 setTranslator(t);
 connectMessageHost(ST_Script);
-const PLUGIN_VERSION = '1.46.646';
+const PLUGIN_VERSION = '1.46.647';
 const { RegexProvider, runRegexScript } = ST_Regex;
 console.log("[余温工具箱] v" + PLUGIN_VERSION + " 已加载（中/英/韩；兼容 ST 1.13 起（1.13.0 / 1.13.5 / 1.14.0 / …/ 1.19 逐档实证可加载，见 W142）× 旧WebView；标签修复拆分 tag-fixer.js）");
 const extensionName = "kimi_reasoning_injector";
@@ -312,6 +312,7 @@ const defaultSettings = {
     floatRouteBadge: true,            
     flamePauseOnCollapse: false,      
     clineRouteAlert: false,           
+    commandCodeHeadersEnabled: false,
     opencodeHeadersEnabled: false,    
     ocRelayUrl: '',                   
     ocRelayKey: '',                   
@@ -1726,6 +1727,85 @@ function upsertHeaderLine(headersYaml, key, value) {
     return out.join(NL);
 }
  
+// Command Code uses a conversation identifier, never the raw ST chat name.
+let ywCcTransientSalt;
+function ywCcNonce() {
+    return Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
+}
+function ywCcChatId(ctx) {
+    const chat = ctx?.chatId ?? ctx?.getCurrentChatId?.();
+    if (chat == null || chat === '') return ywCcNonce(); // No chat, e.g. a connection test.
+    const group = ctx.groupId;
+    const scope = group != null && group !== ''
+        ? ['group', String(group)]
+        : ['character', ctx.characters?.[ctx.characterId]?.avatar ?? ctx.characterId ?? null];
+    const key = 'yw_commandcode_salt_v1';
+    let salt;
+    try {
+        const store = ctx.accountStorage ?? localStorage;
+        salt = store.getItem(key);
+        if (!salt) {
+            salt = ywCcTransientSalt ??= ywCcNonce();
+            store.setItem(key, salt);
+        }
+    } catch { salt = ywCcTransientSalt ??= ywCcNonce(); }
+    return 'yw_' + tavernLib.sha256(JSON.stringify([salt, scope, String(chat)])).slice(0, 32);
+}
+function ywHeaderBase(value, manual = false) {
+    try {
+        const raw = String(value).trim();
+        if (!/^https?:\/\//i.test(raw) || /\s/.test(raw)) return '';
+        const u = new URL(raw);
+        if (!/^https?:$/.test(u.protocol) || u.username || u.password || (manual && (u.search || u.hash))) return '';
+        return u.origin + u.pathname.replace(/\/+$/, '');
+    } catch { return ''; }
+}
+function ywHeaderMatch(key, data) {
+    if (data?.chat_completion_source !== 'custom') return false;
+    const base = ywHeaderBase(data.custom_url);
+    if (!base) return false;
+    if (settings[key + 'Mode'] === 'manual') {
+        return String(settings[key + 'Bases'] || '').split('\n').some(line => ywHeaderBase(line, true) === base);
+    }
+    const url = new URL(base);
+    const host = url.hostname;
+    if (/(?:^|\.)(?:commandcode|opencode)\.ai\./i.test(host)) return false;
+    const cc = key === 'commandCode';
+    const brand = cc ? /command[-_.]?code/i : /open[-_.]?code/i;
+    return brand.test(host + url.pathname);
+}
+function ywHeaderTarget(data) {
+    if (!settings.enabled || data?.chat_completion_source !== 'custom') return '';
+    const oc = settings.opencodeHeadersEnabled && ywHeaderMatch('opencode', data);
+    const cc = settings.commandCodeHeadersEnabled && ywHeaderMatch('commandCode', data);
+    if (oc && cc) {
+        const manualOC = settings.opencodeMode === 'manual';
+        const manualCC = settings.commandCodeMode === 'manual';
+        if (manualCC === manualOC) return 'conflict';
+        return manualCC ? 'commandCode' : 'opencode';
+    }
+    return cc ? 'commandCode' : oc ? 'opencode' : '';
+}
+function injectProviderSession(data) {
+    try {
+        const target = ywHeaderTarget(data);
+        if (!target || target === 'conflict') return false;
+        const name = target === 'opencode' ? 'X-Opencode-Session' : 'CommandCode-Session-Id';
+        const raw = data.custom_include_headers ?? '';
+        if (typeof raw !== 'string') return false;
+        const headers = raw.trim() ? yaml.parse(raw) : {};
+        const maps = Array.isArray(headers) ? headers : [headers];
+        if (maps.some(m => !m || typeof m !== 'object' || Array.isArray(m) ||
+            Object.keys(m).some(k => k.toLowerCase() === name.toLowerCase()))) return false;
+        const id = target === 'opencode' ? opencodeSessionIdForChat() : ywCcChatId(window.SillyTavern?.getContext?.());
+        const entry = { [name]: id };
+        data.custom_include_headers = raw.trim()
+            ? yaml.stringify(Array.isArray(headers) ? [...headers, entry] : { ...headers, ...entry })
+            : name + ': ' + id;
+        return true;
+    } catch { return false; }
+}
+
 function opencodeSessionIdForChat() {
     const KEY = 'kimi_opencode_sessions';
     let map = {};
@@ -1739,32 +1819,78 @@ function opencodeSessionIdForChat() {
     }
     return map[cid];
 }
-function isOpencodeCustom(request) {
-    return request?.chat_completion_source === 'custom' && /opencode/i.test(String(request.custom_url ?? ''));
+function ywHeaderText() {
+    return ({
+        en: ['Session header','Auto','Custom URLs','One base URL per line. No keys or query parameters.','Invalid address. Changes not saved.','Matches current URL','No match','Both providers match. Adjust the URLs.','Matches the provider name in the host or path. Existing headers take priority.'],
+        ko: ['세션 헤더','자동 감지','주소 지정','한 줄에 기본 주소 하나만 입력하세요. 키와 쿼리 제외.','잘못된 주소입니다. 저장되지 않았습니다.','현재 주소 일치','일치하지 않음','두 공급자가 모두 일치합니다. 주소를 확인하세요.','호스트나 경로에서 공급자 이름을 찾습니다. 직접 설정한 헤더가 우선합니다.'],
+    })[settings.language] || ['请求标头','自动识别','指定地址','每行一个基础地址，不要填密钥或查询参数。','地址无效，仍使用上次保存的地址','当前地址匹配','当前地址未匹配','两个服务同时匹配，请调整地址','识别域名或路径里的服务名，同一聊天复用 ID。手填同名标头优先。'];
 }
-
- 
-function injectOpencodeHeaders(bodyObj) {
-    try {
-        if (!settings.opencodeHeadersEnabled || !isOpencodeCustom(bodyObj)) return false;
-        const sid = opencodeSessionIdForChat();
-        const inc = String(bodyObj.custom_include_headers || '');
-        const next = upsertHeaderLine(inc, 'X-Opencode-Session', sid);
-        if (next !== inc) { bodyObj.custom_include_headers = next; return true; }
-        return false;
-    } catch (e) { return false; }
+function ywHeaderCard(key) {
+    const words = ywHeaderText(), oc = key === 'opencode';
+    const title = (oc ? 'OpenCode' : 'Command Code') + ' ' + words[0];
+    const id = extensionName + '_' + key.toLowerCase() + '_headers';
+    const enabled = settings[key + 'HeadersEnabled'];
+    return `<div class="kimi-inject-opencode" data-yw-header="${key}">
+<label class="kimi-inject-opencode-toggle"><input type="checkbox" id="${id}" aria-label="${title}" ${enabled?'checked':''}/></label>
+<details class="kimi-fold kimi-inject-fold">
+<summary class="kimi-fold-head"><span class="kimi-inject-fold-title">${title}</span><i class="fa-solid fa-caret-right kimi-inject-caret" aria-hidden="true"></i></summary>
+<div class="yw-hdr-body">
+<div class="yw-hdr-options">${['auto','manual'].map((mode,i)=>`<button type="button" data-mode="${mode}">${words[i+1]}</button>`).join('')}</div>
+<div class="kimi-hint" data-hint></div>
+<textarea class="text_pole" rows="2" aria-label="${title} · ${words[2]}" placeholder="https://relay.example.com/v1" spellcheck="false" autocomplete="off"></textarea>
+<div class="kimi-hint" role="status" data-status></div>
+</div></details></div>`;
 }
- 
 function renderOpencodeSid() {
-    const el = document.getElementById(extensionName + '_opencode_sid');
-    if (el) el.textContent = settings.enabled && settings.opencodeHeadersEnabled && isOpencodeCustom(oai_settings)
-        ? t('opencodeSession') + opencodeSessionIdForChat() : '';
+    const words = ywHeaderText(), target = ywHeaderTarget(oai_settings);
+    for (const card of document.querySelectorAll('[data-yw-header]')) {
+        const key = card.dataset.ywHeader, manual = settings[key+'Mode']==='manual';
+        const area = card.querySelector('textarea');
+        area.hidden = !manual;
+        for (const button of card.querySelectorAll('[data-mode]'))
+            button.setAttribute('aria-pressed',String((button.dataset.mode==='manual')===manual));
+        card.querySelector('[data-hint]').textContent = words[manual ? 3 : 8];
+        const bad = manual && area.getAttribute('aria-invalid')==='true';
+        const label = card.querySelector('[data-status]');
+        label.textContent = bad ? words[4] : !settings.enabled || !settings[key+'HeadersEnabled'] ? '' :
+            target==='conflict' ? words[7] : target===key ? '✓ '+words[5] : words[6];
+        label.dataset.warn = String(bad || target==='conflict');
+    }
+}
+function bindHeaderCards(panel) {
+    for (const card of panel.querySelectorAll('[data-yw-header]')) {
+        const key = card.dataset.ywHeader, box = card.querySelector('input'), area = card.querySelector('textarea');
+        const update = () => { saveSettingsDebounced(); renderOpencodeSid(); };
+        box.onchange = () => {
+            settings[key+'HeadersEnabled'] = box.checked;
+            if (box.checked) card.querySelector('details').open = true;
+            update();
+        };
+        for (const button of card.querySelectorAll('[data-mode]')) button.onclick = () => {
+            settings[key+'Mode'] = button.dataset.mode;
+            update();
+            if (!area.hidden) area.focus();
+        };
+        area.value = settings[key+'Bases'] || '';
+        const readBases = () => {
+            const lines = area.value.split(/\r?\n/).map(line=>line.trim()).filter(Boolean);
+            return lines.map(line=>ywHeaderBase(line,true));
+        };
+        area.oninput = () => {
+            const bases = readBases();
+            area.setAttribute('aria-invalid',String(bases.includes('')));
+            renderOpencodeSid();
+        };
+        area.onchange = () => {
+            const bases = readBases();
+            if (bases.includes('')) return;
+            settings[key+'Bases'] = [...new Set(bases)].join('\n');
+            update();
+        };
+    }
+    renderOpencodeSid();
 }
 
- 
- 
- 
- 
 const CLINE_PROVIDERS = ['modal', 'fireworks', 'togetherai', 'baseten', 'nebius', 'digitalocean', 'moonshotai', 'morph', 'deepseek', 'sail-research'];  
 function getClineProviders() {
     const custom = (settings.clineCustomProviders || []).filter(x => x && String(x).trim());
@@ -2361,9 +2487,8 @@ function applyRequestInjections(bodyObj) {
          
         if (settings.enabled && injectRouteProbe(bodyObj)) changed = true;
          
-        if (settings.enabled && injectOpencodeHeaders(bodyObj)) changed = true;
+        if (injectProviderSession(bodyObj)) changed = true;
 
-         
         if (settings.enabled && msgs && settings.reasoningContent.trim() !== "") {
             const seed = applyCotByMode(seedResolved || buildSeed(settings.reasoningContent.trim()));
             if (injectSeed(msgs, seed)) changed = true;
@@ -3287,14 +3412,46 @@ const MUTTER_STOP_MODULES = new Set([
     'events', 'choice', 'danmaku', 'extra', 'small_theater_1', 'small_theater_2', 'todo', 'remind', 'status',
 ]);
 
-function stripMutter(text) {
+function ywBbiSlotsEnabled() {
+    if (extension_settings.disabledExtensions?.includes('regex')) return false;
+    const rules = extension_settings.regex;
+    return Array.isArray(rules) && rules.some(r => r?.id === 'bbi-image-tag-slot' && !r.disabled &&
+        r.markdownOnly && r.placement?.includes(2) && r.replaceString === '<div data-bbi-slot=""></div>');
+}
+
+// An unclosed display marker owns only the text up to the next plugin tag.
+// A paired block still owns its internal markup. Prompt filtering stays independent.
+const YW_MUTTER_DISPLAY_TAG = /(?<!\\)<(\/?)([\p{L}_][\p{L}\p{N}\p{M}_.:-]*)(?=[\s/>])(?:[^<>'"]|"[^"\r\n]*"|'[^'\r\n]*')*>/giu;
+function stripMutter(text, display = false) {
     if (typeof text !== 'string' || !/<mutter(?=[\s/>])/i.test(text)) return text;
     const masked = autoStopMaskMentions(text).replace(/<!--[\s\S]*?(?:-->|$)/g, part => part.replace(/[^\r\n]/g, ' '));
+    // BaiBai appends image tags after a possibly unclosed mutter. Preserve only
+    // empty display anchors for its renderer, without changing the prompt path.
+    const slots = display && /<bbi_image>/i.test(masked) && ywBbiSlotsEnabled()
+        ? masked.matchAll(/<bbi_image>[\s\S]+?<\/bbi_image>/gi) : null;
+    let slot = slots?.next().value, skipUntil = 0;
     let output = '', cursor = 0, inside = false;
-    for (const tag of masked.matchAll(MUTTER_TAG)) {
+    const ends = display ? masked.matchAll(/(?<!\\)<(\/?)mutter(?=[\s/>])[^<>]*>/gi) : null;
+    let next = ends?.next().value, paired = false, imageBody = false;
+    for (const tag of masked.matchAll(display ? YW_MUTTER_DISPLAY_TAG : MUTTER_TAG)) {
+        if (slot && tag.index >= slot.index) {
+            if (inside) output += '\n\n<div data-bbi-slot=""></div>\n\n';
+            const end = slot.index + slot[0].length;
+            slot = slots.next().value;
+            skipUntil = end;
+        }
+        if (tag.index < skipUntil) continue;
         const name = tag[2].toLowerCase();
         const isMutter = name === 'mutter';
         if (inside) {
+            if (display && !isMutter) {
+                // Never reveal a partial image prompt or a disabled renderer's payload.
+                if (name === 'bbi_image') {
+                    imageBody = !tag[1] && !tag[0].endsWith('/>');
+                    continue;
+                }
+                if (imageBody) continue;
+            }
             if (isMutter && tag[1]) {
                 cursor = tag.index + tag[0].length;
                 inside = false;
@@ -3302,12 +3459,17 @@ function stripMutter(text) {
             }
             // Allow inline HTML (<b>, <i>, <span>, etc.) inside <mutter>...</mutter>;
             // only break out of an unclosed <mutter> when hitting a real story/module tag.
-            if (!isMutter && !MUTTER_STOP_MODULES.has(name)) {
+            if (!isMutter && !MUTTER_STOP_MODULES.has(name) && (!display || paired || tag[1])) {
                 continue;
             }
             cursor = tag.index - (text.slice(cursor, tag.index).match(/\s*$/)?.[0].length ?? 0);
         }
         if (isMutter && !tag[1]) {
+            if (display) {
+                while (next && next.index <= tag.index) next = ends.next().value;
+                paired = !!next?.[1];
+                imageBody = false;
+            }
             output += text.slice(cursor, tag.index);
             cursor = tag.index + tag[0].length;
             inside = !/\/\s*>$/.test(tag[0]);
@@ -7158,7 +7320,7 @@ function installMutterFormatter() {
     formatter.addHook((text, context) => {
         if (!settings.enabled || context.isUser || context.isSystem || context.isReasoning
             || isYwNonStoryMessage(ST_Script.chat?.[context.messageId])) return text;
-        return settings.mutterHideDisplay ? stripMutter(text) : text;
+        return settings.mutterHideDisplay ? stripMutter(text, true) : text;
     }, { stage: formatter.stage.BEFORE_REGEX, order: formatter.order?.EARLY ?? 10 });
     mutterFormatterInstalled = true;
 }
@@ -7173,7 +7335,7 @@ function redrawMutterFloors() {
         if (!isAssistantMutterMessage(message) || id === ST_Script.streamingProcessor?.messageId
             || row.querySelector('#curEditTextarea, .yw-dbl-edit-input, .reasoning_edit_textarea, .kimi-tag-diff')) continue;
         const text = message.extra?.display_text ?? message.mes;
-        if (stripMutter(text) === text) continue;
+        if (stripMutter(text, true) === text) continue;
         ST_Script.updateMessageBlock?.(id, message);
         void eventSource.emit(event_types.CHARACTER_MESSAGE_RENDERED, id, 'yw-mutter-display');
     }
@@ -12627,7 +12789,7 @@ window.__ywDebug = {
     t,
      
     buildClineIncludeBody, applyClineProvider, CLINE_PROVIDERS, getClineProviders, updateClineMenuItem,
-    upsertHeaderLine, opencodeSessionIdForChat, injectOpencodeHeaders, renderOpencodeSid,
+    upsertHeaderLine, opencodeSessionIdForChat, injectOpencodeHeaders: injectProviderSession, renderOpencodeSid,
     normalizeCotInPreset, resetReasoningToDefault, healTruncatedPreset,
     setManualStopClicked: (v) => { manualStopClicked = !!v; },
      
@@ -16644,16 +16806,23 @@ ${poolEditorHtml('user', 'rand_user')}
 </section>
 </div>
 <div class="kimi-inner-card kimi-inject-folds">
-<div class="kimi-inject-opencode">
-<label class="kimi-inject-opencode-toggle">
-<input type="checkbox" id="${extensionName}_opencode_headers" aria-label="${t('opencodeLabel')}" ${settings.opencodeHeadersEnabled ? 'checked' : ''}/>
-</label>
-<details class="kimi-fold kimi-inject-fold">
-<summary class="kimi-fold-head"><span class="kimi-inject-fold-title">${t('opencodeLabel')}</span><i class="fa-solid fa-caret-right kimi-inject-caret" aria-hidden="true"></i></summary>
-<p class="kimi-hint">${t('opencodeHint')}</p>
-<div id="${extensionName}_opencode_sid" class="kimi-hint"></div>
-</details>
-</div>
+<style>
+.kimi-inject-folds [data-yw-header]{min-width:0;box-sizing:border-box;padding-inline-end:5px}
+[data-yw-header] details{min-width:0;max-width:100%;box-sizing:border-box}
+[data-yw-header] .kimi-fold-head{box-sizing:border-box;max-width:100%}
+[data-yw-header] .yw-hdr-body textarea[aria-invalid=true]{border-color:#df875d}
+[data-yw-header] .yw-hdr-body{display:grid;gap:8px;min-width:0;padding:6px 2px 8px}
+[data-yw-header] .yw-hdr-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px;padding:3px;border-radius:12px;background:color-mix(in srgb,currentColor 7%,transparent)}
+[data-yw-header] .yw-hdr-options button{font:inherit;font-size:.9em;line-height:1.3;font-weight:500;min-height:36px;cursor:pointer;border-radius:9px;color:inherit;border:1px solid transparent;background:none;padding:4px;overflow-wrap:anywhere}
+[data-yw-header] .yw-hdr-options button[aria-pressed=true]{font-weight:700;background:color-mix(in srgb,#bb9857 20%,transparent);border-color:#bb985790}
+[data-yw-header] .yw-hdr-body .kimi-hint{margin:0;line-height:1.55;font-size:.84em;overflow-wrap:anywhere}
+[data-yw-header] .yw-hdr-body textarea{width:100%;box-sizing:border-box;margin:0;resize:vertical;font-size:14px;padding:8px;border-radius:9px}
+[data-yw-header] textarea[hidden],[data-yw-header] [data-status]:empty{display:none!important}
+[data-yw-header] [data-warn=true]{color:#df875d}
+</style>
+${ywHeaderCard('opencode')}
+${ywHeaderCard('commandCode')}
+
 <details class="kimi-fold kimi-inject-fold" id="${extensionName}_oc_fold"${foldIsOpen('oc', false) ? ' open' : ''}>
 <summary class="kimi-fold-head"><span class="kimi-inject-fold-title">${ocr('title')}</span><i class="fa-solid fa-caret-right kimi-inject-caret" aria-hidden="true"></i></summary>
 <p class="kimi-hint" style="margin:0 0 4px;font-size:.8em;line-height:1.35">${ocr('geminiNote')}</p>
@@ -17605,12 +17774,7 @@ ${(settings.clinePriority && settings.clinePriority.length ? settings.clinePrior
         saveSettingsDebounced();
     });
      
-    $("#" + extensionName + "_opencode_headers").on("change", function () {
-        settings.opencodeHeadersEnabled = $(this).is(":checked");
-        saveSettingsDebounced();
-        renderOpencodeSid();
-    });
-    renderOpencodeSid();
+    bindHeaderCards(panelScope.panel);
     panelScope.delegate('input change', '#custom_api_url_text, #chat_completion_source, #connection_profiles',
         () => panelScope.later(renderOpencodeSid, 80));
      
