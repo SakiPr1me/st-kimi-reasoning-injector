@@ -108,6 +108,7 @@ const verified = new WeakMap();
 function identify(rule,digest,includeDisabled=false) {
     if (!rule || (!includeDisabled && rule.disabled!==false) || rule.substituteRegex!==0 || rule.runOnEdit!==true ||
         !Array.isArray(rule.placement) || !Array.isArray(rule.trimStrings) ||
+        rule.trimStrings.length>0 || rule.placement.length>16 ||
         typeof rule.findRegex!=='string' || typeof rule.replaceString!=='string' ||
         typeof rule.scriptName!=='string' || typeof digest!=='function' ||
         typeof rule.markdownOnly!=='boolean' || typeof rule.promptOnly!=='boolean' ||
@@ -969,16 +970,19 @@ function ruleOverlay(deps,compatible,busy,tt){
             /\bgetRegexedString(?:BatchAsync)?\b/.test(l) && /\/extensions\/regex\/engine\.js/.test(l));
     }
     function project(input){
-        if(busy() || !enabled() || !Array.isArray(input) || !input.length || !execution())return input;
-        const pref=preference(),flags=pref.ywCleaning||{};
+        if(busy() || !enabled() || !Array.isArray(input) || !input.length)return input;
+        let hasOfficial=false;
         const plan=input.map(r=>{
             if(!r || typeof r.disabled!=='boolean')return;
             const type=identify(r,digest,true);
             if(!type)return;
+            hasOfficial=true;
             const key=styleKeys.get(r.scriptName);
             if(!key || !['style','bang'].includes(type))return {type};
             return {key,type};
         });
+        if(!hasOfficial || !execution())return input;
+        const pref=preference(),flags=pref.ywCleaning||{};
         // A custom/reordered or partial marker chain must never be completed by
         // forcing only some of its steps on. A user's OFF always wins.
         const complete=new Set();
