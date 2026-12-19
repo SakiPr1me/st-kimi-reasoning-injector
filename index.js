@@ -203,7 +203,7 @@ function ywEnsureSwipesFallback(message) {
 import { setTranslator } from "./locale-bridge.js?b=1.46.601";
 setTranslator(t);
 connectMessageHost(ST_Script);
-const PLUGIN_VERSION = '1.46.647';
+const PLUGIN_VERSION = '1.46.648';
 const { RegexProvider, runRegexScript } = ST_Regex;
 console.log("[余温工具箱] v" + PLUGIN_VERSION + " 已加载（中/英/韩；兼容 ST 1.13 起（1.13.0 / 1.13.5 / 1.14.0 / …/ 1.19 逐档实证可加载，见 W142）× 旧WebView；标签修复拆分 tag-fixer.js）");
 const extensionName = "kimi_reasoning_injector";
@@ -4218,6 +4218,19 @@ function ywTrailMarkup(theme) {
 const chapterKinds = ['danmaku', 'advance', 'events', 'summary'];
 const chapterSelector = 'details:is(.yw-end,.custom-yw-end,.yw-play,.custom-yw-play)';
 const chapterViews = new WeakMap();
+const ywLatestPanelTurn = new WeakMap();
+function ywNoteLatestPanel(id, message) {
+    const chat = ST_Script.chat;
+    const prev = ywLatestPanelTurn.get(chat);
+    if (prev?.message === message && prev.id === id) return;
+    ywLatestPanelTurn.set(chat,{id,message});
+    if (!prev || prev.id >= id || chat[prev.id] !== prev.message) return;
+    const row = document.querySelector('#chat .mes[mesid="'+prev.id+'"]');
+    if (row && ywIsFloorEditing(row,prev.id)) return;
+    const view = chapterViews.get(row?.querySelector('.mes_text'));
+    if (view?.message === prev.message) view.collapseTurn();
+    else ywClosedTurns.add(prev.message);
+}
 let chapterSequence = 0;
 function composeOpening(choice, title, verse, parts) {
 
@@ -5502,7 +5515,7 @@ const STORY_HARD_INNER_SEL = '.yw-folio,.yw-stage,.yw-play-close-bar,.yw-end,.cu
 const STORY_FOOTER_TOKEN_RE = /(?:^|[-_\s])(?:footer|banner|signature|copyright|credit|watermark|promo|sponsor|status|hud|disclaimer)(?:$|[-_\s])/i;
 const STORY_MEDIA_SEL = 'img,picture,figure,video,canvas';
 const STORY_PROSE_SEL = 'p,blockquote,h1,h2,h3,h4,h5,h6,ul,ol,content,.yw-aside,.custom-yw-aside,details.yw-critique,details.custom-yw-critique,span,em,strong,b,i,q,a';
-function findLastStoryContentBlock(body, anchor) {
+function findLastStoryContentBlock(body, anchor, raw) {
     let anchorTop = null;
     if (anchor && body.contains(anchor)) {
         anchorTop = anchor;
@@ -5560,6 +5573,30 @@ function findLastStoryContentBlock(body, anchor) {
     // Only advance lastConfirmed on substantive prose (never on trailing standalone images),
     // while allowing <hr> scene breaks followed by inline illustration + continuation prose.
     const marked = pickLast(body.querySelectorAll('.yw-content-end,.custom-yw-content-end'));
+    const start = marked || pickLast(body.querySelectorAll('content'));
+    if (marked && marked.nextSibling === anchorTop && anchorTop) return marked;
+    // Markdown can close <content> at the paragraph break before bilingual dialogue.
+    // Trust the actual reply's final prose when it can be identified in the DOM.
+    const end = start && start.nextSibling && typeof raw === 'string'
+        ? raw.lastIndexOf('</content>') : -1;
+    if (end >= 0) {
+        const tail = raw.slice(Math.max(0,end-2048),end);
+        const normalize = value => value.replace(/<[^>]*>|&(?:nbsp|quot|amp|lt|gt);/gi,'').replace(/[^\p{L}\p{N}]/gu,'');
+        const suffix = normalize(tail.split(/<content\b[^>]*>/i).pop()).slice(-20);
+        if (suffix) {
+            let last = '';
+            for (let n=start; n; n=n.nextSibling) {
+                if (n!==start && n.nodeType===1 && n.matches('.yw-folio,.yw-stage,.yw-play-close-bar,.yw-empty,.yw-end,.custom-yw-end,.yw-play,.custom-yw-play')) {
+                    if (n===anchorTop && !n.hasAttribute('data-yw-leaf')) break;
+                    continue;
+                }
+                if (n!==start && isHardBoundary(n)) break;
+                if (n.nodeType!==1 && n.nodeType!==3) continue;
+                last = (last+normalize(n.textContent.slice(-512))).slice(-20);
+                if (last.endsWith(suffix)) return n;
+            }
+        }
+    }
     if (marked) {
         let node = marked.nextSibling;
         let sawMedia = false;
@@ -5583,7 +5620,7 @@ function findLastStoryContentBlock(body, anchor) {
         }
         return sawProseAfterMedia && lastConfirmed ? lastConfirmed : marked;
     }
-    const cur = pickLast(body.querySelectorAll('content'));
+    const cur = start;
     if (!cur) return null;
     let lastContent = cur;
     let node = cur.nextSibling;
@@ -5970,7 +6007,7 @@ function paintChapter(body, finished = false) {
         return;
     }
     const anchorPre = panels.find(panel => panel.querySelector(':scope > summary'));
-    const contentBlock = findLastStoryContentBlock(body, anchorPre);
+    const contentBlock = findLastStoryContentBlock(body, anchorPre, message.extra?.display_text ?? message.mes);
     const hasPairedContent = isStreamingMsg && !!contentBlock && hasPairedStoryContent(message.extra?.display_text ?? message.mes);
     if (isStreamingMsg && !panels.length && !hasPairedContent) { prior?.dispose(); ywEnsureEarlyHeadArt(body,message,stream,id); return; }
     const theme = chapterTheme(message);
@@ -6060,7 +6097,9 @@ function paintChapter(body, finished = false) {
     // Smart default open:
     // - If user disabled default-open in toolbox -> -1 (closed)
     // - Else: danmaku (0) first (even when advance also exists), otherwise advance (1) if present, else -1
-    const defaultSlot = settings.chapterDefaultOpen === false || ywClosedTurns.has(message)
+    const latest = message === newestEditionMessage();
+    if (latest) ywNoteLatestPanel(Number(id),message);
+    const defaultSlot = !latest || settings.chapterDefaultOpen === false || ywClosedTurns.has(message)
         ? -1
         : (realGroups.has(0) ? 0 : realGroups.has(1) ? 1 : -1);
     // An explicit user click (including closing to -1) survives repaints; before user interaction,
@@ -6638,8 +6677,8 @@ function observeChapterNodes(records) {
                 const cl = node.classList;
                 if (cl && (cl.contains('yw-folio') || cl.contains('yw-stage') || (node.tagName === 'DETAILS' && cl.contains('yw-empty')))) continue;
                 const tag = node.tagName;
-                if (node.matches(ywRawSelector) || tag === 'CONTENT' || tag === 'DETAILS' || tag === 'SUMMARY' || cl?.contains('yw-native-panel') || node.matches('.yw-volume,.custom-yw-volume,.yw-front,.custom-yw-front,.edit_textarea,#curEditTextarea,.reasoning_edit_textarea,.kimi-tag-diff') || cl?.contains('yw-content-end') || cl?.contains('custom-yw-content-end')
-                    || (node.firstElementChild && (node.querySelector('.yw-content-end,.custom-yw-content-end,content') || node.querySelector(chapterSelector+','+ywRawSelector+','+ywOldSelector)))) {
+                if (node.matches(ywRawSelector) || tag === 'CONTENT' || tag === 'BI' || tag === 'DETAILS' || tag === 'SUMMARY' || cl?.contains('yw-native-panel') || node.matches('.yw-volume,.custom-yw-volume,.yw-front,.custom-yw-front,.edit_textarea,#curEditTextarea,.reasoning_edit_textarea,.kimi-tag-diff') || cl?.contains('yw-content-end') || cl?.contains('custom-yw-content-end')
+                    || (node.firstElementChild && (node.querySelector('.yw-content-end,.custom-yw-content-end,content,bi') || node.querySelector(chapterSelector+','+ywRawSelector+','+ywOldSelector)))) {
                     bodyDirty = true;
                     break;
                 }
@@ -6922,6 +6961,7 @@ if(event_types.MESSAGE_SENT)eventSource.on(event_types.MESSAGE_SENT,id=>{
 if(event_types.CHAT_CHANGED)eventSource.on(event_types.CHAT_CHANGED,()=>{ywSentTurn=undefined;});
 if(event_types.MESSAGE_RECEIVED)eventSource.on(event_types.MESSAGE_RECEIVED,(id,type)=>{
     const sent=ywSentTurn,chat=ST_Script.chat,m=chat?.[id];
+    if (ywArtActive() && acceptsEdition(m) && m.mes?.trim() && m===newestEditionMessage()) ywNoteLatestPanel(Number(id),m);
     if(!sent || !ywArtActive() || Number(id)<=sent.at || !acceptsEdition(m) || !m.mes?.trim() ||
         ['swipe','continue','append','appendFinal','first_message','impersonate'].includes(type))return;
     ywSentTurn=undefined;
@@ -6929,7 +6969,7 @@ if(event_types.MESSAGE_RECEIVED)eventSource.on(event_types.MESSAGE_RECEIVED,(id,
     const row=document.querySelector('#chat .mes[mesid="'+sent.index+'"]');
     if(row?.querySelector('.edit_textarea,#curEditTextarea,.yw-dbl-edit-input,.kimi-tag-diff'))return;
     const view=chapterViews.get(row?.querySelector('.mes_text'));
-    if(view && view.message===sent.previous && view.swipe===sent.swipe)view.collapseTurn();
+    if(view && view.message===sent.previous && view.swipe===sent.swipe && !ywClosedTurns.has(sent.previous))view.collapseTurn();
     else if(!view)ywClosedTurns.add(sent.previous);
 });
 if (event_types.MESSAGE_RECEIVED) eventSource.on(event_types.MESSAGE_RECEIVED, id => {
