@@ -1,5 +1,5 @@
 import { connectMessageHost, captureMessage, currentMessage, writeMessages } from './message-writes.js?b=1.46.643';
-import { createRegexBridge, matches as ywDisplayRule, contextControls, bindContextControls, trimCustomContextMessages, normalizeCustomContextRules, stripCustomTagsOutsideProtected, shieldDisplayNotes } from './regex-bridge.js?b=1.46.651';
+import { createRegexBridge, matches as ywDisplayRule, contextControls, bindContextControls, trimCustomContextMessages, normalizeCustomContextRules, stripCustomTagsOutsideProtected, shieldDisplayNotes } from './regex-bridge.js?b=1.46.652';
 import { recoverOfficial, directDisplay, extraPage, bindExtraPages } from './presentation.js?b=1.46.637';
 import { supported as isSupportedYwPanel, preparePanelStyles, decodeNativePayload, refreshPanelTypography, stopPanelTypography, buildNativeMountHtml, formatPanelBlocks, createPanelHost, mountNativePanels, releaseClosedPanels } from './native-panels.js?b=1.46.643';
 import { extension_settings } from "../../../extensions.js";
@@ -203,7 +203,7 @@ function ywEnsureSwipesFallback(message) {
 import { setTranslator } from "./locale-bridge.js?b=1.46.601";
 setTranslator(t);
 connectMessageHost(ST_Script);
-const PLUGIN_VERSION = '1.46.651';
+const PLUGIN_VERSION = '1.46.652';
 const { RegexProvider, runRegexScript } = ST_Regex;
 console.log("[余温工具箱] v" + PLUGIN_VERSION + " 已加载（中/英/韩；兼容 ST 1.13 起（1.13.0 / 1.13.5 / 1.14.0 / …/ 1.19 逐档实证可加载，见 W142）× 旧WebView；标签修复拆分 tag-fixer.js）");
 const extensionName = "kimi_reasoning_injector";
@@ -7338,14 +7338,10 @@ function installScenePrint(){
 function ywRegisterFormatter(formatter) {
     if (!formatter?.stage?.BEFORE_REGEX || !formatter.stage.AFTER_REGEX || !formatter.addHook) {scenePrintInstalled=false;return;}
     if(ywFormatters.has(formatter)){scenePrintInstalled=true;return;}
-    // Each synchronous formatting call gets its own key (including nested renders).
-    // Keep the envelope for legacy fold rules. Restore as literal text only
-    // after display rules, panel extraction and story-end detection have run.
-    const notes=new Map();
-    // Reuse the key only after restoration. A stable prefix keeps the streaming
-    // scene cache hot, while reentrant rendering gets an independent slot.
+    // TT caches the post-regex string before AFTER_REGEX. Only equivalent
+    // reasoning may share a token. Batch formatting also crosses an await.
+    const pendingNotes=new WeakMap(), streamNotes=new WeakMap(), transientNotes=new Map();
     const noteNonce=()=>Array.from(crypto.getRandomValues(new Uint8Array(8)),b=>String.fromCharCode(0xE100+b)).join('');
-    let noteKey;
     // Keep example code opaque even when the host runs the classic templates.
     const protectedCode=new Map();
     // A partial registration has no unregister API in ST. Keep callbacks inert
@@ -7357,20 +7353,37 @@ function ywRegisterFormatter(formatter) {
             typeof text!=='string' || !/^\s*<(?:yuwen|think|thinking|reasoning)(?=[\s>])/i.test(text))return text;
         const msg=ST_Script.chat?.[ctx.messageId];
         if(msg?.is_user || msg?.is_system || isYwNonStoryMessage(msg) || !ywOfficialPreset())return text;
-        noteKey??=noteNonce();
-        let key=noteKey;
+        const stream=ST_Script.streamingProcessor;
+        const live=stream?.isFinished===false && Number(stream.messageId)===Number(ctx.messageId);
+        const old=live && streamNotes.get(stream);
+        let key=old?.key || noteNonce();
+        const notes=msg ? (pendingNotes.get(msg) || new Map()) : transientNotes;
         if(notes.has(key)||text.includes(key))key=noteNonce();
         if(notes.has(key)||text.includes(key))return text;
         const chunks=[];
-        const safe=shieldDisplayNotes(text,key,chunks);
-        if(chunks.length){
-            notes.set(key,chunks);
-            queueMicrotask(()=>{if(notes.get(key)===chunks)notes.delete(key);});
+        let safe=shieldDisplayNotes(text,key,chunks);
+        if(!chunks.length)return safe;
+        if(old && old.key===key && (old.parts.length!==chunks.length || chunks.some((part,i)=>part!==old.parts[i]))){
+            const next=noteNonce();
+            if(notes.has(next)||text.includes(next)||next===key)return text;
+            safe=safe.replaceAll(key,next);
+            key=next;
         }
+        if(live){
+            streamNotes.set(stream,{key,parts:chunks});
+        }
+        if(msg)pendingNotes.set(msg,notes);
+        // Only abandoned renders (e.g. a rule removing the entire fold) leave
+        // entries behind. Bound them per message without pinning chat history.
+        if(notes.size>=8)notes.delete(notes.keys().next().value);
+        notes.set(key,chunks);
+        if(!msg || live)queueMicrotask(()=>{if(notes.get(key)===chunks)notes.delete(key);});
         return safe;
     },{stage:formatter.stage.BEFORE_REGEX,order:4});
-    add(text=>{
-        if(!notes.size)return text;
+    add((text,ctx)=>{
+        const msg=ST_Script.chat?.[ctx.messageId];
+        const notes=msg ? pendingNotes.get(msg) : transientNotes;
+        if(!notes?.size)return text;
         let used;
         const result=text.replace(/([\uE100-\uE1FF]{8})([\u{F0000}-\u{FFFFF}])\uE004/gu,(token,key,slot)=>{
             const n=slot.codePointAt(0)-0xF0000;
