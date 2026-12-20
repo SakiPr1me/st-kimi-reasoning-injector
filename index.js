@@ -1,5 +1,5 @@
 import { connectMessageHost, captureMessage, currentMessage, writeMessages } from './message-writes.js?b=1.46.643';
-import { createRegexBridge, matches as ywDisplayRule, contextControls, bindContextControls, trimCustomContextMessages, normalizeCustomContextRules, stripCustomTagsOutsideProtected } from './regex-bridge.js?b=1.46.644';
+import { createRegexBridge, matches as ywDisplayRule, contextControls, bindContextControls, trimCustomContextMessages, normalizeCustomContextRules, stripCustomTagsOutsideProtected, shieldDisplayNotes } from './regex-bridge.js?b=1.46.651';
 import { recoverOfficial, directDisplay, extraPage, bindExtraPages } from './presentation.js?b=1.46.637';
 import { supported as isSupportedYwPanel, preparePanelStyles, decodeNativePayload, refreshPanelTypography, stopPanelTypography, buildNativeMountHtml, formatPanelBlocks, createPanelHost, mountNativePanels, releaseClosedPanels } from './native-panels.js?b=1.46.643';
 import { extension_settings } from "../../../extensions.js";
@@ -203,7 +203,7 @@ function ywEnsureSwipesFallback(message) {
 import { setTranslator } from "./locale-bridge.js?b=1.46.601";
 setTranslator(t);
 connectMessageHost(ST_Script);
-const PLUGIN_VERSION = '1.46.650';
+const PLUGIN_VERSION = '1.46.651';
 const { RegexProvider, runRegexScript } = ST_Regex;
 console.log("[余温工具箱] v" + PLUGIN_VERSION + " 已加载（中/英/韩；兼容 ST 1.13 起（1.13.0 / 1.13.5 / 1.14.0 / …/ 1.19 逐档实证可加载，见 W142）× 旧WebView；标签修复拆分 tag-fixer.js）");
 const extensionName = "kimi_reasoning_injector";
@@ -3645,6 +3645,9 @@ function markContentParagraphs(html, context) {
     let inStory = !hasContentTag;
     let atStart = inStory;
     const skipPrefixRe = /^(?:[ \t\r\n]|<(?:q|strong|b|em|i|span|font|small|big)\b[^>]*>)*(?:　|&nbsp;|\u00a0|阿七[：:])/i;
+    // Look through inline controls without inserting anything between a
+    // checkbox and its sibling text. Both language states share one indent.
+    const labelPrefix = /(?:[ \t\r\n]|<!--[\s\S]*?-->|<style\b[^>]*>[\s\S]*?<\/style\s*>|<(?:input|q|strong|b|em|i|span|font|small|big|mark|a|u|s|del|ruby)\b(?:[^<>"']|"[^"]*"|'[^']*')*>)*/iy;
     const indentInternalLines = (text, startFrom = 0) => {
         if (!text.includes('\n')) return text;
         const head = text.slice(0, startFrom);
@@ -3666,7 +3669,7 @@ function markContentParagraphs(html, context) {
                     if (excluded[i] === name) excluded.length = i + 1;
                 }
                 if (excluded.at(-1) === name) excluded.pop();
-                if (!excluded.length && inStory && name !== 'code') atStart = true;
+                if (!excluded.length && inStory && name !== 'code' && name !== 'style' && name !== 'script') atStart = true;
             } else if (!token.endsWith('/>')) excluded.push(name);
             return token;
         }
@@ -3686,7 +3689,8 @@ function markContentParagraphs(html, context) {
         }
         if (!name) {
             if (!token.trim()) {
-                if (token.includes('\n')) atStart = true;
+                if (/[　\u00a0]/.test(token.slice(token.lastIndexOf('\n') + 1))) atStart = false;
+                else if (token.includes('\n')) atStart = true;
                 return token;
             }
             const endsWithNewline = /\r?\n[ \t]*$/.test(token);
@@ -3706,6 +3710,15 @@ function markContentParagraphs(html, context) {
             return out;
         }
         if (!atStart || closing) return token;
+        if (name === 'input' && /\s(?:hidden(?=[\s=>/])|type\s*=\s*["']?hidden\b|style\s*=\s*["'][^"']*\bdisplay\s*:\s*none\b)/i.test(token)) return token;
+        if (name === 'label') {
+            labelPrefix.lastIndex = offset + token.length;
+            if (!labelPrefix.test(html)) return token;
+            const i = labelPrefix.lastIndex;
+            if (i >= html.length || html[i] === '<') return token;
+            atStart = false;
+            return skipPrefixRe.test(html.slice(i, i + 32)) ? token : marker + token;
+        }
         if (/^(?:img|video|audio|canvas|object|embed|input)$/.test(name)) { atStart = false; return token; }
         if (!/^(?:q|strong|b|em|i|a|span|ruby|del|s|u|mark|font|small|big)$/.test(name)) return token;
         atStart = false;
@@ -7325,12 +7338,50 @@ function installScenePrint(){
 function ywRegisterFormatter(formatter) {
     if (!formatter?.stage?.BEFORE_REGEX || !formatter.stage.AFTER_REGEX || !formatter.addHook) {scenePrintInstalled=false;return;}
     if(ywFormatters.has(formatter)){scenePrintInstalled=true;return;}
+    // Each synchronous formatting call gets its own key (including nested renders).
+    // Keep the envelope for legacy fold rules. Restore as literal text only
+    // after display rules, panel extraction and story-end detection have run.
+    const notes=new Map();
+    // Reuse the key only after restoration. A stable prefix keeps the streaming
+    // scene cache hot, while reentrant rendering gets an independent slot.
+    const noteNonce=()=>Array.from(crypto.getRandomValues(new Uint8Array(8)),b=>String.fromCharCode(0xE100+b)).join('');
+    let noteKey;
     // Keep example code opaque even when the host runs the classic templates.
     const protectedCode=new Map();
     // A partial registration has no unregister API in ST. Keep callbacks inert
     // until the whole formatter (including the bridge) has been installed.
     const add=(fn,opts)=>formatter.addHook((text,ctx)=>
         ywFormatters.has(formatter) ? fn(text,ctx) : text,opts);
+    add((text,ctx)=>{
+        if(!settings.enabled || ctx.isUser || ctx.isSystem || ctx.isReasoning ||
+            typeof text!=='string' || !/^\s*<(?:yuwen|think|thinking|reasoning)(?=[\s>])/i.test(text))return text;
+        const msg=ST_Script.chat?.[ctx.messageId];
+        if(msg?.is_user || msg?.is_system || isYwNonStoryMessage(msg) || !ywOfficialPreset())return text;
+        noteKey??=noteNonce();
+        let key=noteKey;
+        if(notes.has(key)||text.includes(key))key=noteNonce();
+        if(notes.has(key)||text.includes(key))return text;
+        const chunks=[];
+        const safe=shieldDisplayNotes(text,key,chunks);
+        if(chunks.length){
+            notes.set(key,chunks);
+            queueMicrotask(()=>{if(notes.get(key)===chunks)notes.delete(key);});
+        }
+        return safe;
+    },{stage:formatter.stage.BEFORE_REGEX,order:4});
+    add(text=>{
+        if(!notes.size)return text;
+        let used;
+        const result=text.replace(/([\uE100-\uE1FF]{8})([\u{F0000}-\u{FFFFF}])\uE004/gu,(token,key,slot)=>{
+            const n=slot.codePointAt(0)-0xF0000;
+            const parts=notes.get(key);
+            if(!parts || !Object.hasOwn(parts,n))return token;
+            used=key;
+            return parts[n].replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+        });
+        if(used)notes.delete(used);
+        return result;
+    },{stage:formatter.stage.AFTER_REGEX,order:9998});
     add((text,ctx)=>{
         if(!ywDirectEnabled(ctx)||!/[\x60~]/.test(text)||!/<(?:choice|Danmaku|Events|zy|scene|extra)\b/i.test(text))return text;
         const chunks=[];

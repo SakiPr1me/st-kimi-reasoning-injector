@@ -554,6 +554,42 @@ function scanProtectedThinking(text, lexicalRanges) {
     return mergeRanges([], ranges);
 }
 
+// Only consecutive leading reasoning envelopes are eligible. Never consume
+// a story or card just because it quotes a thinking tag further down.
+export function shieldDisplayNotes(text,key,chunks) {
+    const lexical=scanLexicalProtected(text);
+    const spans=scanProtectedThinking(text,lexical).sort((a,b)=>a[0]-b[0] || b[1]-a[1]);
+    let cursor=0,out='',edge=0;
+    for(const [start,end] of spans){
+        if(start<edge)continue;
+        if(text.slice(edge,start).trim())break;
+        const block=text.slice(start,end);
+        const open=/^<(yuwen|think|thinking|reasoning)(?=[\s>])(?:[^<>'"]|"[^"\r\n]*"|'[^'\r\n]*')*>/i.exec(block);
+        if(!open)break;
+        const close=new RegExp('</'+open[1]+'\\s*>$','i').exec(block);
+        let stop=close?start+close.index:end;
+        if(!close){
+            // An unfinished stream may already contain the real story.
+            const boundary=/<(?:scene|content)(?=[\s>])/ig;
+            boundary.lastIndex=start+open[0].length;
+            let m,i=0;
+            while((m=boundary.exec(text))){
+                i=advanceRangeIndex(lexical,i,m.index);
+                if(!insideProtected(lexical,i,m.index)){stop=m.index;break;}
+            }
+        }
+        const from=start+open[0].length;
+        if(stop>from){
+            out+=text.slice(cursor,from)+key+String.fromCodePoint(0xF0000+chunks.length)+'\uE004';
+            chunks.push(text.slice(from,stop));
+            cursor=stop;
+        }
+        edge=end;
+        if(!close)break;
+    }
+    return cursor?out+text.slice(cursor):text;
+}
+
 // Scan core story/thinking barrier positions outside lexical ranges so malformed custom tags
 // can NEVER swallow <content>, <scene>, or thinking blocks.
 function scanCoreBarrierPositions(text, lexicalRanges) {
