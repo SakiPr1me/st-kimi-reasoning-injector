@@ -856,7 +856,9 @@ function collectDynamicTagSet(maskedBody, baseTree, ctx) {
 		const knownByHistory = recentPaired.has(low) || COMMON_AI_STRUCTURAL_TAGS.has(low);
 		// Include if known by recent chat / common RP tags, OR clearly structural (line-bound) & unbalanced, OR paired single-block structural tag
 		if (knownByHistory || (unbalanced && rec.lineBound) || (rec.open === 1 && rec.close === 1 && rec.lineBound)) {
-			addDynamic(rec.canon, true);
+			// Paired history proves the tag exists, not that it closes its parent.
+			// Let inferred custom tags nest. Keep mutual exclusion for known modules.
+			addDynamic(rec.canon, COMMON_AI_STRUCTURAL_TAGS.has(low));
 		}
 	}
 
