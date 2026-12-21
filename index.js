@@ -203,7 +203,7 @@ function ywEnsureSwipesFallback(message) {
 import { setTranslator } from "./locale-bridge.js?b=1.46.601";
 setTranslator(t);
 connectMessageHost(ST_Script);
-const PLUGIN_VERSION = '1.46.653';
+const PLUGIN_VERSION = '1.46.654';
 const { RegexProvider, runRegexScript } = ST_Regex;
 console.log("[余温工具箱] v" + PLUGIN_VERSION + " 已加载（中/英/韩；兼容 ST 1.13 起（1.13.0 / 1.13.5 / 1.14.0 / …/ 1.19 逐档实证可加载，见 W142）× 旧WebView；标签修复拆分 tag-fixer.js）");
 const extensionName = "kimi_reasoning_injector";
@@ -3535,12 +3535,12 @@ function wrapSceneEpigraph(raw) {
     const core = cleaned.replace(/^「+|」+$/g, '').trim();
     return core ? '「' + core + '」' : '';
 }
-function wrapTitleFirstChar(raw) {
+function wrapTitleFirstChar(raw, theme) {
     const s = String(raw ?? '');
     const trimmed = s.trim();
     if (!trimmed || trimmed.includes('yw-init-char')) return s;
     const chars = Array.from(trimmed);
-    return '<span class="yw-init-char">' + chars[0] + '</span>' + chars.slice(1).join('');
+    return '<span class="yw-init-char" style="--yw-gilt:' + theme.gold + '">' + chars[0] + '</span>' + chars.slice(1).join('');
 }
 function formatScenePrint(text, context) {
     if (!ywArtActive() || !text.includes('<center><h3>'))return text;
@@ -3576,10 +3576,11 @@ function ywComposeScene(choice,title,verse,parts) {
     if (choice.startsWith('folio-')) {
         return composeOpening(choice, title, lines, parts);
     }
-    const front = 'yw-front yw-front-' + editionScenes.get(choice).theme.id.slice(8) + ' ';
+    const theme = editionScenes.get(choice).theme;
+    const front = 'yw-front yw-front-' + theme.id.slice(8) + ' ';
     const film = style === 'film';
     const info = film ? place + sky : date + time + place + sky;
-    const titleText = field('title', wrapTitleFirstChar(title));
+    const titleText = field('title', wrapTitleFirstChar(title, theme));
     const epigraph = field('verse', lines);
      
     if (['press', 'range', 'lyric', 'frame', 'tide', 'atlas', 'bamboo', 'vinyl', 'post',
@@ -4273,7 +4274,7 @@ function composeOpening(choice, title, verse, parts) {
     const theme = chapterPictures.get(choice.slice(6));
     const span = (name, value) => value.trim() ? '<span class="yw-o-' + name + '">' + value.trim() + '</span>' : '';
     const [date,time,place,sky] = parts.map((value, i) => span(['date','time','place','sky'][i],value));
-    const titleBlock = span('title', wrapTitleFirstChar(title));
+    const titleBlock = span('title', wrapTitleFirstChar(title, theme));
     const poem = span('verse', verse);
     const when = span('when', date + time);
     const where = span('where', place + sky);
