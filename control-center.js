@@ -2379,7 +2379,7 @@ export function createControlCenter(options) {
     }
 
     function onViewportChange() {
-        if (state.drag) return;
+        if (!state.open || state.drag) return;
         syncViewport();
         applyPanelPosition();
         emitPanelGeometry();

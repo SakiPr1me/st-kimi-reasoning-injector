@@ -870,7 +870,10 @@ function syncTypography() {
     if (chat.style.getPropertyValue('--yw-panel-size')!==size) chat.style.setProperty('--yw-panel-size',size);
 }
 export function refreshPanelTypography() {
-    if (hasTypography && !refreshFrame) refreshFrame=requestAnimationFrame(syncTypography);
+    if (hasTypography && !refreshFrame) refreshFrame=requestAnimationFrame(() => {
+        if (document.documentElement.style.position === 'fixed') refreshFrame=requestAnimationFrame(syncTypography);
+        else syncTypography();
+    });
 }
 let typographyObserver;
 export function stopPanelTypography(){
@@ -882,7 +885,7 @@ export function stopPanelTypography(){
 function initTypography() {
     if (hasTypography) return;
     hasTypography=true;
-    syncTypography();
+    refreshPanelTypography();
     const observer=typographyObserver=new MutationObserver(refreshPanelTypography);
     for (const node of [document.body,document.documentElement]) {
         observer.observe(node,{attributes:true,attributeFilter:['style','class']});

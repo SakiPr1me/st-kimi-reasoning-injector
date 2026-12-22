@@ -1,9 +1,9 @@
-import { healthMarkup, bindHealth, measureStart, measureEnd } from './health.js?b=1.46.655';
+import { healthMarkup, bindHealth, measureStart, measureEnd } from './health.js?b=1.46.656';
 import * as ywHostExtensions from '../../../extensions.js';
 import { connectMessageHost, captureMessage, currentMessage, writeMessages } from './message-writes.js?b=1.46.643';
 import { createRegexBridge, matches as ywDisplayRule, contextControls, bindContextControls, trimCustomContextMessages, normalizeCustomContextRules, stripCustomTagsOutsideProtected, shieldDisplayNotes } from './regex-bridge.js?b=1.46.653';
 import { recoverOfficial, directDisplay, extraPage, bindExtraPages } from './presentation.js?b=1.46.637';
-import { supported as isSupportedYwPanel, preparePanelStyles, decodeNativePayload, refreshPanelTypography, stopPanelTypography, buildNativeMountHtml, formatPanelBlocks, createPanelHost, mountNativePanels, releaseClosedPanels } from './native-panels.js?b=1.46.643';
+import { supported as isSupportedYwPanel, preparePanelStyles, decodeNativePayload, refreshPanelTypography, stopPanelTypography, buildNativeMountHtml, formatPanelBlocks, createPanelHost, mountNativePanels, releaseClosedPanels } from './native-panels.js?b=1.46.656';
 import { extension_settings } from "../../../extensions.js";
 import { canUseVertexSupportRequest, isLegacyVertexSupportModel, vertexSupportHealth, vertexSupportGenerate, loadVertexInstallers } from "./yuwen-vertex-ui.js?b=v1.46.634";
 import { saveSettings, saveSettingsDebounced, substituteParams, eventSource, event_types, messageFormatting, stopGeneration, Generate, getRequestHeaders, is_send_press, saveChatConditional, appendMediaToMessage, addCopyToCodeBlocks, extractMessageBias, removeMacros, showSwipeButtons } from "../../../../script.js";
@@ -35,7 +35,7 @@ import { injectRouteProbe, inspectResponse as inspectRouteResponse } from "./rou
 import { createRerollGuard } from "./reroll-guard.js";  
 import { createRerollStatusBar, shortRerollReason } from './reroll-status-bar.js?b=1.46.518';
 import { createVertexRegionRetry, isVertexRegionRetryError, isVertexErrorNotice, ttVertexPvpStatus, vertexRetryRequest, vertexFixedRegion, VERTEX_RETRY_LOCATIONS, VERTEX_RETRY_AUTO, VERTEX_MULTI_REGION_HEADER } from "./vertex-region-retry.js?b=v1.46.519";
-import { nsfwInit, buildInjection as nsfwBuildInjection, nsfwParse, nsfwApply, nsfwMountToMessage, nsfwReattachAll, nsfwChatId, nsfwList, nsfwEnsure, nsfwRemove, nsfwStaticText, nsfwApplyStatic, nsfwMarkMentions, nsfwAllFields, nsfwAddCustomField, nsfwDeleteCustomField, nsfwUpdateCustomField, nsfwSetFieldOverride, nsfwGetChar, nsfwFillDemo, nsfwDumpText, nsfwSaveSnap, nsfwRebuildFromChat, nsfwWrapBlocks, nsfwStripBlocks, nsfwPickForRequest, nsfwBuildSend, nsfwMountSender, nsfwShowSnapshot, nsfwStartObserver, nsfwStopObserver, nsfwClearSendOnce, nsfwInstallFormatterHook, nsfwChipsRender, nsfwRefreshSendUi, nsfwEnsureStyle, nsfwSetAutoSend, nsfwSetGuide, nsfwRewriteRequest, nsfwStripHistory, nsfwSetStat, nsfwSetStats, nsfwProfilesFromText, nsfwEditFloor, nsfwCompleteLatest, nsfwGuideSyncFromPreset, nsfwGuideAllows, NSFW_DEFAULT_RULES } from "./nsfw-panel.js?b=1.46.655";
+import { nsfwInit, buildInjection as nsfwBuildInjection, nsfwParse, nsfwApply, nsfwMountToMessage, nsfwReattachAll, nsfwChatId, nsfwList, nsfwEnsure, nsfwRemove, nsfwStaticText, nsfwApplyStatic, nsfwMarkMentions, nsfwAllFields, nsfwAddCustomField, nsfwDeleteCustomField, nsfwUpdateCustomField, nsfwSetFieldOverride, nsfwGetChar, nsfwFillDemo, nsfwDumpText, nsfwSaveSnap, nsfwRebuildFromChat, nsfwWrapBlocks, nsfwStripBlocks, nsfwPickForRequest, nsfwBuildSend, nsfwMountSender, nsfwShowSnapshot, nsfwStartObserver, nsfwStopObserver, nsfwClearSendOnce, nsfwInstallFormatterHook, nsfwChipsRender, nsfwRefreshSendUi, nsfwEnsureStyle, nsfwSetAutoSend, nsfwSetGuide, nsfwRewriteRequest, nsfwStripHistory, nsfwSetStat, nsfwSetStats, nsfwProfilesFromText, nsfwEditFloor, nsfwCompleteLatest, nsfwGuideSyncFromPreset, nsfwGuideAllows, NSFW_DEFAULT_RULES } from "./nsfw-panel.js?b=1.46.656";
 import { oai_settings } from "../../../openai.js";  
 import { createCustomModelManager } from './custom-models.js?b=1.46.619';
 import { createSchemeSwitcher } from './scheme-api.js?b=v1.0.0';
@@ -43,7 +43,7 @@ import { createSelfUpdater } from './self-update.js?b=v1.0.4';
 
 import { createPresetControls, deferCard, once as ywOnce } from './panel-loader.js?b=1.46.639';
 import { createTalkFloors } from './talk-floors.js?b=v1.1.1';
-import { createCompanion, COMPANION_DEFAULTS } from './companion.js?b=v2.0.5-655';
+import { createCompanion, COMPANION_DEFAULTS } from './companion.js?b=v2.0.5-656';
 import { applyConsoleHomeDefaults, HOME_ACTION_FAVORITES, HOME_SCHEME_IDS } from './console-home-defaults.js?b=v1.0.2';
 import { getChatCompletionPreset } from '../../../openai.js';
 import { ID as YW_PRESET_ID, TOOLBOX_FLAG_NO_USER_HISTORY, TOOLBOX_FLAG_TOOL_TEXT } from './preset-control-defs.js?b=v1.4.58';
@@ -205,7 +205,7 @@ function ywEnsureSwipesFallback(message) {
 import { setTranslator } from "./locale-bridge.js?b=1.46.601";
 setTranslator(t);
 connectMessageHost(ST_Script);
-const PLUGIN_VERSION = '1.46.655';
+const PLUGIN_VERSION = '1.46.656';
 const { RegexProvider, runRegexScript } = ST_Regex;
 console.log("[余温工具箱] v" + PLUGIN_VERSION + " 已加载（中/英/韩；兼容 ST 1.13 起（1.13.0 / 1.13.5 / 1.14.0 / …/ 1.19 逐档实证可加载，见 W142）× 旧WebView；标签修复拆分 tag-fixer.js）");
 const extensionName = "kimi_reasoning_injector";
@@ -468,7 +468,7 @@ const UI = {
         thinkingLive: "思考中 {s}", thinkingDone: "思考 {s}", yuwenFoldClose: "收起",
         miscLabel: "其他功能", keepScrollLabel: "生成完成保持滚动位置", keepScrollHint: "流式收尾时如果聊天往上跳，尝试回到刚才阅读的位置。",
         reasoningTimerLabel: "原生思维链实时计时", reasoningTimerHint: "显示酒馆原生思维链的秒数。",
-        yuwenMetricsLabel: "余温思维框显示", yuwenMetricsHint: "Last 是首字到正文开始的用时。Tokens 只估算折起来的笔记。",
+        yuwenMetricsLabel: "余温思维框显示", yuwenMetricsHint: "Last 是首字到正文开始的用时。Tokens 估算思考文字，原生计时开启时也显示。未记录的历史用时无法补算。",
         autoStopLabel: "检测到结束标记自动截断",
         toolTextLabel: "实验性防截断", toolTextHint: "工具传正文，在 Vertex、OpenAI 或兼容的自定义接口上尝试。未测试是否兼容妙妙（应该没问题？等反馈），未测试与其它插件兼容性。", toolTextReady: "已开启，下一条聊天回复会尝试。", toolTextRequested: "这次已请求模型通过工具发送正文。", toolTextConfirmed: "这次已从工具参数收到正文。", toolTextPlain: "这次接口返回了普通正文。", toolTextSkipped: "这次沿用原方式：", toolTextUnavailable: "实验组件未就绪，这次沿用原方式。", toolTextFailed: "这次请求失败或连接中断。", toolTextBlocked: "上游已拦截这次回复。", toolTextRate: "这次接口限流（429）。", toolTextLimit: "这次已达到输出长度上限。", toolTextNonstream: "这次接口没有返回流式正文。", toolTextCancelled: "这次生成已停止。",
         mutterHideDisplay: "聊天里隐藏碎碎念", mutterOmitPrompt: "碎碎念不发送给 AI", mutterFilterHint: "从 &lt;mutter&gt; 隐藏到下一标签或楼层末尾，保留 MVU 等后续模块。工具箱开启时临时接管余温预设的旧「不发送mutter」规则。",
@@ -566,7 +566,7 @@ const UI = {
         hideFrontendSourceLabel: "Hide the “Show frontend code block” button",
         yuwenStreamFoldLabel: "Expand Yuwen reasoning while streaming",
         thinkingLive: "Thinking {s}", thinkingDone: "Thought for {s}", yuwenFoldClose: "Collapse", reasoningTimerLabel: "Live native reasoning timer", reasoningTimerHint: "Shows the elapsed time for native reasoning.",
-        yuwenMetricsLabel: "Yuwen thinking panel", yuwenMetricsHint: "Last measures from first text to the story. Tokens estimates the folded notes.",
+        yuwenMetricsLabel: "Yuwen thinking panel", yuwenMetricsHint: "Last measures from first text to the story. Tokens estimates the notes, including native reasoning when its timer is enabled.",
         miscLabel: "Other", keepScrollLabel: "Keep scroll position after generation", keepScrollHint: "ST rebuilds message DOM on finish which snaps the scrollbar to the top; enable to keep your current reading position (restored when streaming ends)",
         autoStopLabel: "Auto-Stop on End Marker",
         toolTextLabel: "Experimental anti-truncation", toolTextHint: "Tries to send the reply through a tool on Vertex, OpenAI or compatible custom endpoints. Miaomiao (妙妙) compatibility is untested (it should work, but feedback is welcome). Compatibility with other extensions is also untested.", toolTextReady: "Enabled for the next chat reply.", toolTextRequested: "Requested reply text via tool.", toolTextConfirmed: "Received reply text through the tool.", toolTextPlain: "This request returned ordinary text.", toolTextSkipped: "Using the original request: ", toolTextUnavailable: "Transport unavailable. Using the original request.", toolTextFailed: "Request failed or disconnected.", toolTextBlocked: "The provider blocked this reply.", toolTextRate: "Rate limited (429).", toolTextLimit: "Output length limit reached.", toolTextNonstream: "The provider did not return a stream.", toolTextCancelled: "Generation stopped.",
@@ -663,7 +663,7 @@ const UI = {
         hideFrontendSourceLabel: "프런트엔드 코드 블록 표시 버튼 숨기기",
         yuwenStreamFoldLabel: "스트리밍 중 여온 사고 과정 펼치기",
         thinkingLive: "사고 중 {s}", thinkingDone: "사고 {s}", yuwenFoldClose: "접기", reasoningTimerLabel: "기본 추론 실시간 타이머", reasoningTimerHint: "기본 추론 시간을 실시간으로 표시합니다.",
-        yuwenMetricsLabel: "여온 사고 패널", yuwenMetricsHint: "Last는 첫 글자부터 본문 시작까지의 시간입니다. Tokens는 접힌 노트의 추정 토큰 수입니다.",
+        yuwenMetricsLabel: "여온 사고 패널", yuwenMetricsHint: "Last는 첫 글자부터 본문 시작까지의 시간입니다. Tokens는 접힌 노트와 타이머가 켜진 기본 추론의 토큰 수를 추정합니다.",
         miscLabel: "기타 기능", keepScrollLabel: "생성 완료 후 스크롤 위치 유지", keepScrollHint: "ST는 완료 시 메시지 DOM을 재구성해 스크롤바가 맨 위로 튑니다. 켜면 보고 있던 위치를 유지합니다 (스트리밍 종료 시 복원)",
         autoStopLabel: "종료 마커 감지 시 자동 중단",
         toolTextLabel: "실험적 잘림 방지", toolTextHint: "Vertex, OpenAI 또는 호환 사용자 지정 API에서 도구로 본문을 보내 봅니다. 妙妙와의 호환성은 아직 확인하지 않았습니다(아마 괜찮을 것 같아요. 피드백을 기다립니다). 다른 플러그인과의 호환성도 확인하지 않았습니다.", toolTextReady: "다음 채팅 응답부터 시도합니다.", toolTextRequested: "도구를 통해 본문을 요청했습니다.", toolTextConfirmed: "도구 인수에서 본문을 받았습니다.", toolTextPlain: "일반 본문을 받았습니다.", toolTextSkipped: "기존 방식 사용: ", toolTextUnavailable: "실험 모듈을 사용할 수 없어 기존 방식으로 전송합니다.", toolTextFailed: "요청 실패 또는 연결 끊김.", toolTextBlocked: "제공자가 응답을 차단했습니다.", toolTextRate: "요청 한도에 도달했습니다 (429).", toolTextLimit: "출력 길이 한도에 도달했습니다.", toolTextNonstream: "스트리밍 응답을 받지 못했습니다.", toolTextCancelled: "생성이 중지되었습니다.",
@@ -1198,7 +1198,7 @@ if (settings.nsfwRules === undefined) settings.nsfwRules = defaultSettings.nsfwR
 if (settings.nsfwInjectMode === undefined) settings.nsfwInjectMode = defaultSettings.nsfwInjectMode;
 if (settings.nsfwPin === undefined) settings.nsfwPin = defaultSettings.nsfwPin;
 if (settings.nsfwDensity === undefined) settings.nsfwDensity = defaultSettings.nsfwDensity;
-try { nsfwInit({ t, getSettings: () => settings, save: () => saveSettingsDebounced(), maskCode: autoStopMaskCode }); } catch (e) { }
+try { nsfwInit({ t, measureStart, measureEnd, getSettings: () => settings, save: () => saveSettingsDebounced(), maskCode: autoStopMaskCode }); } catch (e) { }
 nsfwEnsureStyle();
  
 try { nsfwInstallFormatterHook(); } catch (e) { }
@@ -3662,6 +3662,7 @@ function markContentParagraphs(html, context) {
     // Look through inline controls without inserting anything between a
     // checkbox and its sibling text. Both language states share one indent.
     const labelPrefix = /(?:[ \t\r\n]|<!--[\s\S]*?-->|<style\b[^>]*>[\s\S]*?<\/style\s*>|<(?:input|q|strong|b|em|i|span|font|small|big|mark|a|u|s|del|ruby)\b(?:[^<>"']|"[^"]*"|'[^']*')*>)*/iy;
+    const simpleParagraph = /(?![\s\u3000]|&nbsp;|阿七[：:])[^<\r\n]+<\/p>/iy;
     const indentInternalLines = (text, startFrom = 0) => {
         if (!text.includes('\n')) return text;
         const head = text.slice(0, startFrom);
@@ -3697,6 +3698,15 @@ function markContentParagraphs(html, context) {
         }
         if (excluded.length) return token;
         if (!inStory) return token;
+        // Plain paragraphs need no extra inline box. Leave markup, line breaks,
+        // explicit whitespace and bilingual controls to the original tokenizer.
+        if (!closing && name === 'p' && token.toLowerCase() === '<p>') {
+            simpleParagraph.lastIndex = offset + token.length;
+            if (simpleParagraph.test(html)) {
+                atStart = false;
+                return '<p class="yw-prose-indent">';
+            }
+        }
         if (name === 'p' || name === 'br' || name === 'hr') {
             atStart = true;
             return token;
@@ -5216,6 +5226,7 @@ function ywPauseNewArt(el) {
     });
 }
 
+let ywBatchPainting = false;
 const ywNearFloors = typeof IntersectionObserver === 'function' ? new IntersectionObserver(entries=>{
     // Process exits first even on jumps from the bottom of a long chat.
     for (const {target,isIntersecting} of entries.slice().sort((a,b)=>Number(a.isIntersecting)-Number(b.isIntersecting) ||
@@ -6427,6 +6438,7 @@ function paintChapterImpl(body, finished = false) {
     if (!ywNearFloors) view.visibility.change(true);
     else {
         ywNearFloors.observe(body);
+        if (ywBatchPainting) return; // The observer delivers visibility after layout.
         const rect = body.getBoundingClientRect?.();
         if (rect && rect.width > 0 && rect.bottom > -360 && rect.top < (window.innerHeight || 900) + 360) {
             view.visibility.change(true);
@@ -6832,7 +6844,7 @@ const nativePanelHost = createPanelHost({
     }
 });
 
-const YW_FLOOR_EDIT_SEL = '.edit_textarea,#curEditTextarea,.yw-dbl-edit-input,.yw-dbl-edit-host,.reasoning_edit_textarea,.kimi-tag-diff,[contenteditable="true"],[contenteditable=""]';
+const YW_FLOOR_EDIT_SEL = '.yw-nsfw-editing,.edit_textarea,#curEditTextarea,.yw-dbl-edit-input,.yw-dbl-edit-host,.reasoning_edit_textarea,.kimi-tag-diff,[contenteditable="true"],[contenteditable=""]';
 function ywDblEditActiveFor(row, id) {
     try {
         return !!(ywDblEditSess && (ywDblEditSess.mesEl === row || (Number.isInteger(id) && Number(ywDblEditSess.mesid) === id)));
@@ -6846,8 +6858,20 @@ function ywIsFloorEditing(row, id) {
     return ywDblEditActiveFor(row, id);
 }
 const YW_RENDERED_FLOOR_SEL = '.yw-end,.custom-yw-end,.yw-play,.custom-yw-play,.yw-scene,.custom-yw-scene,.yw-volume,.custom-yw-volume,.yw-front,.custom-yw-front,.yw-folio,.yw-stage,.yw-play-close-bar,.yw-native-panel,.yw-aside,.custom-yw-aside,details.yw-critique,details.custom-yw-critique,details.ywcot,details.custom-ywcot';
+// Only the classic preset's decorative, single-line headings are eligible.
+function ywDeferClassicHeadings(body) {
+    if (!body || !settings.enabled || window.__TAURITAVERN__) return;
+    for (const node of body.querySelectorAll(ywOldSelector)) {
+        if (!ywOutside(node,body) || node.style.cursor !== 'pointer' || node.closest('[data-custom-mod]')) continue;
+        const head = node.querySelector(':scope > summary');
+        if (!head || head.style.display !== 'flex' || !head.querySelector('i') ||
+            head.textContent.replace(/\s/g,'') !== ywOldNames[node.id.slice(0,-8)] ||
+            head.querySelector('input,button,textarea,iframe,[contenteditable],[data-custom-mod]')) continue;
+        if (!head.classList.contains('yw-classic-heading')) head.classList.add('yw-classic-heading');
+    }
+}
 let ywRedrawToken = 0;
-function redrawChapterIndexes(skipScenes = false, takeoverChanged = false, includeMutter = false) {
+function redrawChapterIndexes(skipScenes = false, takeoverChanged = false, includeMutter = false, includeStatus = false) {
     const token = ++ywRedrawToken;
     const active = ywArtActive();
     if (takeoverChanged) {
@@ -6869,7 +6893,7 @@ function redrawChapterIndexes(skipScenes = false, takeoverChanged = false, inclu
         const hadView = chapterViews.has(body);
         if (!active) chapterViews.get(body)?.dispose();
         const raw = message.extra?.display_text ?? message.mes;
-        const hasRenderedToolbox = hadFold || hadView || !!body.querySelector(YW_RENDERED_FLOOR_SEL);
+        const hasRenderedToolbox = hadFold || hadView || !!body.querySelector(YW_RENDERED_FLOOR_SEL) || (includeStatus && /<nsfw|data-nsfw/i.test(raw));
         if (ST_Script.streamingProcessor?.isFinished === false && id === Number(ST_Script.streamingProcessor.messageId)) {
             if (active) paintChapter(body);
             continue;
@@ -6909,19 +6933,21 @@ function redrawChapterIndexes(skipScenes = false, takeoverChanged = false, inclu
             if (freshBody && !ywIsFloorEditing(row, id)) paintChapter(freshBody);
         }
     };
-    if (queue.length <= 4) {
-        for (const item of queue) applyOne(item);
-        ywSyncClassicPlayCloseBars();
-        return;
+    // Avoid layout reads between rows. Keep the existing order for short chats.
+    if (queue.length > 4) {
+        queue.reverse();
+        if (active) for (let i=4; i<queue.length; i++) {
+            ywDeferClassicHeadings(queue[i].row.querySelector('.mes_text'));
+        }
     }
-    // Redraw newest visible floors first, then chunk remaining older floors across animation frames
-    // so preset switches never block the main thread on long chats.
-    queue.reverse();
     let idx = 0;
     const step = () => {
         if (token !== ywRedrawToken || ywArtActive() !== active) return;
         const limit = Math.min(idx + 4, queue.length);
-        for (; idx < limit; idx++) applyOne(queue[idx]);
+        const previous = ywBatchPainting;
+        ywBatchPainting = previous || queue.length > 1;
+        try { for (; idx < limit; idx++) applyOne(queue[idx]); }
+        finally { ywBatchPainting = previous; }
         if (idx < queue.length) requestAnimationFrame(step);
         else ywSyncClassicPlayCloseBars();
     };
@@ -7002,6 +7028,33 @@ for (const type of [event_types.CHAT_CHANGED, event_types.GENERATION_ENDED, even
         }
     });
 }
+// Delivery is distinct from rendering. History loads, edits and rerenders
+// never enter this path. Keep only weak identities, never chat text.
+const ywDeliveredThoughts = new WeakSet();
+function ywClosePastThoughts(id, type, message, text=message?.mes) {
+    if (!settings.enabled || !isAssistantMutterMessage(message) || ywDeliveredThoughts.has(message) ||
+        id !== ST_Script.chat.length - 1 || id <= 0 || typeof text !== 'string' || !text.trim() ||
+        ['swipe','regenerate','continue','append','appendFinal','first_message','impersonate','quiet'].includes(type)) return;
+    ywDeliveredThoughts.add(message);
+    const chat = document.getElementById('chat');
+    if (!chat) return;
+    for (const fold of chat.querySelectorAll('details[open]:is(.mes_reasoning_details,.ywcot,.custom-ywcot)')) {
+        const row = fold.closest('.mes[mesid]');
+        const index = Number(row?.getAttribute('mesid'));
+        const branch = yuwenFoldBranch(row);
+        if (!branch || index >= id || branch.swipe !== String(branch.message.swipe_id ?? 0) ||
+            !isAssistantMutterMessage(branch.message) || ywIsFloorEditing(row,index)) continue;
+        if (fold.matches('.mes_reasoning_details')) {
+            if (fold.closest('.mes_text,[data-custom-mod],pre,code,.TH-render') ||
+                !fold.querySelector(':scope > summary .mes_reasoning_header_title')) continue;
+        } else {
+            if (!fold.matches(YUWEN_FOLD_SELECTOR) || !ywIsThoughtFold(fold)) continue;
+            yuwenFoldStates.set(branch.message, { swipe:branch.swipe, open:false });
+        }
+        fold.open = false;
+    }
+}
+
 // Collapse just the preceding reply after a new, non-empty AI turn is delivered.
 const ywClosedTurns=new WeakSet();
 let ywSentTurn;
@@ -7018,6 +7071,7 @@ if(event_types.MESSAGE_SENT)eventSource.on(event_types.MESSAGE_SENT,id=>{
 if(event_types.CHAT_CHANGED)eventSource.on(event_types.CHAT_CHANGED,()=>{ywSentTurn=undefined;});
 if(event_types.MESSAGE_RECEIVED)eventSource.on(event_types.MESSAGE_RECEIVED,(id,type)=>{
     const sent=ywSentTurn,chat=ST_Script.chat,m=chat?.[id];
+    ywClosePastThoughts(Number(id),type,m);
     if (ywArtActive() && acceptsEdition(m) && m.mes?.trim() && m===newestEditionMessage()) ywNoteLatestPanel(Number(id),m);
     if(!sent || !ywArtActive() || Number(id)<=sent.at || !acceptsEdition(m) || !m.mes?.trim() ||
         ['swipe','continue','append','appendFinal','first_message','impersonate'].includes(type))return;
@@ -7408,6 +7462,16 @@ function ywRegisterFormatter(formatter) {
         const msg=ST_Script.chat?.[ctx.messageId];
         const notes=msg ? pendingNotes.get(msg) : transientNotes;
         if(!notes?.size)return text;
+        // With takeover off, a preset can leave an explicit note untouched.
+        // Only wrap a complete leading block carrying this render's own shield.
+        // Never reconstruct anything hidden or replaced by a preset rule.
+        if (settings.enabled && !settings.chapterIndex && settings.yuwenStreamFold && ywPresetMatchedMeta &&
+            !ctx.isUser && !ctx.isSystem && !ctx.isReasoning && /^\s*<yuwen\s*>/i.test(text)) {
+            text=text.replace(/^(\s*)<yuwen\s*>(([\uE100-\uE1FF]{8})([\u{F0000}-\u{FFFFF}])\uE004)<\/yuwen\s*>/iu,
+                (raw,space,token,key,slot)=>notes.get(key)?.[slot.codePointAt(0)-0xF0000]?.trim()
+                    ? space+'<details class="ywcot"><summary><span class="ywcot-t">THINKING</span></summary><div class="ywcot-b">'+token+'</div></details>\n'
+                    : raw);
+        }
         let used;
         const result=text.replace(/([\uE100-\uE1FF]{8})([\u{F0000}-\u{FFFFF}])\uE004/gu,(token,key,slot)=>{
             const n=slot.codePointAt(0)-0xF0000;
@@ -7482,14 +7546,14 @@ function installMutterFormatter() {
 installMutterFormatter();
 if (event_types.APP_READY) eventSource.on(event_types.APP_READY, installMutterFormatter);
 
-function redrawMutterFloors() {
+function redrawMutterFloors(includeStatus = false, includeMutter = true) {
     for (const row of document.querySelectorAll('#chat .mes[mesid]')) {
         const id = Number(row.getAttribute('mesid'));
         const message = ST_Script.chat?.[id];
         if (!isAssistantMutterMessage(message) || id === ST_Script.streamingProcessor?.messageId
             || ywIsFloorEditing(row,id)) continue;
         const text = message.extra?.display_text ?? message.mes;
-        if (stripMutter(text, true) === text) continue;
+        if (!(includeStatus && /<nsfw|data-nsfw/i.test(text)) && (!includeMutter || stripMutter(text, true) === text)) continue;
         ywRedrawMessage(id, message);
         void eventSource.emit(event_types.CHARACTER_MESSAGE_RENDERED, id, 'yw-mutter-display');
     }
@@ -7992,8 +8056,13 @@ function ensureBeepCtx() {
     return beepCtx;
 }
  
-document.addEventListener('pointerdown', () => { const c = ensureBeepCtx(); if (c && c.state === 'suspended') c.resume().catch(() => {}); }, { passive: true });
-document.addEventListener('keydown', () => { const c = ensureBeepCtx(); if (c && c.state === 'suspended') c.resume().catch(() => {}); });
+function unlockMutterAudio() {
+    if (!settings.enabled || !settings.mutterSoundEnabled || beepCtx?.state === 'running') return;
+    const c = ensureBeepCtx();
+    if (c?.state === 'suspended') c.resume().catch(() => {});
+}
+document.addEventListener('pointerdown', unlockMutterAudio, { passive:true });
+document.addEventListener('keydown', unlockMutterAudio);
 
  
 const MUTTER_SOUNDS = {
@@ -10133,7 +10202,7 @@ function inlineInsDelOn() { return settings.inlineInsertDelBtn !== false; }
 function inlineInsAnyOn() { return inlineInsOn() || inlineInsDelOn(); }
 
 
-function inlineInsNeed() { return inlineInsAnyOn() || inlineInsSaveOn(); }
+function inlineInsNeed() { return settings.enabled && (inlineInsAnyOn() || inlineInsSaveOn()); }
  
 function inlineInsSaveOn() { return settings.inlineInsertSavePreset === true; }
 
@@ -11333,7 +11402,7 @@ function updateStopRerollEntries() {
 }
 
 function outgoingNsfwPolicy() {
-    return settings.nsfwEnabled ? settings.nsfwSendPolicy : 'off';
+    return settings.enabled && settings.nsfwEnabled ? settings.nsfwSendPolicy : 'off';
 }
 
 let historyEditor;
@@ -12967,7 +13036,7 @@ function reasoningHeightPx() {
 }
 function applyReasoningHeightCss(on) {
     try {
-        if (on) {
+        if (on && settings.enabled) {
             const css = `\n.mes_reasoning {\n    max-height: ${reasoningHeightPx()}px;\n    overflow-y: auto;\n    overflow-x: hidden;\n}`;
             $('#kimi-reasoning-height-style').remove();
             $('<style id="kimi-reasoning-height-style">' + css + '</style>').appendTo('head');
@@ -13239,17 +13308,32 @@ function refreshClassicMetrics(root) {
     try { return refreshClassicMetricsImpl(root); }
     finally { if (start) measureEnd('原版思考统计',start); }
 }
+function ywIsThoughtFold(fold) {
+    if (fold.closest('pre,code,blockquote,.TH-render,[data-custom-mod],.mes_reasoning,content') ||
+        fold.parentElement?.closest('details')) return false;
+    return !!fold.querySelector(':scope > summary :is(.ywcot-t,.custom-ywcot-t)') &&
+        !!fold.querySelector(':scope > :is(.ywcot-b,.custom-ywcot-b)');
+}
+
 function refreshClassicMetricsImpl(root) {
-    if (!root || !ywClassicMetricsEnabled()) return;
+    if (!root || !settings.enabled || settings.chapterIndex) return;
+    // Cold chat loads and history pagination also need the classic layout
+    // optimization, even with all three counter options disabled.
+    if (ywPresetMatchedMeta && !window.__TAURITAVERN__) {
+        const rows = root.id === 'chat' ? root.querySelectorAll('.mes[mesid]') : [root];
+        for (const row of rows) {
+            const id = Number(row.getAttribute('mesid'));
+            if (!isAssistantMutterMessage(ST_Script.chat?.[id]) ||
+                (ST_Script.streamingProcessor?.isFinished===false && ST_Script.streamingProcessor.messageId===id)) continue;
+            ywDeferClassicHeadings(row.querySelector('.mes_text'));
+        }
+    }
+    if (!ywClassicMetricsEnabled()) return;
     for (const fold of root.querySelectorAll(YUWEN_FOLD_SELECTOR)) {
         const row = fold.closest('.mes');
         const branch = yuwenFoldBranch(row);
-        if (!branch || ywIsFloorEditing(row, Number(row.getAttribute('mesid'))) ||
-            fold.closest('pre,code,blockquote,.TH-render,[data-custom-mod],.mes_reasoning,content') ||
-            fold.parentElement.closest('details')) continue;
+        if (!branch || !ywIsThoughtFold(fold) || ywIsFloorEditing(row, Number(row.getAttribute('mesid')))) continue;
         const title = fold.querySelector(':scope > summary');
-        if (!title?.querySelector('.ywcot-t,.custom-ywcot-t') ||
-            !fold.querySelector(':scope > :is(.ywcot-b,.custom-ywcot-b)')) continue;
         renderYuwenThinkingMetrics(branch, fold, title);
     }
 }
@@ -13260,6 +13344,8 @@ function trackYuwenThinkingTime(text) {
     const now = Date.now();
     let clock = yuwenStreamClock.get(stream);
     if (clock === undefined) {
+        const id = Number(stream.messageId);
+        if (stream.isFinished === false && text.trim()) ywClosePastThoughts(id, stream.type, ST_Script.chat?.[id], text);
         const rule = getYuwenFoldRule() ?? ((ywClassicMetricsEnabled() ||
             (settings.chapterIndex && ywNativeAvailable() && settings.yuwenStreamFold && ywOfficialPreset())) ? {findRegex:'^([\\s\\S]*?)(?=<(?:critique|scene|content)>)'} : null);
         clock = rule ? {
@@ -13695,6 +13781,7 @@ const YW_EARLY_ART_FALLBACK_CSS = `
     #chat [data-yw-fold^="folio-"] .mes_text details>summary:has(> .yw-mini-symbol)::before{content:none!important;display:none!important}
 }`;
 const YW_PLAY_CLOSE_CSS = `
+#chat .mes_text summary.yw-classic-heading { content-visibility:auto; contain-intrinsic-block-size:auto 1.6em; }
 #chat .mes_text .yw-play-close-bar {
     display: flex;
     justify-content: center;
@@ -13742,9 +13829,10 @@ const YW_PLAY_CLOSE_CSS = `
         padding: 6px 18px;
     }
 }
+#chat.yw-indent-active .mes[is_user="false"]:not([is_system="true"]) .mes_text p:is(.yw-prose-indent,.custom-yw-prose-indent) { text-indent:2em; }
 @supports selector(:has(*)) {
-    #chat.yw-indent-active .mes[is_user="false"]:not([is_system="true"]) .mes_text:not(:has(.yw-indent,.custom-yw-indent)) > p:not(:has(.yw-scene,.custom-yw-scene,.yw-volume,.custom-yw-volume,.yw-front,.custom-yw-front,.yw-folio,.yw-stage,details,table,pre,code,img,video,iframe,.yw-aside,.custom-yw-aside,.yw-play-close-bar,.yw-module-progress)),
-    #chat.yw-indent-active .mes[is_user="false"]:not([is_system="true"]) .mes_text:not(:has(.yw-indent,.custom-yw-indent)) > content > p:not(:has(.yw-aside,.custom-yw-aside,pre,code,img,video,iframe)) {
+    #chat.yw-indent-active .mes[is_user="false"]:not([is_system="true"]) .mes_text:not(:has(.yw-indent,.custom-yw-indent,.yw-prose-indent,.custom-yw-prose-indent)) > p:not(:has(.yw-scene,.custom-yw-scene,.yw-volume,.custom-yw-volume,.yw-front,.custom-yw-front,.yw-folio,.yw-stage,details,table,pre,code,img,video,iframe,.yw-aside,.custom-yw-aside,.yw-play-close-bar,.yw-module-progress)),
+    #chat.yw-indent-active .mes[is_user="false"]:not([is_system="true"]) .mes_text:not(:has(.yw-indent,.custom-yw-indent,.yw-prose-indent,.custom-yw-prose-indent)) > content > p:not(:has(.yw-aside,.custom-yw-aside,pre,code,img,video,iframe)) {
         text-indent: 2em;
     }
 }`;
@@ -13882,7 +13970,7 @@ function ywRefreshLifecycle(chatAlreadyQueued=false) {
     syncYuwenStreamFold();
     if(before!==undefined)redrawChapterIndexes();
 }
-function ywBindLifecycle(chat){
+function ywBindLifecycle(chat, redrawPending){
     const active=ywArtActive();
     ywSwapSheets();
     if(active!==ywLifeActive){
@@ -13910,7 +13998,7 @@ function ywBindLifecycle(chat){
             for(const tail of chat.querySelectorAll('[data-yw-incomplete="1"]'))tail.replaceWith(document.createTextNode(decodeNativePayload(tail.dataset.ywTail)));
         }
     }
-    connectChatObserver();
+    connectChatObserver(redrawPending);
 }
 let ywPendingLife=false,ywLateLife=0;
 for(const type of new Set([event_types.OAI_PRESET_CHANGED_AFTER,event_types.PRESET_CHANGED,event_types.CHAT_CHANGED,event_types.APP_READY].filter(Boolean)))
@@ -13933,7 +14021,7 @@ function ywQueueLifecycle(type){
     },650);
 }
 
-function syncYuwenStreamFold() {
+function syncYuwenStreamFold(redrawPending = false) {
     ywRegexBridge.sync();
     refreshYwContext?.();
     stopYuwenStreamFold?.();
@@ -13941,7 +14029,7 @@ function syncYuwenStreamFold() {
     const chat = document.getElementById('chat');
     if (!chat){connectChatObserver();return;}
     if (settings.enabled && settings.chapterIndex && !ywPresetAwake) ywPresetAwake = ywResolvePreset();
-    ywBindLifecycle(chat);
+    ywBindLifecycle(chat, redrawPending === true);
     syncContentIndent();
     applyYuwenFoldStyle(chat);
     chat.classList.toggle('kimi-ywcot-hide-envelope', !!ywArtActive());
@@ -14142,7 +14230,7 @@ const reasoningStartMap = new Map();
  
  
  
-const reasoningFrozenMap = new Map();
+let reasoningFrozenMap = new WeakMap();
 let reasoningTimerInterval = null;
 
 function fmtThinkingTime(ms, live) {
@@ -14168,67 +14256,39 @@ function reasoningTimerTick(row) {
             const mesid = mesEl?.getAttribute('mesid');
             if (mesid === null || mesid === undefined) return;
             const id = Number(mesid);
-            const title = details.querySelector('.mes_reasoning_header_title');
-            const titleText = title?.textContent || '';
-            const isThinkingTitle = !/\d/.test(titleText) && /思考|Think|사고/.test(titleText) && !/一会|some time/i.test(titleText);
-            const msg = ctx?.chat?.[id];
-            const genStart = new Date(msg?.gen_started || Date.now()).getTime();
-            const startMs = Number.isFinite(genStart) ? genStart : Date.now();
-            const dur = Number(msg?.extra?.reasoning_duration || 0);
-             
-            const frozen = reasoningFrozenMap.get(id);
-
-            let done = null;
-            if (dur > 0 && !(frozen && dur > frozen.ms + 1000)) {
-                 
-                 
-                done = String(t('thinkingDone')).replace('{s}', fmtThinkingTime(dur, false));
-            } else if (frozen) {
-                 
-                done = String(t('thinkingDone')).replace('{s}', fmtThinkingTime(frozen.ms, false));
-            } else if (isGenerating && isThinkingTitle && (() => {
-                const body = mesEl.querySelector('.mes_text')?.textContent?.trim() || '';
-                return body !== '' && !/^(?:\.{3}|…+)$/.test(body);
-            })()) {
-                 
-                 
-                 
-                 
-                 
-                 
-                 
-                const frozenNow = Math.max(0, Date.now() - startMs);
-                 
-                 
-                 
-                if (msg?.extra?.reasoning) {
-                    reasoningFrozenMap.set(id, { ms: frozenNow, rLen: String(msg.extra.reasoning).length });
-                }
-                done = String(t('thinkingDone')).replace('{s}', fmtThinkingTime(frozenNow, false));
-            } else if (!isGenerating && isThinkingTitle) {
-                 
-                 
-                const genEnd = new Date(msg?.gen_finished || 0).getTime();
-                if (Number.isFinite(genEnd) && genEnd > 0) {
-                    done = String(t('thinkingDone')).replace('{s}', fmtThinkingTime(genEnd - startMs, false));
-                } else {
-                    return;
-                }
-            } else if (!isThinkingTitle) {
-                 
+            const title = details.querySelector(':scope > summary .mes_reasoning_header_title');
+            const msg = ctx?.chat?.[id] ?? ST_Script.chat?.[id];
+            if (!title || details.closest('.mes_text,[data-custom-mod]') || !isAssistantMutterMessage(msg)) return;
+            if (mesEl.querySelector('.reasoning_edit_textarea')) return;
+            const extra = msg.extra;
+            const notes = typeof extra?.reasoning === 'string' ? extra.reasoning : '';
+            const dur = Number(extra?.reasoning_duration);
+            const saved = reasoningFrozenMap.get(msg);
+            const frozen = saved && saved.swipe === msg.swipe_id ? saved : null;
+            const live = isGenerating && Number(ST_Script.streamingProcessor?.messageId) === id;
+            const startMs = new Date(msg.gen_started || 0).getTime();
+            const parts = [];
+            const ms = frozen?.ms ?? dur;
+            if (Number.isFinite(ms) && ms > 0) {
+                parts.push(String(t('thinkingDone')).replace('{s}', fmtThinkingTime(ms, false)));
+            } else if (live && startMs > 0 && (notes || /思考|Thinking|사고/i.test(title.textContent))) {
+                parts.push(String(t('thinkingLive')).replace('{s}', fmtThinkingTime(Date.now() - startMs, true)));
+            }
+            if (notes && settings.yuwenShowTokens) parts.push('Tokens ≈' + estimateTokens(notes).toLocaleString() + 't');
+            let span = details.querySelector('.kimi-thinking-timer');
+            if (!parts.length) {
+                span?.remove();
+                details.classList.remove('kimi-timer-active');
                 return;
             }
-
-             
-            details.classList.add('kimi-timer-active');
-            let span = details.querySelector('.kimi-thinking-timer');
             if (!span) {
+                details.classList.add('kimi-timer-active');
                 span = document.createElement('span');
                 span.className = 'kimi-thinking-timer';
-                span.style.cssText = 'opacity:.85;font-size:.9em;margin-left:6px;white-space:nowrap';
-                if (title?.parentElement) title.parentElement.appendChild(span);
+                span.style.cssText = 'opacity:.85;font-size:.9em;margin-left:6px;overflow-wrap:anywhere';
+                title.parentElement.appendChild(span);
             }
-            const label = done || String(t('thinkingLive')).replace('{s}', fmtThinkingTime(Date.now() - startMs, true));
+            const label = parts.join(' · ');
             if (span.textContent !== label) span.textContent = label;
         });
     } catch (e) {   }
@@ -14244,19 +14304,14 @@ function reasoningTimerTick(row) {
  
 eventSource.on(event_types.STREAM_REASONING_DONE, (reasoning, duration, messageId) => {
     try {
+        if (!settings.enabled || !settings.reasoningTimer) return;
         const rid = Number(messageId);
-        if (!Number.isFinite(rid) || rid < 0) return;
-        const ctx2 = (typeof window !== 'undefined' && window.SillyTavern?.getContext) ? window.SillyTavern.getContext() : null;
-        const msg2 = ctx2?.chat?.[rid];
-        const gs = new Date(msg2?.gen_started || Date.now()).getTime();
-        const sm = Number.isFinite(gs) ? gs : Date.now();
-        const d = Number(duration);
-        const ms = (Number.isFinite(d) && d > 0) ? d : Math.max(0, Date.now() - sm);
-        const rLen2 = msg2?.extra?.reasoning ? String(msg2.extra.reasoning).length : 0;
-        const prev = reasoningFrozenMap.get(rid);
-        if (!prev || rLen2 > prev.rLen || ms <= prev.ms + 1000) {
-            reasoningFrozenMap.set(rid, { ms, rLen: rLen2 });
-        }
+        const message = ST_Script.chat?.[rid];
+        const ms = Number(duration);
+        if (!isAssistantMutterMessage(message) || !Number.isFinite(ms) || ms <= 0) return;
+        reasoningFrozenMap.set(message, { swipe:message.swipe_id, ms });
+        const row = document.querySelector('#chat .mes[mesid="' + rid + '"]');
+        if (row) reasoningTimerTick(row);
     } catch (e) {   }
 });
 
@@ -14293,11 +14348,10 @@ function stopReasoningTimer() {
         reasoningTimerInterval = null;
     }
     reasoningStartMap.clear();
-    reasoningFrozenMap.clear();
+    reasoningFrozenMap = new WeakMap();
      
     document.querySelectorAll('.kimi-thinking-timer').forEach(n => n.remove());
     document.querySelectorAll('.mes_reasoning_details.kimi-timer-active').forEach(n => n.classList.remove('kimi-timer-active'));
-    document.querySelectorAll('.kimi-thinking-timer').forEach(n => n.remove());
 }
 
  
@@ -14343,10 +14397,7 @@ function fixMarkerBlocks(text, marker, fixSingles) {
 
 
 eventSource.on(event_types.MESSAGE_RECEIVED, (id, type) => {
-     
-     
-     
-     
+    if (!settings.enabled) return;
     if (isDryRun) {
         console.log('[余温工具箱] 收到真实消息事件 → 清除 dry-run 残留标记');
         isDryRun = false;
@@ -14437,7 +14488,7 @@ eventSource.on(event_types.MESSAGE_RECEIVED, async (id, type) => {
     let refreshSendUi = false;
     try {
          
-        if (!settings.nsfwEnabled) { try { nsfwInstallFormatterHook(); } catch (e) { } return; }
+        if (!settings.enabled || !settings.nsfwEnabled) { try { nsfwInstallFormatterHook(); } catch (e) { } return; }
         const ctx = window.SillyTavern?.getContext?.();
         const msg = ctx?.chat?.[id];
         if (type !== 'first_message' && msg && !msg.is_user && !msg.is_system && !isEmptyMes(msg.mes)) {
@@ -14503,6 +14554,7 @@ function nsfwHook(id, rebuild) {
     finally { if (start) measureEnd('状态卡事件',start); }
 }
 function nsfwHookImpl(id, rebuild) {
+    if (!settings.enabled || !settings.nsfwEnabled) return;
     try {
          
         if (rebuild) {
@@ -14799,7 +14851,7 @@ eventSource.on(event_types.MESSAGE_SWIPED, (id) => {
     try {
         const ctx = window.SillyTavern?.getContext?.();
         const msg = ctx?.chat?.[id];
-        if (settings.nsfwEnabled && msg && !msg.is_user && !msg.is_system && !isEmptyMes(msg.mes)) {
+        if (settings.enabled && settings.nsfwEnabled && msg && !msg.is_user && !msg.is_system && !isEmptyMes(msg.mes)) {
             nsfwEndSendRound(ctx);
             nsfwRefreshSendUi();
         }
@@ -14874,6 +14926,7 @@ function nsfwLastAssistantId() {
     return -1;
 }
 function nsfwGuideSyncNow(allowClear) {
+    if (!settings.enabled) return;
     try {
         const r = nsfwGuideSyncFromPreset({ allowClear: !!allowClear });
         if (r && r.changed) {
@@ -14884,6 +14937,7 @@ function nsfwGuideSyncNow(allowClear) {
     } catch (e) { }
 }
 function nsfwGuideSyncSoon(ms, allowClear) {
+    if (!settings.enabled) return;
     try {
         const k = String(ms || 300);
         clearTimeout(_nsfwGuideSyncTimers[k]);
@@ -14919,6 +14973,7 @@ function ywQueueCardRefresh() {
 if (event_types.CHAT_CHANGED) eventSource.on(event_types.CHAT_CHANGED,ywCancelCardRefresh);
 let _nsfwCompleteTimer = 0;
 function nsfwCompleteLatestSoon(ms) {
+    if (!settings.enabled || !settings.nsfwEnabled) return;
     try {
         clearTimeout(_nsfwCompleteTimer);
         _nsfwCompleteTimer = setTimeout(async () => {
@@ -14942,6 +14997,12 @@ eventSource.on(event_types.GENERATION_STARTED, (type, opts, dryRun) => {
     if (dryRun) return;
     isDryRun = false;
     dryRunSince = 0;
+    if (!settings.enabled) {
+        generationOutput = null;
+        isGenerating = true;
+        genStartSeq++;
+        return;
+    }
     console.log('[余温工具箱] GENERATION_STARTED');
     genStartAt = Date.now();         
     const fromAutoRoll = pendingSwipeConfirm >= 0;
@@ -14974,16 +15035,10 @@ try { rerollGuard.confirmBranch(); } catch (e) { }
      
      
      
-    {
-        const mesAll = document.querySelectorAll('#chat .mes');
-        const lastMes = mesAll.length ? mesAll[mesAll.length - 1] : null;
-        if (lastMes) {
-            lastMes.querySelectorAll('.kimi-thinking-timer').forEach(n => n.remove());
-            lastMes.querySelectorAll('.mes_reasoning_details.kimi-timer-active').forEach(n => n.classList.remove('kimi-timer-active'));
-        }
-    }
+    // The last row still belongs to the previous turn on normal sends.
+    // Its statistics remain intact. The active row refreshes on render.
     reasoningStartMap.clear();
-    reasoningFrozenMap.clear();
+    reasoningFrozenMap = new WeakMap();
     startReasoningTimer(300);   
      
      
@@ -15078,7 +15133,7 @@ function ywCheckStuck(){
 }
 
 eventSource.on(event_types.GENERATION_STARTED, (type, opts, dryRun) => {
-    if (dryRun) return;
+    if (dryRun || !settings.enabled || !settings.nsfwEnabled) return;
      
     try { if (document && document.body) document.body.classList.add('yw-nsfw-generating'); } catch (e) { }
     try { nsfwMarkGeneratingFloor(true); } catch (e) { }    
@@ -15109,7 +15164,7 @@ eventSource.on(event_types.GENERATION_ENDED, () => {
     try {
         if (document && document.body) document.body.classList.remove('yw-nsfw-generating');
         try { nsfwMarkGeneratingFloor(false); } catch (e) { }
-        if (settings.nsfwEnabled) {
+        if (settings.enabled && settings.nsfwEnabled) {
             // Coalesce redundant UI retries. The existing mutation observer
             // handles late host rendering; writes retain their original timing.
             if (settings.nsfwShowCards !== false) ywQueueCardRefresh();
@@ -15127,7 +15182,7 @@ eventSource.on(event_types.GENERATION_ENDED, () => {
     connectChatObserver();
     document.body?.classList.remove('yw-nsfw-generating');
     startReasoningTimer(1500);  
-    if (wasDryRun || !generationOutput || generationOutput.type==='quiet' || generationOutput.type==='impersonate') return;
+    if (!settings.enabled || wasDryRun || !generationOutput || generationOutput.type==='quiet' || generationOutput.type==='impersonate') return;
     if (generationOutput && handleVertexErrorFloor((generationOutput.chat?.length ?? 0) - 1)) return;
      
     if (earlyStopTriggered) {
@@ -15382,7 +15437,7 @@ eventSource.on(event_types.CHAT_CHANGED, () => {
     manualRetryIntent = undefined;
     regenerateKeyUntil = 0;
     judgedBranchIds.clear();  
-    reasoningFrozenMap.clear();  
+    reasoningFrozenMap = new WeakMap();
     streamGateSeq = -1; streamGateAllowed = true;  
     autoSwipeBusy = false;  
     clearRerollBanner();  
@@ -15728,7 +15783,7 @@ function ywWatchFinish(body,message,stream,id){
     task.timer=setTimeout(check,100);
 }
 
-function connectChatObserver() {
+function connectChatObserver(redrawPending = false) {
     const chatEl=document.getElementById('chat');
     const active=ywArtActive();
     const mode=(active?1:0) | (isGenerating && settings.enabled?2:0) | (active && window.__TAURITAVERN__ && settings.hideFrontendSourceButton!==false?4:0);
@@ -15748,7 +15803,7 @@ function connectChatObserver() {
     }
     ywObserverChat=chatEl;ywObserverMode=mode;
     if(!mode || !chatEl)return;
-    if(mount)chatEl.querySelectorAll('.mes_text').forEach(body=>paintChapter(body));
+    if(mount && !redrawPending)chatEl.querySelectorAll('.mes_text').forEach(body=>paintChapter(body));
     chatObserver = new MutationObserver((mutations) => {
         if (active) {
             ywFoldMutations?.(mutations);
@@ -15966,6 +16021,11 @@ function _kinkHookDrawerOnce() {
 }
  
 function kimiColoredTextInkFix(force) {
+    const start=measureStart();
+    try { return kimiColoredTextInkFixImpl(force); }
+    finally { if(start) measureEnd('面板配色',start); }
+}
+function kimiColoredTextInkFixImpl(force) {
     try {
         const els = document.querySelectorAll(KIMI_INK_FIX_SEL);
         if (!els.length) return { n: 0, fixed: 0, kept: 0, deferred: 0 };
@@ -16011,10 +16071,13 @@ function _kinkHookThemeOnce() {
     if (_kinkObsHooked) return false;
     try {
         if (typeof MutationObserver !== 'function' || !document.documentElement) return false;
-        new MutationObserver(() => {
+        // ST temporarily toggles html.position on mobile resize. No palette changed.
+        const themeStyle = css => (css || '').replace(/(^|;)\s*position\s*:[^;]*/gi,'$1').replace(/[;\s]+$/,'').trim();
+        new MutationObserver(records => {
+            if (themeStyle(records[0].oldValue) === themeStyle(document.documentElement.getAttribute('style'))) return;
             clearTimeout(_kinkTimer);
             _kinkTimer = setTimeout(() => { _kinkRetryLeft = _KINK_RETRY_STEPS.length; try { kimiColoredTextInkFix(); } catch (e) { } }, 80);    
-        }).observe(document.documentElement, { attributes: true, attributeFilter: ['style'] });
+        }).observe(document.documentElement, { attributes: true, attributeOldValue:true, attributeFilter: ['style'] });
         _kinkObsHooked = true;
     } catch (e) {   }
     return _kinkObsHooked;
@@ -17637,17 +17700,46 @@ ${(settings.clinePriority && settings.clinePriority.length ? settings.clinePrior
         if (this.checked) resumeRerollSwitches();
         ywRegexBridge.sync();
         historyEditor?.refresh?.();
-        if (!settings.chapterIndex && settings.mutterHideDisplay) redrawMutterFloors();
+        const statusRaw = settings.nsfwEnabled && settings.nsfwHideRaw !== false;
+        applyReasoningHeightCss(settings.reasoningHeightCss);
+        inlineInsApplySwitch();
+        ywUnifiedConsole?.actor?.refresh();
+        nsfwEnsureStyle();
+        if (!settings.enabled || settings.nsfwEnabled) nsfwMountSender();
+        if (!settings.enabled) {
+            document.querySelectorAll('#chat summary.yw-classic-heading').forEach(head => head.classList.remove('yw-classic-heading'));
+            cancelRerollTasks();
+            generationOutput = null;
+            earlyStopTriggered = false;
+            rerollFiredThisGen = false;
+            stopReasoningTimer();
+            ywCancelCardRefresh();
+            clearTimeout(_nsfwCompleteTimer);
+            for (const timer of Object.values(_nsfwGuideSyncTimers)) clearTimeout(timer);
+            clearTimeout(ywLateLife);
+            ywCancelFinish();
+            document.body.classList.remove('yw-nsfw-generating');
+            nsfwMarkGeneratingFloor(false);
+            document.querySelectorAll('#chat .kimi-tps,#chat .yw-nsfw:not(.yw-nsfw-editing)').forEach(el=>el.remove());
+        }
+        if (!settings.chapterIndex && (settings.mutterHideDisplay || statusRaw)) redrawMutterFloors(statusRaw, settings.mutterHideDisplay);
         syncContentIndent();
         applyContentFontSizeCss();
         if (!settings.enabled) { tagAlertBar.clear(); try { ywUnifiedConsole?.actor?.hideBubble?.(); } catch (_) {} }
         const ywChat=document.getElementById('chat');
         if (settings.enabled) ywPresetAwake = ywResolvePreset();
         ywSyncClassicPlayCloseBars();
-        syncYuwenStreamFold();
+        syncYuwenStreamFold(!!settings.chapterIndex);
         if (ywChat) applyYuwenFoldStyle(ywChat);
-        if (settings.chapterIndex) redrawChapterIndexes(false,false,settings.mutterHideDisplay);
+        if (settings.chapterIndex) redrawChapterIndexes(false,false,settings.mutterHideDisplay,statusRaw);
         kimiSyncCaptureObserver();
+        if (settings.enabled) {
+            if (settings.nsfwEnabled) nsfwGuideSyncSoon(400,false);
+            reasoningTimerTick();
+            if (isGenerating) startReasoningTimer();
+            if (settings.showTps) for (const row of ywChat?.querySelectorAll('.mes[mesid]') || []) showTpsForMessage(Number(row.getAttribute('mesid')));
+            if (settings.nsfwEnabled && settings.nsfwShowCards !== false) nsfwReattachAll();
+        }
         vertexRegionRetry.reset();
         updateVertexRegionReadout();
         try { $('#kimi_combo_float').toggle(settings.enabled !== false); } catch (e) { }  
@@ -17883,6 +17975,7 @@ ${(settings.clinePriority && settings.clinePriority.length ? settings.clinePrior
         $("#" + extensionName + "_" + key).on("change", function () {
             settings[key] = this.checked;
             syncYuwenStreamFold();
+            if (key === "yuwenShowTokens") reasoningTimerTick();
             saveSettingsDebounced();
         });
     }
@@ -20657,13 +20750,62 @@ function ywRedrawMessage(id, message) {
 }
 
 // Export only fixed labels, numerical measurements and flags. Never stringify settings.
+// On-demand aggregate only. No layout reads, message excerpts or identifiers.
+function ywReadingHealth(chat, list) {
+    let native=0, duration=0, timers=0, nativeOpen=0, folds=0, open=0, badges=0;
+    let recorded=0, duplicates=0, editing=0, unmatched=0, classic=0, modern=0;
+    for (const row of chat?.querySelectorAll('.mes[mesid]') || []) {
+        const id=Number(row.getAttribute('mesid')), msg=list[id];
+        if (!isAssistantMutterMessage(msg)) continue;
+        if (ywIsFloorEditing(row,id)) { editing++; continue; }
+        const branch=yuwenFoldBranch(row);
+        if (!branch || branch.swipe!==String(msg.swipe_id??0)) continue;
+        if (msg.extra?.reasoning) native++;
+        if (Number(msg.extra?.reasoning_duration)>0) duration++;
+        for (const block of row.querySelectorAll('details.mes_reasoning_details')) {
+            if (block.closest('.mes_text,[data-custom-mod]')) continue;
+            if (block.open) nativeOpen++;
+            if (block.querySelector('.kimi-thinking-timer')) timers++;
+        }
+        const time=readYuwenTime(branch);
+        if (time && !time.legacy) recorded++;
+        let found=0;
+        for (const fold of row.querySelectorAll(YUWEN_FOLD_SELECTOR)) {
+            if (!ywIsThoughtFold(fold)) continue;
+            folds++; found++;
+            if (fold.open) open++;
+            const n=fold.querySelectorAll('summary :is(.kimi-ywcot-time,.custom-kimi-ywcot-time)').length;
+            if (n) badges++;
+            if (n>1) duplicates++;
+        }
+        if (found>1) duplicates++;
+        if (!found && /^\s*<yuwen\s*>/i.test(msg.mes)) unmatched++;
+        classic+=row.querySelectorAll('.yw-classic-play-close-bar[data-yw-owned="classic-play-close"]').length;
+        modern+=row.querySelectorAll('details:is(.yw-play-small_theater_1,.yw-play-small_theater_2,.custom-yw-play-small_theater_1,.custom-yw-play-small_theater_2)').length;
+    }
+    const lines=[
+        '【已挂载 AI 楼 · 跳过编辑中 '+editing+' 楼】',
+        '原生思考 / 有时长 / 工具箱明细 / 展开 '+[native,duration,timers,nativeOpen].join(' / '),
+        '余温思考框 / 有计时记录 / 有明细 / 展开 '+[folds,recorded,badges,open].join(' / '),
+        '原文以余温思考开头但无对应框 '+unmatched+' ｜ 多框或重复明细 '+duplicates,
+        '原生计时 / First Text / Last / Tokens '+[settings.reasoningTimer,settings.yuwenShowFirstText,settings.yuwenShowLast,settings.yuwenShowTokens].map(v=>v?'开':'关').join(' / '),
+        '小剧场模块 / 经典剧场与番外已识别 '+modern+' / '+classic,
+        '字号样式已挂载 · 正文 '+(document.getElementById('kimi-content-font-size-style')?contentFontSizePx()+'px':'否')+' ｜ 小剧场 '+(document.getElementById('kimi-theater-font-size-style')?contentFontSizePx(settings.theaterFontSizePx)+'px':'否')
+    ];
+    if (settings.enabled && unmatched) lines.push('部分余温思考没有独立折叠框，可能已由预设隐藏或改写。');
+    if (settings.enabled && folds && !recorded) lines.push('未找到余温分段计时，历史消息可能只保留首个 Token 用时。');
+    return lines;
+}
+
 function ywHealthReport(includeAddons) {
     const d=getYuwenDiagnostics(), h=d.health;
     const list=ST_Script.chat || [], chat=document.getElementById('chat');
     const count=sel=>chat?.querySelectorAll(sel).length || 0;
     const yn=v=>v?'开':'关';
-    let total=0, max=0;
+    let total=0, max=0, reasoning=0;
     for (const m of list) {
+        const thought=m?.extra?.reasoning;
+        if(typeof thought==="string")reasoning+=thought.length;
         const raw=m?.mes;
         if (typeof raw!=='string') continue;
         total+=raw.length;max=Math.max(max,raw.length);
@@ -20676,10 +20818,16 @@ function ywHealthReport(includeAddons) {
         '【当前聊天 · 报告生成时】',
         '楼层 '+list.length+' ｜ 已挂载 '+count('.mes[mesid]')+' ｜ 总字符 '+total+' ｜ 最长楼 '+max,
         '聊天元素 '+count('*')+' ｜ 图片 '+count('img')+' ｜ iframe '+count('iframe')+' ｜ SVG '+count('svg')+' ｜ 展开 '+count('details[open]'),
+        '原生思考字符 '+reasoning+' ｜ 正文区子元素 '+count('.mes_text *')+' ｜ 原生思考区子元素 '+count('.mes_reasoning *'),
+        '段落 / 换行 / 行内容器 '+[count('p'),count('br'),count('span')].join(' / '),
+        '首行缩进 '+yn(settings.indentContent)+' ｜ CSS 段落 '+count('p.yw-prose-indent,p.custom-yw-prose-indent')+' ｜ 缩进占位 '+count('.yw-indent,.custom-yw-indent'),
+        '思考计时 / 状态卡 / 美化底栏 '+[count('.kimi-thinking-timer,.kimi-ywcot-time'),count('.yw-nsfw'),count('.yw-folio,.custom-yw-folio')].join(' / '),
         '【功能设置】',
         '总开关 '+yn(d.enabled)+' ｜ 美化接管 '+yn(d.chapter)+' ｜ 实际美化 '+yn(d.active)+' ｜ 桌宠 '+yn(settings.companion?.enabled),
         '碎碎念隐藏 '+yn(settings.mutterHideDisplay)+' ｜ 思考折叠 '+yn(settings.yuwenStreamFold)+' ｜ 状态卡 '+yn(settings.nsfwEnabled && settings.nsfwShowCards!==false),
+        '状态模块 '+yn(settings.nsfwEnabled)+' ｜ 状态悬浮窗挂载 '+yn(!!document.getElementById('yw-nsfw-sender'))+' ｜ 思考限高样式 '+yn(!!document.getElementById('kimi-reasoning-height-style')),
         '词汇替换 '+yn(settings.wordReplaceEnabled)+' ｜ 正文字号 '+yn(settings.contentFontSizeEnabled)+' ｜ 小剧场字号 '+yn(settings.theaterFontSizeEnabled),
+        ...ywReadingHealth(chat,list),
         '【预设与美化自检】',
         '预设特征 '+yn(ywPresetMatchedMeta)+' ｜ 唤醒 '+yn(d.awake)+' ｜ 桥接 '+(['off','active','sync','fallback'].includes(d.regex)?d.regex:'未知'),
         '格式化注册 '+yn(d.formatter)+' ｜ 最近回复命中 '+yn(d.executed)+' ｜ 场记 '+yn(d.scene)+' ｜ 覆盖迹象 '+yn(d.overwrite),

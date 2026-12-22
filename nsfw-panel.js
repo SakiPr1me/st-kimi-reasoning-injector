@@ -162,7 +162,10 @@ export function nsfwPurgeLegacyDemo() {
         localStorage.setItem('kimi_nsfw_purged_v2', '1');
     } catch (e) { }
 }
+let _measureStart, _measureEnd;
 export function nsfwInit(opts) {
+    _measureStart = opts?.measureStart;
+    _measureEnd = opts?.measureEnd;
     try {
         if (opts && typeof opts.t === 'function') _t = opts.t;
         if (opts && typeof opts.getSettings === 'function') _getSettings = opts.getSettings;
@@ -2066,7 +2069,26 @@ function nsfwFloatFocus() {
     if (r.top < top) box.scrollTop -= top - r.top;
     else if (r.top + r.height > bottom) box.scrollTop += r.top + r.height - bottom;
 }
+let _floatFrame = 0;
+function scheduleFloatRefresh() {
+    if (_floatFrame || !_nsfwViewport?.isConnected) return;
+    const flush = () => {
+        _floatFrame = 0;
+        if (_nsfwViewport?.isConnected) nsfwFloatRefresh();
+    };
+    _floatFrame = requestAnimationFrame(() => {
+        // Mobile ST clears its temporary fixed root in rAF. Let that run first,
+        // even when our resize listener was registered earlier. Defer at most once.
+        if (document.documentElement.style.position === 'fixed') _floatFrame = requestAnimationFrame(flush);
+        else flush();
+    });
+}
 function nsfwFloatRefresh() {
+    const start = _measureStart?.();
+    try { refreshFloatLayout(); }
+    finally { if (start) _measureEnd?.('状态悬浮窗布局', start); }
+}
+function refreshFloatLayout() {
     const layer = _nsfwViewport;
     if (!layer) return;
     const v = nsfwViewportSize();
@@ -2097,18 +2119,20 @@ function nsfwFloatMount(el) {
     if (!_nsfwViewport || !_nsfwViewport.isConnected) {
         const layer = document.createElement('div'); layer.id = 'yw-nsfw-viewport';
         document.documentElement.appendChild(layer); _nsfwViewport = layer;
-        if (window.addEventListener) window.addEventListener('resize', nsfwFloatRefresh);
+        if (window.addEventListener) window.addEventListener('resize', scheduleFloatRefresh);
         const v = window.visualViewport;
-        if (v && v.addEventListener) { v.addEventListener('resize', nsfwFloatRefresh); v.addEventListener('scroll', nsfwFloatRefresh); }
+        if (v && v.addEventListener) { v.addEventListener('resize', scheduleFloatRefresh); v.addEventListener('scroll', scheduleFloatRefresh); }
     }
     if (el.parentNode !== _nsfwViewport) _nsfwViewport.appendChild(el);
     nsfwFloatRefresh();
 }
 function nsfwFloatRelease() {
     if (!_nsfwViewport || _nsfwViewport.children.length) return;
-    if (window.removeEventListener) window.removeEventListener('resize', nsfwFloatRefresh);
+    if (window.removeEventListener) window.removeEventListener('resize', scheduleFloatRefresh);
     const v = window.visualViewport;
-    if (v && v.removeEventListener) { v.removeEventListener('resize', nsfwFloatRefresh); v.removeEventListener('scroll', nsfwFloatRefresh); }
+    if (v && v.removeEventListener) { v.removeEventListener('resize', scheduleFloatRefresh); v.removeEventListener('scroll', scheduleFloatRefresh); }
+    if (_floatFrame) cancelAnimationFrame(_floatFrame);
+    _floatFrame = 0;
     _nsfwViewport.remove(); _nsfwViewport = null;
 }
 function nsfwFloatRestore(el, key) {
@@ -2305,7 +2329,6 @@ export function nsfwShowSnapshot(name) {
         if (!box) {
             box = document.createElement('div');
             box.id = 'yw-nsfw-preview';
-            nsfwFloatMount(box);
         }
         nsfwFloatMount(box);
         if (box._nsfwDisposeDrag) box._nsfwDisposeDrag();
@@ -2528,10 +2551,12 @@ export function nsfwMountSender() {
     try {
         if (typeof document === 'undefined') return;
         const st = _getSettings() || {};
-        if (!st.nsfwEnabled) {
+        if (st.enabled === false || !st.nsfwEnabled) {
             const old0 = document.getElementById('yw-nsfw-sender');
             if (old0) { if (old0._nsfwDisposeDrag) old0._nsfwDisposeDrag(); old0.remove(); }
-            const pv0 = document.getElementById('yw-nsfw-preview'); if (pv0) { if (pv0._nsfwDisposeDrag) pv0._nsfwDisposeDrag(); pv0.remove(); }
+            const pv0 = document.getElementById('yw-nsfw-preview');
+            if (pv0?.querySelector('.yw-nsfw-editing')) return; // Keep an unfinished user edit intact.
+            if (pv0) { if (pv0._nsfwDisposeDrag) pv0._nsfwDisposeDrag(); pv0.remove(); }
             nsfwFloatRelease();
             return;
         }
@@ -2548,7 +2573,6 @@ export function nsfwMountSender() {
             host.id = 'yw-nsfw-sender';
             host.className = 'yw-nsfw-sd';
             host.setAttribute('role', 'group');
-            nsfwFloatMount(host);
         }
         nsfwFloatMount(host);
         const chatId = nsfwChatId();
@@ -3729,7 +3753,7 @@ const CSS = [
 
 const NSFW_CSS_VER = 'preview-20261201-1';
 function nsfwShouldHideRaw(st = _getSettings() || {}) {
-    return !!st.nsfwEnabled && st.nsfwHideRaw !== false;
+    return st.enabled !== false && !!st.nsfwEnabled && st.nsfwHideRaw !== false;
 }
 export function nsfwEnsureStyle() {
     try {
@@ -3990,7 +4014,7 @@ export function nsfwMountToMessage(messageId, onlyIfMissing) {
         const msg = ctx && ctx.chat ? ctx.chat[messageId] : null;
         if (!msg || msg.is_user || msg.is_system) return false;
         const __st = _getSettings() || {};
-        if (!__st.nsfwEnabled || __st.nsfwShowCards === false) return false;
+        if (__st.enabled === false || !__st.nsfwEnabled || __st.nsfwShowCards === false) return false;
         const chatId = nsfwChatId(ctx);
         const { bucket } = nsfwBucket(chatId);
         const bucketNames = (bucket.order || []).filter((n) => bucket.chars[n] && bucket.chars[n].updatedAt);

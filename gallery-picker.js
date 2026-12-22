@@ -205,7 +205,11 @@ export function mountEditionPicker(root, state) {
     try { const r0 = root.getBoundingClientRect(); if (r0.width > 0 || r0.height > 0) rootVisible = true; } catch {}
     function sense() {
         if (frame || !rootVisible) return;
-        frame = requestAnimationFrame(() => { frame = 0; if (rootVisible) sight(); });
+        const flush = () => { frame = 0; if (rootVisible) sight(); };
+        frame = requestAnimationFrame(() => {
+            if (document.documentElement.style.position === 'fixed') frame = requestAnimationFrame(flush);
+            else flush();
+        });
     }
     function trackVisibility(){
         stopTracking?.();
@@ -857,7 +861,7 @@ export function mountEditionPicker(root, state) {
     }
 
     function refresh() {
-        if (rootVisible) sight();
+        if (rootVisible) sense();
         currentMessage = latest();
         const full = linked.checked = !!settings.linkChapterArt;
         const rolling = random.checked = !!(full && settings.randomEditions && settings.chapterIndex);
@@ -911,7 +915,7 @@ export function mountEditionPicker(root, state) {
         const beforeArt = chapterTheme(), beforeRandom = randomEditionsEnabled(), beforeLink = settings.linkChapterArt;
         change();
         const indexChanged = beforeIndex !== settings.chapterIndex;
-        if(indexChanged)syncYuwenStreamFold();
+        if(indexChanged)syncYuwenStreamFold(true);
         const modeChanged = !!beforeRandom !== !!randomEditionsEnabled() || beforeLink !== settings.linkChapterArt;
         const sceneChanged = modeChanged || indexChanged || beforeScene !== settings.sceneStyle;
         const foldChanged = modeChanged || indexChanged || beforeFold !== settings.yuwenFoldStyle;
@@ -930,7 +934,7 @@ export function mountEditionPicker(root, state) {
         }
         if (artChanged && (beforeIndex || settings.chapterIndex)) {
             redrawChapterIndexes(false,indexChanged);
-            requestAnimationFrame(() => { healFloorFolios(); sight(); });
+            if (!indexChanged) requestAnimationFrame(() => { healFloorFolios(); sense(); });
         }
     }
 

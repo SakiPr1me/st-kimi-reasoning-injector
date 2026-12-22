@@ -717,7 +717,7 @@ export function createCompanion(options = {}) {
         if (state.started || state.disposed || !doc || !doc.body) return state.api;
         ensureStyle();
         state.settings = readCompanionSettings(safeGetSettings());
-        state.enabled = !!state.settings.enabled;
+        state.enabled = safeGetSettings()?.enabled !== false && !!state.settings.enabled;
         state.dock = dockFromSaved();
         state.pos = defaultHome();
         state.home = { ...state.pos };
@@ -794,7 +794,7 @@ export function createCompanion(options = {}) {
         const before = normalizeCompanionSettings(prev);
         const after = normalizeCompanionSettings(next);
         state.settings = after;
-        state.enabled = after.enabled;
+        state.enabled = safeGetSettings()?.enabled !== false && after.enabled;
         syncInteractionBindings();
         if (before.defaultDock !== after.defaultDock && !after.position) {
             state.dock = after.defaultDock;
@@ -819,7 +819,7 @@ export function createCompanion(options = {}) {
     function refresh() {
         if (state.disposed) return state.api;
         const next = readCompanionSettings(safeGetSettings());
-        if (JSON.stringify(state.settings) !== JSON.stringify(next)) {
+        if (state.enabled !== (safeGetSettings()?.enabled !== false && !!next.enabled) || JSON.stringify(state.settings) !== JSON.stringify(next)) {
             applySettingsChange(state.settings, next);
         } else if (state.pet) {
             state.pet.setDarkTheme(detectDarkTheme(doc, win));
