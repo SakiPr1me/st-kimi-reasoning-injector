@@ -1,3 +1,5 @@
+import { healthMarkup, bindHealth, measureStart, measureEnd } from './health.js?b=1.46.655';
+import * as ywHostExtensions from '../../../extensions.js';
 import { connectMessageHost, captureMessage, currentMessage, writeMessages } from './message-writes.js?b=1.46.643';
 import { createRegexBridge, matches as ywDisplayRule, contextControls, bindContextControls, trimCustomContextMessages, normalizeCustomContextRules, stripCustomTagsOutsideProtected, shieldDisplayNotes } from './regex-bridge.js?b=1.46.653';
 import { recoverOfficial, directDisplay, extraPage, bindExtraPages } from './presentation.js?b=1.46.637';
@@ -33,7 +35,7 @@ import { injectRouteProbe, inspectResponse as inspectRouteResponse } from "./rou
 import { createRerollGuard } from "./reroll-guard.js";  
 import { createRerollStatusBar, shortRerollReason } from './reroll-status-bar.js?b=1.46.518';
 import { createVertexRegionRetry, isVertexRegionRetryError, isVertexErrorNotice, ttVertexPvpStatus, vertexRetryRequest, vertexFixedRegion, VERTEX_RETRY_LOCATIONS, VERTEX_RETRY_AUTO, VERTEX_MULTI_REGION_HEADER } from "./vertex-region-retry.js?b=v1.46.519";
-import { nsfwInit, buildInjection as nsfwBuildInjection, nsfwParse, nsfwApply, nsfwMountToMessage, nsfwReattachAll, nsfwChatId, nsfwList, nsfwEnsure, nsfwRemove, nsfwStaticText, nsfwApplyStatic, nsfwMarkMentions, nsfwAllFields, nsfwAddCustomField, nsfwDeleteCustomField, nsfwUpdateCustomField, nsfwSetFieldOverride, nsfwGetChar, nsfwFillDemo, nsfwDumpText, nsfwSaveSnap, nsfwRebuildFromChat, nsfwWrapBlocks, nsfwStripBlocks, nsfwPickForRequest, nsfwBuildSend, nsfwMountSender, nsfwShowSnapshot, nsfwStartObserver, nsfwStopObserver, nsfwClearSendOnce, nsfwInstallFormatterHook, nsfwChipsRender, nsfwRefreshSendUi, nsfwEnsureStyle, nsfwSetAutoSend, nsfwSetGuide, nsfwRewriteRequest, nsfwStripHistory, nsfwSetStat, nsfwSetStats, nsfwProfilesFromText, nsfwEditFloor, nsfwCompleteLatest, nsfwGuideSyncFromPreset, nsfwGuideAllows, NSFW_DEFAULT_RULES } from "./nsfw-panel.js?b=1.46.619";  
+import { nsfwInit, buildInjection as nsfwBuildInjection, nsfwParse, nsfwApply, nsfwMountToMessage, nsfwReattachAll, nsfwChatId, nsfwList, nsfwEnsure, nsfwRemove, nsfwStaticText, nsfwApplyStatic, nsfwMarkMentions, nsfwAllFields, nsfwAddCustomField, nsfwDeleteCustomField, nsfwUpdateCustomField, nsfwSetFieldOverride, nsfwGetChar, nsfwFillDemo, nsfwDumpText, nsfwSaveSnap, nsfwRebuildFromChat, nsfwWrapBlocks, nsfwStripBlocks, nsfwPickForRequest, nsfwBuildSend, nsfwMountSender, nsfwShowSnapshot, nsfwStartObserver, nsfwStopObserver, nsfwClearSendOnce, nsfwInstallFormatterHook, nsfwChipsRender, nsfwRefreshSendUi, nsfwEnsureStyle, nsfwSetAutoSend, nsfwSetGuide, nsfwRewriteRequest, nsfwStripHistory, nsfwSetStat, nsfwSetStats, nsfwProfilesFromText, nsfwEditFloor, nsfwCompleteLatest, nsfwGuideSyncFromPreset, nsfwGuideAllows, NSFW_DEFAULT_RULES } from "./nsfw-panel.js?b=1.46.655";
 import { oai_settings } from "../../../openai.js";  
 import { createCustomModelManager } from './custom-models.js?b=1.46.619';
 import { createSchemeSwitcher } from './scheme-api.js?b=v1.0.0';
@@ -41,7 +43,7 @@ import { createSelfUpdater } from './self-update.js?b=v1.0.4';
 
 import { createPresetControls, deferCard, once as ywOnce } from './panel-loader.js?b=1.46.639';
 import { createTalkFloors } from './talk-floors.js?b=v1.1.1';
-import { createCompanion, COMPANION_DEFAULTS } from './companion.js?b=v2.0.5-638';
+import { createCompanion, COMPANION_DEFAULTS } from './companion.js?b=v2.0.5-655';
 import { applyConsoleHomeDefaults, HOME_ACTION_FAVORITES, HOME_SCHEME_IDS } from './console-home-defaults.js?b=v1.0.2';
 import { getChatCompletionPreset } from '../../../openai.js';
 import { ID as YW_PRESET_ID, TOOLBOX_FLAG_NO_USER_HISTORY, TOOLBOX_FLAG_TOOL_TEXT } from './preset-control-defs.js?b=v1.4.58';
@@ -203,7 +205,7 @@ function ywEnsureSwipesFallback(message) {
 import { setTranslator } from "./locale-bridge.js?b=1.46.601";
 setTranslator(t);
 connectMessageHost(ST_Script);
-const PLUGIN_VERSION = '1.46.654';
+const PLUGIN_VERSION = '1.46.655';
 const { RegexProvider, runRegexScript } = ST_Regex;
 console.log("[余温工具箱] v" + PLUGIN_VERSION + " 已加载（中/英/韩；兼容 ST 1.13 起（1.13.0 / 1.13.5 / 1.14.0 / …/ 1.19 逐档实证可加载，见 W142）× 旧WebView；标签修复拆分 tag-fixer.js）");
 const extensionName = "kimi_reasoning_injector";
@@ -260,6 +262,8 @@ const defaultSettings = {
     reasoningHeightCssValue: 250,     
     contentFontSizeEnabled: false,
     contentFontSizePx: 16,
+    theaterFontSizeEnabled: false,
+    theaterFontSizePx: 16,
     showTps: true,                    
     chapterIndex: true,
     chapterIndexDefaultVersion: 3,
@@ -458,6 +462,7 @@ const UI = {
         chapterIndexLabel: "工具箱接管预设美化",
         indentContentLabel: "正文每段首行缩进两字",
         contentFontSizeLabel: "生成内容正文字体大小",
+        theaterFontSizeLabel: "小剧场文字大小",
         hideFrontendSourceLabel: "隐藏「显示前端代码块」按钮",
         yuwenStreamFoldLabel: "流式生成时可展开余温思维链",
         thinkingLive: "思考中 {s}", thinkingDone: "思考 {s}", yuwenFoldClose: "收起",
@@ -557,6 +562,7 @@ const UI = {
         chapterIndexLabel: "Use toolbox styling for preset modules",
         indentContentLabel: "Indent the first line of each story paragraph (2 em)",
         contentFontSizeLabel: "Generated story font size",
+        theaterFontSizeLabel: "Theater text size",
         hideFrontendSourceLabel: "Hide the “Show frontend code block” button",
         yuwenStreamFoldLabel: "Expand Yuwen reasoning while streaming",
         thinkingLive: "Thinking {s}", thinkingDone: "Thought for {s}", yuwenFoldClose: "Collapse", reasoningTimerLabel: "Live native reasoning timer", reasoningTimerHint: "Shows the elapsed time for native reasoning.",
@@ -653,6 +659,7 @@ const UI = {
         chapterIndexLabel: "프리셋 모듈에 도구상자 스타일 적용",
         indentContentLabel: "본문 문단 첫 줄 두 글자 들여쓰기",
         contentFontSizeLabel: "생성 본문 글꼴 크기",
+        theaterFontSizeLabel: "소극장 글자 크기",
         hideFrontendSourceLabel: "프런트엔드 코드 블록 표시 버튼 숨기기",
         yuwenStreamFoldLabel: "스트리밍 중 여온 사고 과정 펼치기",
         thinkingLive: "사고 중 {s}", thinkingDone: "사고 {s}", yuwenFoldClose: "접기", reasoningTimerLabel: "기본 추론 실시간 타이머", reasoningTimerHint: "기본 추론 시간을 실시간으로 표시합니다.",
@@ -961,6 +968,7 @@ if (settings.injectTarget === undefined) settings.injectTarget = 'kimi';
 if (!Array.isArray(settings.customPresets)) settings.customPresets = [];
 if (settings.reasoningHeightCss === undefined) settings.reasoningHeightCss = defaultSettings.reasoningHeightCss;    
 if (!Number.isFinite(settings.reasoningHeightCssValue) || settings.reasoningHeightCssValue <= 0) settings.reasoningHeightCssValue = 250;
+if (typeof settings.theaterFontSizeEnabled !== 'boolean') settings.theaterFontSizeEnabled = false;
 if (typeof settings.contentFontSizeEnabled !== 'boolean') settings.contentFontSizeEnabled = defaultSettings.contentFontSizeEnabled;
 if (!Number.isFinite(Number(settings.contentFontSizePx)) || Number(settings.contentFontSizePx) < 10 || Number(settings.contentFontSizePx) > 36) settings.contentFontSizePx = defaultSettings.contentFontSizePx;
 if (settings.showTps === undefined) settings.showTps = true;
@@ -3423,6 +3431,11 @@ function ywBbiSlotsEnabled() {
 // A paired block still owns its internal markup. Prompt filtering stays independent.
 const YW_MUTTER_DISPLAY_TAG = /(?<!\\)<(\/?)([\p{L}_][\p{L}\p{N}\p{M}_.:-]*)(?=[\s/>])(?:[^<>'"]|"[^"\r\n]*"|'[^'\r\n]*')*>/giu;
 function stripMutter(text, display = false) {
+    const start = measureStart();
+    try { return stripMutterImpl(text, display); }
+    finally { if (start) measureEnd('碎碎念过滤',start); }
+}
+function stripMutterImpl(text, display = false) {
     if (typeof text !== 'string' || !/<mutter(?=[\s/>])/i.test(text)) return text;
     const masked = autoStopMaskMentions(text).replace(/<!--[\s\S]*?(?:-->|$)/g, part => part.replace(/[^\r\n]/g, ' '));
     // BaiBai appends image tags after a possibly unclosed mutter. Preserve only
@@ -6008,6 +6021,11 @@ function ywRepairFloor(body,message,panels){
 }
 
 function paintChapter(body, finished = false) {
+    const start = measureStart();
+    try { return paintChapterImpl(body, finished); }
+    finally { if (start) measureEnd('美化绘制',start); }
+}
+function paintChapterImpl(body, finished = false) {
     let prior = chapterViews.get(body);
     const row = body.closest('.mes');
     const id = row?.getAttribute('mesid');
@@ -6829,7 +6847,7 @@ function ywIsFloorEditing(row, id) {
 }
 const YW_RENDERED_FLOOR_SEL = '.yw-end,.custom-yw-end,.yw-play,.custom-yw-play,.yw-scene,.custom-yw-scene,.yw-volume,.custom-yw-volume,.yw-front,.custom-yw-front,.yw-folio,.yw-stage,.yw-play-close-bar,.yw-native-panel,.yw-aside,.custom-yw-aside,details.yw-critique,details.custom-yw-critique,details.ywcot,details.custom-ywcot';
 let ywRedrawToken = 0;
-function redrawChapterIndexes(skipScenes = false, takeoverChanged = false) {
+function redrawChapterIndexes(skipScenes = false, takeoverChanged = false, includeMutter = false) {
     const token = ++ywRedrawToken;
     const active = ywArtActive();
     if (takeoverChanged) {
@@ -6863,8 +6881,8 @@ function redrawChapterIndexes(skipScenes = false, takeoverChanged = false) {
         // Turning OFF Yuwen beauty (e.g. switching to a non-Yuwen preset) only redraws floors
         // that actually carry Yuwen DOM nodes — never touch unrelated third-party / <think> floors.
         if (!active) {
-            if (!hasRenderedToolbox) continue;
-        } else if (!hasRenderedToolbox && !/阿七[：:]/.test(raw) && !/<(?:scene|critique|think|thinking|reasoning|yuwen|Danmaku|choice|todo|remind|Events|zy|extra|small_theater_[12]\b[^>]*)>/i.test(raw)) {
+            if (!hasRenderedToolbox && !(includeMutter && stripMutter(raw,true)!==raw)) continue;
+        } else if (!hasRenderedToolbox && !(includeMutter && stripMutter(raw,true)!==raw) && !/阿七[：:]/.test(raw) && !/<(?:scene|critique|think|thinking|reasoning|yuwen|Danmaku|choice|todo|remind|Events|zy|extra|small_theater_[12]\b[^>]*)>/i.test(raw)) {
             paintChapter(body);
             continue;
         }
@@ -6881,7 +6899,7 @@ function redrawChapterIndexes(skipScenes = false, takeoverChanged = false) {
         const suppress = !active;
         if (suppress) ywSuppressAutoWake = true;
         try {
-            ST_Script.updateMessageBlock(id, message);
+            ywRedrawMessage(id, message);
         } finally {
             if (suppress) ywSuppressAutoWake = false;
         }
@@ -7264,6 +7282,11 @@ function ywSourceRules() {
 }
 let ywHeaderMemo;
 function ywRawPresentation(text,context) {
+    const start = measureStart();
+    try { return ywRawPresentationImpl(text,context); }
+    finally { if (start) measureEnd('格式化',start); }
+}
+function ywRawPresentationImpl(text,context) {
     if (!ywSuppressAutoWake && settings.enabled && settings.chapterIndex && !ywPresetAwake && !context.isUser && !context.isSystem && !context.isReasoning && ywHasPairedTags(text)) {
         ywPresetAwake = true;
         queueMicrotask(() => { ywRegexBridge.sync(); syncYuwenStreamFold(); });
@@ -7464,10 +7487,10 @@ function redrawMutterFloors() {
         const id = Number(row.getAttribute('mesid'));
         const message = ST_Script.chat?.[id];
         if (!isAssistantMutterMessage(message) || id === ST_Script.streamingProcessor?.messageId
-            || row.querySelector('#curEditTextarea, .yw-dbl-edit-input, .reasoning_edit_textarea, .kimi-tag-diff')) continue;
+            || ywIsFloorEditing(row,id)) continue;
         const text = message.extra?.display_text ?? message.mes;
         if (stripMutter(text, true) === text) continue;
-        ST_Script.updateMessageBlock?.(id, message);
+        ywRedrawMessage(id, message);
         void eventSource.emit(event_types.CHARACTER_MESSAGE_RENDERED, id, 'yw-mutter-display');
     }
 }
@@ -12956,11 +12979,34 @@ function applyReasoningHeightCss(on) {
  
 if (settings.reasoningHeightCss) applyReasoningHeightCss(true);
 
-function contentFontSizePx() {
-    const v = Number(settings.contentFontSizePx);
+function contentFontSizePx(value = settings.contentFontSizePx) {
+    const v = Number(value);
     return (Number.isFinite(v) && v >= 10 && v <= 36) ? Math.round(v * 2) / 2 : 16;
 }
+function applyTheaterFontSizeCss() {
+    const id = 'kimi-theater-font-size-style';
+    const existing = document.getElementById(id);
+    if (!settings.enabled || !settings.theaterFontSizeEnabled) {
+        existing?.remove();
+        return;
+    }
+    const style = existing || document.createElement('style');
+    style.id = id;
+    const px = contentFontSizePx(settings.theaterFontSizePx);
+    // Classic templates get the owned close bar only after their structure is verified.
+    const root = '#chat .mes[is_user="false"]:not([is_system="true"]) .mes_text';
+    const modern = 'details:is(.yw-play-small_theater_1,.yw-play-small_theater_2,.custom-yw-play-small_theater_1,.custom-yw-play-small_theater_2,.yw-play-extra,.custom-yw-play-extra):not(:has(.yw-extra-host,iframe,.TH-render))';
+    const classic = 'details:is(#theater-details,#custom-theater-details,#extra-details,#custom-extra-details):has(> .yw-classic-play-close-bar[data-yw-owned="classic-play-close"]):not(:has(iframe,.TH-render))';
+    style.textContent = `
+${root} ${modern},
+${root} ${modern} > :is(p,ul,ol,blockquote),
+${root} ${classic} > :is(p,ul,ol,blockquote,small_theater_1,small_theater_2,extra,.theater-content,.custom-theater-content,.theater-body,.extra-content,.custom-extra-content,.extra-body,.story-content) {
+    font-size: ${px}px !important;
+}`;
+    if (!existing) document.head.append(style);
+}
 function applyContentFontSizeCss() {
+    applyTheaterFontSizeCss();
     try {
         const on = !!(settings.enabled !== false && settings.contentFontSizeEnabled);
         const existing = document.getElementById('kimi-content-font-size-style');
@@ -13182,13 +13228,40 @@ function getYuwenFoldRule(scripts = ST_Regex.getRegexScripts?.({ allowedOnly: tr
     return rules.length === 1 ? rules[0] : null;
 }
 
+function ywClassicMetricsEnabled() {
+    return settings.enabled && !settings.chapterIndex && ywPresetMatchedMeta &&
+        YUWEN_METRIC_OPTIONS.some(([key]) => settings[key]);
+}
+
+// Decorate only the preset's own fold. No streaming observer or artwork in classic mode.
+function refreshClassicMetrics(root) {
+    const start = measureStart();
+    try { return refreshClassicMetricsImpl(root); }
+    finally { if (start) measureEnd('原版思考统计',start); }
+}
+function refreshClassicMetricsImpl(root) {
+    if (!root || !ywClassicMetricsEnabled()) return;
+    for (const fold of root.querySelectorAll(YUWEN_FOLD_SELECTOR)) {
+        const row = fold.closest('.mes');
+        const branch = yuwenFoldBranch(row);
+        if (!branch || ywIsFloorEditing(row, Number(row.getAttribute('mesid'))) ||
+            fold.closest('pre,code,blockquote,.TH-render,[data-custom-mod],.mes_reasoning,content') ||
+            fold.parentElement.closest('details')) continue;
+        const title = fold.querySelector(':scope > summary');
+        if (!title?.querySelector('.ywcot-t,.custom-ywcot-t') ||
+            !fold.querySelector(':scope > :is(.ywcot-b,.custom-ywcot-b)')) continue;
+        renderYuwenThinkingMetrics(branch, fold, title);
+    }
+}
+
 function trackYuwenThinkingTime(text) {
     const stream = ST_Script.streamingProcessor;
     if (!settings.enabled || !stream || stream.type === 'continue' || typeof text !== 'string' || !text) return;
     const now = Date.now();
     let clock = yuwenStreamClock.get(stream);
     if (clock === undefined) {
-        const rule = getYuwenFoldRule() ?? (settings.chapterIndex && ywNativeAvailable() && settings.yuwenStreamFold && ywOfficialPreset() ? {findRegex:'^([\\s\\S]*?)(?=<(?:critique|scene|content)>)'} : null);
+        const rule = getYuwenFoldRule() ?? ((ywClassicMetricsEnabled() ||
+            (settings.chapterIndex && ywNativeAvailable() && settings.yuwenStreamFold && ywOfficialPreset())) ? {findRegex:'^([\\s\\S]*?)(?=<(?:critique|scene|content)>)'} : null);
         clock = rule ? {
             rule: rule.findRegex,
             started: yuwenStreamStarts.get(stream) ?? stream.createdAt?.getTime(),
@@ -13253,6 +13326,7 @@ eventSource.on(event_types.MESSAGE_RECEIVED, messageId => {
     (message.extra ??= {})[YUWEN_TIMING_KEY] = timing;
     const swipeInfo = message.swipe_info?.[Number(swipe)];
     if (swipeInfo) (swipeInfo.extra ??= {})[YUWEN_TIMING_KEY] = timing;
+    if (ywClassicMetricsEnabled()) refreshClassicMetrics(document.querySelector('#chat .mes[mesid="' + Number(messageId) + '"]'));
 });
 
 function readYuwenTime(branch) {
@@ -13286,7 +13360,8 @@ function renderYuwenThinkingMetrics(branch, fold, title) {
         metrics.push(['last', 'Last', time.legacy ? '—' : fmtThinkingTime(time.thinkingMs, false)]);
     }
     if (settings.yuwenShowTokens) {
-        const notes = fold.querySelector(':scope > :is(.custom-ywcot-b, .ywcot-b)')?.textContent.trim();
+        const notes = fold.querySelector(':scope > :is(.custom-ywcot-b, .ywcot-b)')?.textContent.trim()
+            .replace(/^<yuwen\s*>([\s\S]*?)<\/yuwen\s*>/i, (_, body) => body.trim());
         if (notes) metrics.push(['tokens', 'Tokens', estimateTokens(notes).toLocaleString() + 't']);
     }
     let layout = title.querySelector(':scope > :is(.kimi-ywcot-title-layout,.custom-kimi-ywcot-title-layout)');
@@ -13454,6 +13529,7 @@ function createYwStreamHeadings() {
 // Keep only the most recent fragment. Never parse or store the story body.
 let ywFoldFragment;
 function ywPreparedFold(html,context) {
+    if (!ywArtActive()) return html;
     const stream=ST_Script.streamingProcessor;
     if ((!window.__TAURITAVERN__ && !power_user?.stream_fade_in) || !settings.enabled || !settings.yuwenStreamFold ||
         context.isUser || context.isSystem || context.isReasoning || !stream || stream.isFinished ||
@@ -13577,6 +13653,11 @@ function ywResolvePresetMeta(){
     return false;
 }
 function ywResolvePreset(){
+    const start = measureStart();
+    try { return ywResolvePresetImpl(); }
+    finally { if (start) measureEnd('预设识别',start); }
+}
+function ywResolvePresetImpl(){
     ywPresetMatchedMeta = ywResolvePresetMeta();
     if (ywPresetMatchedMeta) return true;
     // Require paired Yuwen tags in recent chat messages so non-Yuwen presets with lone generic tags stay dormant.
@@ -13790,7 +13871,9 @@ function ywRefreshLifecycle(chatAlreadyQueued=false) {
     ywRegexBridge.sync();
     refreshYwContext?.();
     const before=ywLifeActive;
+    const wasClassic = ywClassicMetricsEnabled();
     ywPresetAwake=ywResolvePreset();
+    if (wasClassic !== ywClassicMetricsEnabled() && !settings.chapterIndex) { syncYuwenStreamFold(); return; }
     if(before===ywArtActive()){
         connectChatObserver();
         if(!chatAlreadyQueued || !ywRestoringChat)ywCheckMounts();
@@ -13877,7 +13960,10 @@ function syncYuwenStreamFold() {
             fold.querySelector(':scope > :is(.kimi-ywcot-end,.custom-kimi-ywcot-end)')?.remove();
         });
     }
-    if (!ywArtActive()) return;
+    if (!ywArtActive()) {
+        refreshClassicMetrics(chat);
+        return;
+    }
     if (!document.getElementById('kimi-ywcot-style')) {
         const style = document.createElement('style');
         style.id = 'kimi-ywcot-style';
@@ -14019,6 +14105,11 @@ function syncYuwenStreamFold() {
 
  
 function showTpsForMessage(messageId) {
+    const start = measureStart();
+    try { return showTpsForMessageImpl(messageId); }
+    finally { if (start) measureEnd('生成速度',start); }
+}
+function showTpsForMessageImpl(messageId) {
     if (!settings.enabled || !settings.showTps) return;
     try {
         const ctx = (typeof window !== 'undefined' && window.SillyTavern?.getContext) ? window.SillyTavern.getContext() : null;
@@ -14181,11 +14272,11 @@ function tickActiveReasoning() {
 for (const event of [event_types.CHARACTER_MESSAGE_RENDERED, event_types.MESSAGE_UPDATED, event_types.MESSAGE_SWIPED].filter(Boolean)) {
     eventSource.on(event, id => {
         const row = Number.isInteger(Number(id)) ? document.querySelector('#chat .mes[mesid="' + Number(id) + '"]') : null;
-        if (row) reasoningTimerTick(row);
+        if (row) { reasoningTimerTick(row); refreshClassicMetrics(row); }
     });
 }
 for (const event of [event_types.CHAT_CHANGED, event_types.MORE_MESSAGES_LOADED].filter(Boolean)) {
-    eventSource.on(event, () => { requestAnimationFrame(() => reasoningTimerTick()); });
+    eventSource.on(event, () => { requestAnimationFrame(() => { reasoningTimerTick(); refreshClassicMetrics(document.getElementById("chat")); }); });
 }
 
 function startReasoningTimer(rate = 300) {
@@ -14399,10 +14490,19 @@ function nsfwSyncChat() {
     try {
         if (!settings.nsfwEnabled) return;
         const ctx = (typeof window !== 'undefined' && window.SillyTavern?.getContext) ? window.SillyTavern.getContext() : null;
-        if (ctx) nsfwRebuildFromChat(nsfwChatId(ctx), ctx.chat);
+        if (ctx && settings.enabled) {
+            const start=measureStart();
+            try { nsfwRebuildFromChat(nsfwChatId(ctx), ctx.chat); }
+            finally { if (start) measureEnd('状态档案重建', start); }
+        }
     } catch (e) { }
 }
 function nsfwHook(id, rebuild) {
+    const start = measureStart();
+    try { return nsfwHookImpl(id, rebuild); }
+    finally { if (start) measureEnd('状态卡事件',start); }
+}
+function nsfwHookImpl(id, rebuild) {
     try {
          
         if (rebuild) {
@@ -14687,7 +14787,10 @@ function bindNsfwCard() {
 
 eventSource.on(event_types.CHARACTER_MESSAGE_RENDERED, (id, type) => {
     showTpsForMessage(id);
-    if (type !== YW_SNAPSHOT_RERENDER && type !== YW_SCENE_DISPLAY_RERENDER) nsfwHook(id);
+    if (type === 'yw-mutter-display') {
+        // A display-only redraw must not schedule state completion / history writes.
+        if (settings.enabled && settings.nsfwEnabled && settings.nsfwShowCards !== false) nsfwMountToMessage(id,true);
+    } else if (type !== YW_SNAPSHOT_RERENDER && type !== YW_SCENE_DISPLAY_RERENDER) nsfwHook(id);
 });
 
  
@@ -14820,7 +14923,7 @@ function nsfwCompleteLatestSoon(ms) {
         clearTimeout(_nsfwCompleteTimer);
         _nsfwCompleteTimer = setTimeout(async () => {
             try {
-                if (!settings.nsfwEnabled) return;
+                if (!settings.enabled || !settings.nsfwEnabled) return;
                 const r = await nsfwCompleteLatest();
                 if (r?.ok === false) { console.warn('[余温工具箱] 状态补全保存失败'); return; }
                 if (r && r.ok === true && r.changed) { [30, 300, 900].forEach((ms) => setTimeout(() => { try { if (document.querySelector('.yw-nsfw-editing')) return; nsfwReattachAll(); } catch (e1) { } }, ms)); }        
@@ -16478,6 +16581,7 @@ function initSettingsPanel() {
     </select>
 </div>
 
+${healthMarkup}
 <div class="yw-p1-tabs" role="tablist" aria-label="基础设置分页">
     <button type="button" class="yw-p1-tab" role="tab" data-p1-tab="beauty" aria-selected="true">预设美化</button>
     <button type="button" class="yw-p1-tab" role="tab" data-p1-tab="tools" aria-selected="false">${t('baseGroupShortcuts')}</button>
@@ -16634,6 +16738,12 @@ function initSettingsPanel() {
                     <input id="${extensionName}_content_font_size" type="checkbox" ${settings.contentFontSizeEnabled ? 'checked' : ''}/>
                     <span>${t('contentFontSizeLabel')}</span>
                     <input id="${extensionName}_content_font_size_value" type="number" min="10" max="36" step="0.5" class="text_pole kimi-num" value="${contentFontSizePx()}"/>
+                    <span class="kimi-hint" style="display:inline">px</span>
+                </label>
+                <label class="checkbox_label yw-chk-span2" style="display:inline-flex;align-items:center;gap:5px;flex-wrap:wrap">
+                    <input id="${extensionName}_theater_font_size" type="checkbox" ${settings.theaterFontSizeEnabled ? 'checked' : ''}/>
+                    <span>${t('theaterFontSizeLabel')}</span>
+                    <input id="${extensionName}_theater_font_size_value" type="number" min="10" max="36" step="0.5" class="text_pole kimi-num" value="${contentFontSizePx(settings.theaterFontSizePx)}"/>
                     <span class="kimi-hint" style="display:inline">px</span>
                 </label>
                 <label class="checkbox_label yw-chk-span2">
@@ -17527,7 +17637,7 @@ ${(settings.clinePriority && settings.clinePriority.length ? settings.clinePrior
         if (this.checked) resumeRerollSwitches();
         ywRegexBridge.sync();
         historyEditor?.refresh?.();
-        redrawMutterFloors();
+        if (!settings.chapterIndex && settings.mutterHideDisplay) redrawMutterFloors();
         syncContentIndent();
         applyContentFontSizeCss();
         if (!settings.enabled) { tagAlertBar.clear(); try { ywUnifiedConsole?.actor?.hideBubble?.(); } catch (_) {} }
@@ -17536,7 +17646,7 @@ ${(settings.clinePriority && settings.clinePriority.length ? settings.clinePrior
         ywSyncClassicPlayCloseBars();
         syncYuwenStreamFold();
         if (ywChat) applyYuwenFoldStyle(ywChat);
-        if (settings.chapterIndex) redrawChapterIndexes();
+        if (settings.chapterIndex) redrawChapterIndexes(false,false,settings.mutterHideDisplay);
         kimiSyncCaptureObserver();
         vertexRegionRetry.reset();
         updateVertexRegionReadout();
@@ -17674,6 +17784,7 @@ ${(settings.clinePriority && settings.clinePriority.length ? settings.clinePrior
         saveSettingsDebounced();
     });
     mountEditionPicker(document.getElementById(extensionName + '_library'));
+    bindHealth(panelScope, ywHealthReport, () => !!settings.enabled);
     bindYwCheck(panelScope.panel.querySelector('.yw-check'));
     const p1TabButtons = Array.from(panelScope.panel.querySelectorAll('.yw-p1-tab[data-p1-tab]'));
     const p1Panes = Array.from(panelScope.panel.querySelectorAll('.yw-p1-pane[data-p1-pane]'));
@@ -17734,6 +17845,19 @@ ${(settings.clinePriority && settings.clinePriority.length ? settings.clinePrior
         if (Number.isFinite(v) && v >= 10 && v <= 36) {
             settings.contentFontSizePx = Math.round(v * 2) / 2;
             if (settings.contentFontSizeEnabled) applyContentFontSizeCss();
+            saveSettingsDebounced();
+        }
+    });
+    $("#" + extensionName + "_theater_font_size").on("change", function () {
+        settings.theaterFontSizeEnabled = this.checked;
+        applyTheaterFontSizeCss();
+        saveSettingsDebounced();
+    });
+    $("#" + extensionName + "_theater_font_size_value").on("input", function () {
+        const v = Number($(this).val());
+        if (Number.isFinite(v) && v >= 10 && v <= 36) {
+            settings.theaterFontSizePx = Math.round(v * 2) / 2;
+            if (settings.theaterFontSizeEnabled) applyTheaterFontSizeCss();
             saveSettingsDebounced();
         }
     });
@@ -20525,3 +20649,56 @@ export function getYuwenDiagnostics(){
     });
 }
 
+
+function ywRedrawMessage(id, message) {
+    const start = measureStart();
+    try { ST_Script.updateMessageBlock?.(id, message); }
+    finally { if (start) measureEnd('楼层重绘',start); }
+}
+
+// Export only fixed labels, numerical measurements and flags. Never stringify settings.
+function ywHealthReport(includeAddons) {
+    const d=getYuwenDiagnostics(), h=d.health;
+    const list=ST_Script.chat || [], chat=document.getElementById('chat');
+    const count=sel=>chat?.querySelectorAll(sel).length || 0;
+    const yn=v=>v?'开':'关';
+    let total=0, max=0;
+    for (const m of list) {
+        const raw=m?.mes;
+        if (typeof raw!=='string') continue;
+        total+=raw.length;max=Math.max(max,raw.length);
+    }
+    const ua=navigator.userAgent;
+    const browser=/Edg/.test(ua)?'Edge':/Firefox|FxiOS/.test(ua)?'Firefox':/Chrom|CriOS/.test(ua)?'Chromium':/Safari/.test(ua)?'Safari':'未知';
+    const lines=[
+        '余温工具箱 v'+PLUGIN_VERSION+' · '+d.host+' '+d.hostVersion,
+        browser+' ｜ '+(navigator.maxTouchPoints?'触屏':'非触屏')+' ｜ '+innerWidth+'×'+innerHeight,
+        '【当前聊天 · 报告生成时】',
+        '楼层 '+list.length+' ｜ 已挂载 '+count('.mes[mesid]')+' ｜ 总字符 '+total+' ｜ 最长楼 '+max,
+        '聊天元素 '+count('*')+' ｜ 图片 '+count('img')+' ｜ iframe '+count('iframe')+' ｜ SVG '+count('svg')+' ｜ 展开 '+count('details[open]'),
+        '【功能设置】',
+        '总开关 '+yn(d.enabled)+' ｜ 美化接管 '+yn(d.chapter)+' ｜ 实际美化 '+yn(d.active)+' ｜ 桌宠 '+yn(settings.companion?.enabled),
+        '碎碎念隐藏 '+yn(settings.mutterHideDisplay)+' ｜ 思考折叠 '+yn(settings.yuwenStreamFold)+' ｜ 状态卡 '+yn(settings.nsfwEnabled && settings.nsfwShowCards!==false),
+        '词汇替换 '+yn(settings.wordReplaceEnabled)+' ｜ 正文字号 '+yn(settings.contentFontSizeEnabled)+' ｜ 小剧场字号 '+yn(settings.theaterFontSizeEnabled),
+        '【预设与美化自检】',
+        '预设特征 '+yn(ywPresetMatchedMeta)+' ｜ 唤醒 '+yn(d.awake)+' ｜ 桥接 '+(['off','active','sync','fallback'].includes(d.regex)?d.regex:'未知'),
+        '格式化注册 '+yn(d.formatter)+' ｜ 最近回复命中 '+yn(d.executed)+' ｜ 场记 '+yn(d.scene)+' ｜ 覆盖迹象 '+yn(d.overwrite),
+        '恢复检查 / 尝试 / 成功 / 限流 '+[h.transitions,h.attempts,h.restored,h.limited].join(' / '),
+        '聊天观察器 '+yn(d.observer)+' ｜ 待绘 '+pendingChapterBodies.size+' ｜ 流式 '+yn(d.stream)+' ｜ 收尾 '+yn(d.waiting),
+        '计时器 · 思考 '+yn(reasoningTimerInterval)+' ｜ 恢复 '+yn(ywRecoveryWatch)+' ｜ 重试 '+yn(rerollFuseTimer),
+    ];
+    try {
+        const rules=oai_settings?.extensions?.regex_scripts;
+        if (Array.isArray(rules)) lines.push('预设正则总数 / 未禁用 / 官方显示签名 '+[rules.length,rules.filter(r=>r&&!r.disabled).length,rules.filter(r=>r&&ywDisplayRule(r,tavernLib.sha256)).length].join(' / '));
+        else lines.push('预设正则不可用');
+    } catch { lines.push('正则签名检查不可用'); }
+    if (includeAddons) {
+        const names=ywHostExtensions.extensionNames;
+        const known=['st-mate','ST-BaiBai-Image-R3','JS-Slash-Runner','SillyTavern-Quick-Reply'];
+        const detected=Array.isArray(names) && known.filter(key=>names.some(n=>typeof n==='string' && n.toLowerCase()==='third-party/'+key.toLowerCase() && !extension_settings.disabledExtensions?.includes(n)));
+        lines.push('已知扩展（安装且未禁用） '+(detected?detected.join('、')||'未识别':'宿主未提供'));
+    }
+    if (!d.enabled) lines.push('工具箱已关闭，功能设置仅供对照。');
+    if (d.active && d.overwrite) lines.push('出现恢复记录，可在预设美化中运行详细自检。');
+    return lines;
+}

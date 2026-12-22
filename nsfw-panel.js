@@ -3907,6 +3907,27 @@ export function nsfwSnapOf(chatId, msgId) {
 
 /** ★W465：只画最新一条「带状态块」的 assistant 的卡（再往后的 SFW 回复不画卡）。
     旧楼不再渲染整张卡 —— 看历史请点悬浮条名字，用预览里的 ◀ ▶ 按需读那一楼。 */
+// Display can only attach a mounted card. Never walk older unloaded history.
+// Still check newer gaps (virtualized rows) before promoting a visible card.
+function latestMountableCard(ctx) {
+    const chat = ctx?.chat;
+    if (!Array.isArray(chat)) return -1;
+    let candidate = -1;
+    const rows = document.querySelectorAll('#chat .mes[mesid]');
+    for (let i = rows.length - 1; i >= 0; i--) {
+        const id = Number(rows[i].getAttribute('mesid'));
+        if (!Number.isInteger(id) || id <= candidate) continue;
+        const m = chat[id];
+        if (m && !m.is_user && !m.is_system && hasStateCard(m, String(m.mes || ''))) candidate = id;
+    }
+    if (candidate < 0) return -1;
+    for (let i = chat.length - 1; i > candidate; i--) {
+        const m = chat[i];
+        if (m && !m.is_user && !m.is_system && hasStateCard(m, String(m.mes || ''))) return -1;
+    }
+    return candidate;
+}
+
 export function nsfwLatestCardFloor(ctx) {
     try {
         const c = ctx || ((typeof window !== 'undefined' && window.SillyTavern && window.SillyTavern.getContext) ? window.SillyTavern.getContext() : null);
@@ -3977,7 +3998,7 @@ export function nsfwMountToMessage(messageId, onlyIfMissing) {
         const mesEl = document.querySelector('.mes[mesid="' + messageId + '"]');
         if (!mesEl) return false;
         /* ★W465：只保留最新一楼的卡；旧楼调用到这里只做摘卡，不解析、不建卡。 */
-        const latestId = nsfwLatestCardFloor(ctx);
+        const latestId = latestMountableCard(ctx);
         nsfwPruneOldCards(latestId);
         if (latestId !== Number(messageId)) {
             /* 旧楼/刚切到没块的 SFW 分支：把最新那张带块的卡补回来（只补缺，不重建） */
@@ -4119,16 +4140,8 @@ export function nsfwStartObserver() {
                     if (!ctx || !Array.isArray(ctx.chat)) return;
                     /* ★W465：旧楼被酒馆重渲染时不再补卡；只保证最新一楼有卡。 */
                     // A DOM repair cannot mount an invisible floor. Do not traverse hidden history.
-                    let latestId=-1;
-                    const rows=chat.querySelectorAll('.mes[mesid]');
-                    for(let i=rows.length-1;i>=0;--i){
-                        const id=Number(rows[i].getAttribute('mesid')),msg=ctx.chat[id];
-                        if(msg && !msg.is_user && !msg.is_system && hasStateCard(msg,String(msg.mes||''))){
-                            latestId=id;break;
-                        }
-                    }
+                    const latestId=latestMountableCard(ctx);
                     if(latestId<0 && !chat.querySelector('.yw-nsfw'))return;
-                    if(latestId>=0)latestId=nsfwLatestCardFloor(ctx);
                     nsfwPruneOldCards(latestId);
                     if (latestId < 0) return;
                     const el = document.querySelector('#chat .mes[mesid="' + latestId + '"]');
@@ -4149,7 +4162,7 @@ export function nsfwReattachAll(onlyIds, onlyMissing) {
     try {
         /* ★W465：整聊只保留最新一楼的一张卡；onlyIds 保留参数兼容，不再逐楼建卡。 */
         const ctx = (typeof window !== 'undefined' && window.SillyTavern && window.SillyTavern.getContext) ? window.SillyTavern.getContext() : null;
-        const latestId = nsfwLatestCardFloor(ctx);
+        const latestId = latestMountableCard(ctx);
         nsfwPruneOldCards(latestId);
         if (latestId < 0) return;
         nsfwMountToMessage(latestId, !!onlyMissing);

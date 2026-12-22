@@ -241,7 +241,7 @@ export function createCompanion(options = {}) {
         settingsPanel: null,
         listeners: [],
         bubbleTimer: 0,
-        idleSleepTimer: 0,
+        idleSleepTimer: 0, resizeFrame: 0,
         lastUserInteraction: Date.now(),
         api: null,
     };
@@ -543,6 +543,8 @@ export function createCompanion(options = {}) {
             if (!state.listeners.length) bindInteractions();
             return;
         }
+        if (state.resizeFrame) win.cancelAnimationFrame(state.resizeFrame);
+        state.resizeFrame = 0;
         clearInterval(state.idleSleepTimer);
         state.idleSleepTimer=0;
         for(const off of state.listeners.splice(0))off();
@@ -691,10 +693,16 @@ export function createCompanion(options = {}) {
             }
         });
 
-        listen(win, 'resize', () => applySizeAndPosition(false));
-        if (win.visualViewport) {
-            listen(win.visualViewport, 'resize', () => applySizeAndPosition(false));
-        }
+        const fitViewport = () => {
+            if (!state.enabled || state.disposed || state.resizeFrame) return;
+            if (!win.requestAnimationFrame) return applySizeAndPosition(false);
+            state.resizeFrame = win.requestAnimationFrame(() => {
+                state.resizeFrame = 0;
+                if (state.enabled && !state.disposed) applySizeAndPosition(false);
+            });
+        };
+        listen(win, 'resize', fitViewport);
+        if (win.visualViewport) listen(win.visualViewport, 'resize', fitViewport);
 
         // Gentle idle auto-sleep after 3 minutes of inactivity
         state.idleSleepTimer = setInterval(() => {
@@ -1015,6 +1023,8 @@ export function createCompanion(options = {}) {
         if (state.disposed) return;
         state.disposed = true;
         clearTimeout(state.bubbleTimer);
+        if (state.resizeFrame) win.cancelAnimationFrame(state.resizeFrame);
+        state.resizeFrame = 0;
         clearInterval(state.idleSleepTimer);
         if (state.pet) { try { state.pet.destroy(); } catch (_) {} state.pet = null; }
         for (const off of state.listeners.splice(0)) { try { off(); } catch (_) {} }
