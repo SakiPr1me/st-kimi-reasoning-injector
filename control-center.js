@@ -1,4 +1,4 @@
-import { rootThemeChanged } from './theme-watch.js?b=1.46.658';
+import { rootThemeChanged } from './theme-watch.js?b=1.46.660';
 /* ==========================================================================
    余小温主控 · 统一总控台
    - 只负责外壳与页面切换；模块状态、预设、角色设置全部由主模块提供。

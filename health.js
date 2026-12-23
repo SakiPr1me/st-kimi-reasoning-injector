@@ -67,7 +67,7 @@ function record(done, master) {
         return '本站其他';
     }
     function kind(s) {
-        if(s.invokerType==='event-listener')return /(?:^|[. :])resize$/i.test(s.invoker||'')?'尺寸事件':'其他事件';
+        if(s.invokerType==='event-listener')return /(?:^|[. :]|on)resize$/i.test(s.invoker||'')?'尺寸事件':'其他事件';
         if(s.invokerType==='user-callback'){
             const name=s.invoker||'';
             if(name.includes('requestAnimationFrame'))return '动画回调';
@@ -92,15 +92,23 @@ function record(done, master) {
         pending.set(kind,now);
         mark(kind,now);
     }
-    // Android can hide the keyboard without blurring the textarea. Classify
-    // window height changes only, without measuring any chat nodes or treating
-    // visualViewport's companion event as another transition.
-    let height=window.innerHeight, width=window.innerWidth;
+    // Android can hide the keyboard without blurring the textarea. Prefer
+    // visualViewport dimensions so resize sampling never forces a synchronous
+    // layout flush after ST writes --doc-height on window.resize.
+    const readViewportSize = () => {
+        const vv = window.visualViewport;
+        if (vv && Number.isFinite(vv.height) && Number.isFinite(vv.width)) {
+            const s = Number.isFinite(vv.scale) && vv.scale > 0 ? vv.scale : 1;
+            return { h: round(vv.height * s), w: round(vv.width * s) };
+        }
+        return { h: window.innerHeight, w: window.innerWidth };
+    };
+    let { h: height, w: width } = readViewportSize();
     const directions=new Map(), resizeMarks=[];
     const boxes=new Map(), boxTimeline=[];
     let boxObserver;
     function trackHeight(now) {
-        const h=window.innerHeight, w=window.innerWidth;
+        const { h, w } = readViewportSize();
         const dy=h-height, sameWidth=w===width;
         height=h; width=w;
         if(!sameWidth || !dy)return '';

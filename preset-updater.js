@@ -7,7 +7,7 @@
  *   → 一键生成新预设（绝不覆盖原来的；默认自动备份）
  * 依赖：preset-merge.js（纯逻辑内核，可单测）
  */
-import { rootThemeChanged } from './theme-watch.js?b=1.46.658';
+import { rootThemeChanged } from './theme-watch.js?b=1.46.660';
 import { extension_settings } from '../../../extensions.js';
 import { eventSource, event_types, saveSettingsDebounced } from '../../../../script.js';
 import { Popup, POPUP_RESULT } from '../../../popup.js';   // ★S1-2：危险动作的确认走酒馆原生弹窗（与商店同一个入口）

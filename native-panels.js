@@ -875,10 +875,11 @@ export function refreshPanelTypography() {
         else syncTypography();
     });
 }
-let typographyObserver;
+let typographyObserver, typographyResize;
 export function stopPanelTypography(){
     typographyObserver?.disconnect(); typographyObserver=undefined;
-    window.removeEventListener('resize',refreshPanelTypography);
+    if (typographyResize) window.removeEventListener('resize',typographyResize);
+    typographyResize=undefined;
     if(refreshFrame)cancelAnimationFrame(refreshFrame);
     refreshFrame=0;hasTypography=false;
 }
@@ -886,13 +887,37 @@ function initTypography() {
     if (hasTypography) return;
     hasTypography=true;
     refreshPanelTypography();
-    const observer=typographyObserver=new MutationObserver(refreshPanelTypography);
+    const stripRootTransient = css => (css || '').replace(/(^|;)\s*(?:position|--doc-height)\s*:[^;]*/gi, '$1').replace(/;+/g, ';').replace(/^[;\s]+|[;\s]+$/g, '');
+    let lastRootStyle = stripRootTransient(document.documentElement?.style?.cssText);
+    const observer=typographyObserver=new MutationObserver(records=>{
+        if (records.every(r => r.target === document.documentElement && r.attributeName === 'style')) {
+            const next = stripRootTransient(document.documentElement.style.cssText);
+            if (next === lastRootStyle) return;
+            lastRootStyle = next;
+        }
+        refreshPanelTypography();
+    });
     for (const node of [document.body,document.documentElement]) {
         observer.observe(node,{attributes:true,attributeFilter:['style','class']});
     }
     const custom=document.getElementById('custom-style');
     if (custom) observer.observe(custom,{childList:true,characterData:true,subtree:true});
-    window.addEventListener('resize',refreshPanelTypography,{passive:true});
+    const readWidth = () => {
+        const vv = window.visualViewport;
+        if (vv && Number.isFinite(vv.width)) {
+            const s = Number.isFinite(vv.scale) && vv.scale > 0 ? vv.scale : 1;
+            return Math.round(vv.width * s);
+        }
+        return window.innerWidth;
+    };
+    let lastWidth = readWidth();
+    typographyResize = () => {
+        const w = readWidth();
+        if (w === lastWidth) return;
+        lastWidth = w;
+        refreshPanelTypography();
+    };
+    window.addEventListener('resize',typographyResize,{passive:true});
 }
 const mountedState = new WeakMap();
 function drawContent(el,state) {

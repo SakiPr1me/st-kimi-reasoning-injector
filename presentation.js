@@ -1,5 +1,5 @@
 import { matches } from './regex-bridge.js?b=1.46.628';
-import { wrapperPass, encodeNativePayload, decodeNativePayload } from './native-panels.js?b=1.46.628';
+import { wrapperPass, encodeNativePayload, decodeNativePayload } from './native-panels.js?b=1.46.660';
 
 const escapeText=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
 const names={标题:'title',题目:'title',题名:'title',日期:'date',时间:'time',时刻:'time',地点:'place',位置:'place',场所:'place',天气:'weather',气候:'weather',题记:'verse',引语:'verse',引言:'verse',题词:'verse'};

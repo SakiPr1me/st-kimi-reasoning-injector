@@ -183,7 +183,7 @@ export function once(key, factory) {
     return features.get(key);
 }
 function importPanel(name) {
-    return once(name, suffix => import('./' + name + '.js?b=' + (name==='preset-controls'?'1.46.639':'1.46.658') + suffix));
+    return once(name, suffix => import('./' + name + '.js?b=' + (name==='preset-controls'?'1.46.639':'1.46.660') + suffix));
 }
 function loadSheet(name) {
     return once(name+'.css', suffix => new Promise((resolve,reject) => {

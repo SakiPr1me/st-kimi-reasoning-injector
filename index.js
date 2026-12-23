@@ -1,9 +1,9 @@
-import { healthMarkup, bindHealth, measureStart, measureEnd } from './health.js?b=1.46.659';
+import { healthMarkup, bindHealth, measureStart, measureEnd } from './health.js?b=1.46.660';
 import * as ywHostExtensions from '../../../extensions.js';
 import { connectMessageHost, captureMessage, currentMessage, writeMessages } from './message-writes.js?b=1.46.643';
 import { createRegexBridge, matches as ywDisplayRule, contextControls, bindContextControls, trimCustomContextMessages, normalizeCustomContextRules, stripCustomTagsOutsideProtected, shieldDisplayNotes } from './regex-bridge.js?b=1.46.653';
-import { recoverOfficial, directDisplay, extraPage, bindExtraPages } from './presentation.js?b=1.46.637';
-import { supported as isSupportedYwPanel, preparePanelStyles, decodeNativePayload, refreshPanelTypography, stopPanelTypography, buildNativeMountHtml, formatPanelBlocks, createPanelHost, mountNativePanels, releaseClosedPanels } from './native-panels.js?b=1.46.656';
+import { recoverOfficial, directDisplay, extraPage, bindExtraPages } from './presentation.js?b=1.46.660';
+import { supported as isSupportedYwPanel, preparePanelStyles, decodeNativePayload, refreshPanelTypography, stopPanelTypography, buildNativeMountHtml, formatPanelBlocks, createPanelHost, mountNativePanels, releaseClosedPanels } from './native-panels.js?b=1.46.660';
 import { extension_settings } from "../../../extensions.js";
 import { canUseVertexSupportRequest, isLegacyVertexSupportModel, vertexSupportHealth, vertexSupportGenerate, loadVertexInstallers } from "./yuwen-vertex-ui.js?b=v1.46.634";
 import { saveSettings, saveSettingsDebounced, substituteParams, eventSource, event_types, messageFormatting, stopGeneration, Generate, getRequestHeaders, is_send_press, saveChatConditional, appendMediaToMessage, addCopyToCodeBlocks, extractMessageBias, removeMacros, showSwipeButtons } from "../../../../script.js";
@@ -41,7 +41,7 @@ import { createCustomModelManager } from './custom-models.js?b=1.46.619';
 import { createSchemeSwitcher } from './scheme-api.js?b=v1.0.0';
 import { createSelfUpdater } from './self-update.js?b=v1.0.4';
 
-import { createPresetControls, deferCard, once as ywOnce } from './panel-loader.js?b=1.46.658';
+import { createPresetControls, deferCard, once as ywOnce } from './panel-loader.js?b=1.46.660';
 import { createTalkFloors } from './talk-floors.js?b=v1.1.1';
 import { createCompanion, COMPANION_DEFAULTS } from './companion.js?b=v2.0.5-656';
 import { applyConsoleHomeDefaults, HOME_ACTION_FAVORITES, HOME_SCHEME_IDS } from './console-home-defaults.js?b=v1.0.2';
@@ -205,7 +205,7 @@ function ywEnsureSwipesFallback(message) {
 import { setTranslator } from "./locale-bridge.js?b=1.46.601";
 setTranslator(t);
 connectMessageHost(ST_Script);
-const PLUGIN_VERSION = '1.46.659';
+const PLUGIN_VERSION = '1.46.660';
 const { RegexProvider, runRegexScript } = ST_Regex;
 console.log("[余温工具箱] v" + PLUGIN_VERSION + " 已加载（中/英/韩；兼容 ST 1.13 起（1.13.0 / 1.13.5 / 1.14.0 / …/ 1.19 逐档实证可加载，见 W142）× 旧WebView；标签修复拆分 tag-fixer.js）");
 const extensionName = "kimi_reasoning_injector";
@@ -3756,7 +3756,20 @@ function markContentParagraphs(html, context) {
 function syncContentIndent() {
     const chat = document.getElementById('chat');
     if (!chat) return;
-    chat.classList.toggle('yw-indent-active', !!settings.enabled && settings.indentContent);
+    const indentOn = !!settings.enabled && !!settings.indentContent;
+    chat.classList.toggle('yw-indent-active', indentOn);
+    const indentStyleId = 'kimi-indent-style';
+    const existingIndent = document.getElementById(indentStyleId);
+    if (indentOn) {
+        if (!existingIndent && typeof YW_INDENT_CSS === 'string') {
+            const st = document.createElement('style');
+            st.id = indentStyleId;
+            st.textContent = YW_INDENT_CSS;
+            document.head.append(st);
+        }
+    } else {
+        existingIndent?.remove();
+    }
     const takeOver = ywArtActive();
     chat.classList.toggle('yw-first-big', takeOver && settings.sceneTitleFirstBig !== false);
     chat.classList.toggle('yw-first-color', takeOver && settings.sceneTitleFirstColor !== false);
@@ -7172,7 +7185,7 @@ function ywDeferredCenter(options) {
         mounted=scope;
     };
     function ready() {
-        return Promise.all([ywModule('control-center','1.46.658'),ywSheet('ywcc-style','control-center')]).then(([mod])=>{
+        return Promise.all([ywModule('control-center','1.46.660'),ywSheet('ywcc-style','control-center')]).then(([mod])=>{
             instance ??= mod.createControlCenter(options);
             attach(kimiSettingsPanelScope);
             return instance;
@@ -13061,7 +13074,8 @@ function reasoningHeightPx() {
 function applyReasoningHeightCss(on) {
     try {
         if (on && settings.enabled) {
-            const css = `\n.mes_reasoning {\n    max-height: ${reasoningHeightPx()}px;\n    overflow-y: auto;\n    overflow-x: hidden;\n}`;
+            const css = `\n.mes_reasoning {\n    max-height: ${reasoningHeightPx()}px;\n    overflow-y: auto;\n    overflow-x: hidden;\n}` +
+                (document.getElementById('kimi-mobile-chat-height') ? '\n:where(#chat .mes_reasoning) { isolation: isolate; }' : '');
             $('#kimi-reasoning-height-style').remove();
             $('<style id="kimi-reasoning-height-style">' + css + '</style>').appendTo('head');
         } else {
@@ -13070,7 +13084,99 @@ function applyReasoningHeightCss(on) {
     } catch (e) { console.warn('[余温工具箱] 高度CSS注入失败:', e); }
 }
  
-if (settings.reasoningHeightCss) applyReasoningHeightCss(true);
+
+// Limit the height override to chat. Keep ST's pixel update timing on images
+// without changing how custom panels inherit --doc-height across the document.
+let ywMobileDocHeightObs = null;
+let ywMobileDocHeightEvents = false;
+let ywMobileCoarseMql = null;
+let ywLastMobileDocHeight = '';
+function ywForEachMobileChatImg(fn) {
+    const chat = document.getElementById('chat');
+    if (!chat) return;
+    const imgs = chat.getElementsByTagName('img');
+    for (let i = 0; i < imgs.length; i++) {
+        const img = imgs[i];
+        if (!img.classList.contains('mes_img') && img.closest('.mes_text,.mes_reasoning')) fn(img);
+    }
+}
+function ywSyncMobileChatImages(force = false) {
+    if (!ywMobileDocHeightObs) return;
+    if (ywMobileCoarseMql && !ywMobileCoarseMql.matches) return;
+    const dh = document.documentElement?.style?.getPropertyValue('--doc-height')?.trim() || '';
+    if (!dh) return;
+    if (!force && dh === ywLastMobileDocHeight) return;
+    ywLastMobileDocHeight = dh;
+    ywForEachMobileChatImg(img => {
+        if (img.style.getPropertyValue('--yw-img-doc-h') !== dh) {
+            img.style.setProperty('--yw-img-doc-h', dh);
+        }
+    });
+}
+function ywClearMobileChatImages() {
+    ywForEachMobileChatImg(img => {
+        if (img.style.getPropertyValue('--yw-img-doc-h')) {
+            img.style.removeProperty('--yw-img-doc-h');
+        }
+    });
+}
+function syncMobileChatHeight() {
+    const id = 'kimi-mobile-chat-height';
+    const sheet = document.getElementById(id);
+    if (!ywMobileCoarseMql && typeof window.matchMedia === 'function') {
+        try {
+            ywMobileCoarseMql = window.matchMedia('(pointer: coarse)');
+            ywMobileCoarseMql.addEventListener?.('change', syncChatViewportStyles);
+        } catch { ywMobileCoarseMql = null; }
+    }
+    const isCoarse = ywMobileCoarseMql ? ywMobileCoarseMql.matches : false;
+    const supportsDvh = typeof CSS !== 'undefined' && typeof CSS.supports === 'function' && CSS.supports('height', '100dvh');
+    const active = !!settings.enabled && !window.__TAURITAVERN__ && isCoarse && supportsDvh &&
+        /interactive-widget\s*=\s*resizes-content\b/i.test(document.querySelector('meta[name="viewport"]')?.content || '');
+    if (!active) {
+        if (ywMobileDocHeightObs) { ywMobileDocHeightObs.disconnect(); ywMobileDocHeightObs = null; }
+        ywLastMobileDocHeight = '';
+        ywClearMobileChatImages();
+        sheet?.remove();
+        return;
+    }
+    if (!sheet) {
+        const style = document.createElement('style');
+        style.id = id;
+        style.textContent = ':where(#chat) { --doc-height: 100dvh; } ' +
+            ':where(#chat :is(.mes_text,.mes_reasoning) img:not(.mes_img)) { --doc-height: var(--yw-img-doc-h, 100dvh); }';
+        document.head.append(style);
+    }
+    if (!ywMobileDocHeightObs && typeof MutationObserver === 'function' && document.documentElement) {
+        ywMobileDocHeightObs = new MutationObserver(() => ywSyncMobileChatImages(false));
+        ywMobileDocHeightObs.observe(document.documentElement, { attributes: true, attributeFilter: ['style'] });
+    }
+    if (!ywMobileDocHeightEvents) {
+        ywMobileDocHeightEvents = true;
+        document.addEventListener('load', e => {
+            if (!ywMobileDocHeightObs || e.target?.tagName !== 'IMG') return;
+            if (ywMobileCoarseMql && !ywMobileCoarseMql.matches) return;
+            const img = e.target;
+            if (img.classList.contains('mes_img') || !img.closest('#chat .mes_text, #chat .mes_reasoning')) return;
+            const dh = document.documentElement?.style?.getPropertyValue('--doc-height')?.trim();
+            if (dh && img.style.getPropertyValue('--yw-img-doc-h') !== dh) {
+                img.style.setProperty('--yw-img-doc-h', dh);
+            }
+        }, { capture: true, passive: true });
+        document.addEventListener('focusin', e => {
+            if (e.target?.id === 'send_textarea') ywSyncMobileChatImages(true);
+        }, { passive: true });
+        for (const ev of [event_types.CHAT_CHANGED, event_types.CHARACTER_MESSAGE_RENDERED, event_types.USER_MESSAGE_RENDERED, event_types.MORE_MESSAGES_LOADED, event_types.MESSAGE_UPDATED, event_types.MESSAGE_SWIPED].filter(Boolean)) {
+            eventSource.on(ev, () => ywSyncMobileChatImages(true));
+        }
+    }
+    ywSyncMobileChatImages(true);
+}
+function syncChatViewportStyles() {
+    syncMobileChatHeight();
+    applyReasoningHeightCss(settings.reasoningHeightCss);
+}
+syncChatViewportStyles();
 
 function contentFontSizePx(value = settings.contentFontSizePx) {
     const v = Number(value);
@@ -13858,7 +13964,8 @@ const YW_PLAY_CLOSE_CSS = `
         min-height: 40px;
         padding: 6px 18px;
     }
-}
+}`;
+var YW_INDENT_CSS = `
 #chat.yw-indent-active .mes[is_user="false"]:not([is_system="true"]) .mes_text p:is(.yw-prose-indent,.custom-yw-prose-indent) { text-indent:2em; }
 ${ywIndentScope ? '@scope (' + ywIndentFallbackRoot + ')' : '@supports selector(:has(*))'} {
     ${ywIndentParent} > p:not(:has(.yw-scene,.custom-yw-scene,.yw-volume,.custom-yw-volume,.yw-front,.custom-yw-front,.yw-folio,.yw-stage,details,table,pre,code,img,video,iframe,.yw-aside,.custom-yw-aside,.yw-play-close-bar,.yw-module-progress)),
@@ -13867,12 +13974,14 @@ ${ywIndentScope ? '@scope (' + ywIndentFallbackRoot + ')' : '@supports selector(
     }
 }`;
 function ywSwapSheets(force=false) {
-    const active=ywArtActive(), id='kimi-settings-style';
+    const active=ywArtActive(), enabled=!!settings.enabled, id='kimi-settings-style';
+    const story=String(active), on=String(enabled);
     let sheet=document.getElementById(id);
     if(!sheet){sheet=document.createElement('style');sheet.id=id;}
-    if(force || sheet.dataset.story!==String(active)){
-        sheet.textContent=(active?KIMI_SETTINGS_CSS+(window.__TAURITAVERN__?'':YW_DRAW_CULL)+YW_EARLY_ART_FALLBACK_CSS:ywUiOnly(KIMI_SETTINGS_CSS))+YW_PLAY_CLOSE_CSS+KIMI_MAIN_MENU_CSS;
-        sheet.dataset.story=String(active);
+    if(force || sheet.dataset.story!==story || sheet.dataset.enabled!==on){
+        sheet.textContent=(active?KIMI_SETTINGS_CSS+(window.__TAURITAVERN__?'':YW_DRAW_CULL)+YW_EARLY_ART_FALLBACK_CSS:ywUiOnly(KIMI_SETTINGS_CSS))+(enabled?YW_PLAY_CLOSE_CSS:'')+KIMI_MAIN_MENU_CSS;
+        sheet.dataset.story=story;
+        sheet.dataset.enabled=on;
     }
     if(!sheet.isConnected)document.head.append(sheet);
     if(!active)document.getElementById('kimi-ywcot-style')?.remove();
@@ -16101,10 +16210,11 @@ function _kinkHookThemeOnce() {
     if (_kinkObsHooked) return false;
     try {
         if (typeof MutationObserver !== 'function' || !document.documentElement) return false;
-        // ST temporarily toggles html.position on mobile resize. No palette changed.
-        const themeStyle = css => (css || '').replace(/(^|;)\s*position\s*:[^;]*/gi,'$1').replace(/[;\s]+$/,'').trim();
+        // ST temporarily toggles html.position and --doc-height on mobile resize. No palette changed.
+        const themeStyle = css => (css || '').replace(/(^|;)\s*(?:position|--doc-height)\s*:[^;]*/gi,'$1').replace(/;+/g,';').replace(/^[;\s]+|[;\s]+$/g,'');
         new MutationObserver(records => {
             if (themeStyle(records[0].oldValue) === themeStyle(document.documentElement.getAttribute('style'))) return;
+            if (!settings.enabled && !isKimiSettingsVisible() && !(typeof ywUnifiedConsole !== 'undefined' && ywUnifiedConsole?.center?.isOpen?.())) return;
             clearTimeout(_kinkTimer);
             _kinkTimer = setTimeout(() => { _kinkRetryLeft = _KINK_RETRY_STEPS.length; try { kimiColoredTextInkFix(); } catch (e) { } }, 80);    
         }).observe(document.documentElement, { attributes: true, attributeOldValue:true, attributeFilter: ['style'] });
@@ -17731,7 +17841,8 @@ ${(settings.clinePriority && settings.clinePriority.length ? settings.clinePrior
         ywRegexBridge.sync();
         historyEditor?.refresh?.();
         const statusRaw = settings.nsfwEnabled && settings.nsfwHideRaw !== false;
-        applyReasoningHeightCss(settings.reasoningHeightCss);
+        syncChatViewportStyles();
+        ywSwapSheets();
         inlineInsApplySwitch();
         ywUnifiedConsole?.actor?.refresh();
         nsfwEnsureStyle();
