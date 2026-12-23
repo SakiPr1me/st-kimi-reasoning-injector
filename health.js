@@ -41,7 +41,8 @@ function record(done, master) {
     const timeline=[];
     let windows=0, blur=0, attrs=0, gapAt=0, loaf, longFrames=0, maxRenderTail=0, blocked=0;
     let lastEvent=0, lastKind='', viewportLag=0, viewportFrame=0, nextViewport=0;
-    const costs=[0,0,0];
+    const costs=[0,0,0], forced=[0,0,0];
+    let hasForced=false;
     const ownDir=new URL('.',import.meta.url).href;
     let lastSizeKind='', lastSizeTime=0;
     function mark(kind, now=performance.now()) {
@@ -77,6 +78,10 @@ function record(done, master) {
                 const url=script.sourceURL||'';
                 const bucket=url.startsWith(ownDir)?0:url.includes('/extensions/third-party/')?1:2;
                 costs[bucket]+=script.duration||0;
+                if (Number.isFinite(script.forcedStyleAndLayoutDuration)) {
+                    forced[bucket]+=script.forcedStyleAndLayoutDuration;
+                    hasForced=true;
+                }
             }
         }
     }
@@ -168,6 +173,7 @@ function record(done, master) {
         if(loaf){
             lines.push('长动画帧 '+longFrames+' ｜ 累计阻塞 '+round(blocked)+'ms ｜ 样式布局开始至帧末最长 '+round(maxRenderTail)+'ms（含后续渲染）');
             lines.push('长帧已归类脚本累计（工具箱 / 其他第三方 / 其余或未知） '+costs.map(round).join(' / ')+' ms');
+            if (hasForced) lines.push('其中强制样式与布局耗时（工具箱 / 其他第三方 / 其余或未知） '+forced.map(round).join(' / ')+' ms');
         }else lines.push('浏览器未提供长动画帧统计');
         const end=heap();
         if(Number.isFinite(base)&&Number.isFinite(end)) lines.push('页面 JS 堆估算 '+round(base/1048576)+' → '+round(end/1048576)+' MiB');

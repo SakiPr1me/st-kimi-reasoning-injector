@@ -1,4 +1,4 @@
-import { healthMarkup, bindHealth, measureStart, measureEnd } from './health.js?b=1.46.656';
+import { healthMarkup, bindHealth, measureStart, measureEnd } from './health.js?b=1.46.657';
 import * as ywHostExtensions from '../../../extensions.js';
 import { connectMessageHost, captureMessage, currentMessage, writeMessages } from './message-writes.js?b=1.46.643';
 import { createRegexBridge, matches as ywDisplayRule, contextControls, bindContextControls, trimCustomContextMessages, normalizeCustomContextRules, stripCustomTagsOutsideProtected, shieldDisplayNotes } from './regex-bridge.js?b=1.46.653';
@@ -205,7 +205,7 @@ function ywEnsureSwipesFallback(message) {
 import { setTranslator } from "./locale-bridge.js?b=1.46.601";
 setTranslator(t);
 connectMessageHost(ST_Script);
-const PLUGIN_VERSION = '1.46.656';
+const PLUGIN_VERSION = '1.46.657';
 const { RegexProvider, runRegexScript } = ST_Regex;
 console.log("[余温工具箱] v" + PLUGIN_VERSION + " 已加载（中/英/韩；兼容 ST 1.13 起（1.13.0 / 1.13.5 / 1.14.0 / …/ 1.19 逐档实证可加载，见 W142）× 旧WebView；标签修复拆分 tag-fixer.js）");
 const extensionName = "kimi_reasoning_injector";
@@ -8829,8 +8829,8 @@ function openClineModal() {
         if (Math.abs(ev.clientX - startX) > 3 || Math.abs(ev.clientY - startY) > 3) dragging = true;
         if (dragging) { e.preventDefault(); $(w).css({ left: (ev.clientX - dx) + 'px', top: (ev.clientY - dy) + 'px', right: 'auto' }); }
     });
-    $(document).on('mouseup.kimi_drag touchend.kimi_drag', () => { dx = undefined; clampToViewport(w, 6); });
-    $(window).on('resize.kimi_drag', () => { if (w.isConnected) clampToViewport(w, 6); });
+    $(document).on('mouseup.kimi_drag touchend.kimi_drag', () => { if (dx === undefined) return; dx = undefined; if (dragging && w.isConnected) clampToViewport(w, 6); });
+    $(window).on('resize.kimi_drag', queueViewportFit(() => { if (w.isConnected && dx === undefined) clampToViewport(w, 6); }));
      
     setTimeout(() => clampToViewport(w, 6), 30);
     setTimeout(() => {
@@ -11354,7 +11354,7 @@ function ensurePsnapPanel() {
         if (dragging) { e.preventDefault(); $win.css({ left: (ev.clientX - dx) + 'px', top: (ev.clientY - dy) + 'px', right: 'auto' }); }
     });
     $(document).on('mouseup touchend', function () {
-        if (!$head[0]) return;
+        if (dx === undefined || !$head[0]) return;
         $head.css({ cursor: 'grab' });
         dx = undefined;
     });
@@ -11515,6 +11515,25 @@ let _kimiCardFloating = null;
 let _kimiCardOrigin = null;      
 let _kimiCardOpenKey = null;     
 
+// Mobile ST temporarily fixes the root on resize. Read dimensions after it clears,
+// coalescing notifications and allowing at most one extra frame for a fixed root.
+function queueViewportFit(fit) {
+    let pending = 0;
+    function flush() {
+        pending = 0;
+        const start = measureStart();
+        try { fit(); }
+        finally { if (start) measureEnd('悬浮窗定位', start); }
+    }
+    return () => {
+        if (pending) return;
+        pending = requestAnimationFrame(() => {
+            if (document.documentElement.style.position === 'fixed') pending = requestAnimationFrame(flush);
+            else flush();
+        });
+    };
+}
+
 function clampToViewport(el, pad) {
      
     if (!el || !el.isConnected) return;
@@ -11570,8 +11589,10 @@ function ensureCardFloat() {
         if (Math.abs(ev.clientX - startX) > 3 || Math.abs(ev.clientY - startY) > 3) dragging = true;
         if (dragging) { e.preventDefault(); $(w).css({ left: (ev.clientX - dx) + 'px', top: (ev.clientY - dy) + 'px', right: 'auto' }); }
     });
-    $(document).on('mouseup.kcf touchend.kcf', () => { dx = undefined; clampToViewport(w); });
-    $(window).on('resize.kcf', () => { if (w.style.display === 'flex' || w.style.display === 'block') clampToViewport(w); });
+    $(document).on('mouseup.kcf touchend.kcf', () => { if (dx === undefined) return; dx = undefined; if (dragging && w.isConnected) clampToViewport(w); });
+    $(window).on('resize.kcf', queueViewportFit(() => {
+        if (w.isConnected && dx === undefined && (w.style.display === 'flex' || w.style.display === 'block')) clampToViewport(w);
+    }));
     document.getElementById(extensionName + '_card_float_close').addEventListener('click', () => closeCardFloat());
     _kimiCardFloating = w;
     return w;
@@ -12137,8 +12158,8 @@ function updateComboFloat() {
     const saveDockState = () => {
         try {
             if (dockSide) {
-                const p = $box.position();
-                localStorage.setItem('kimi_combo_dock', JSON.stringify({ side: dockSide, y: p.top }));
+                const y = parseFloat($box[0].style.top);
+                localStorage.setItem('kimi_combo_dock', JSON.stringify({ side: dockSide, y }));
             } else {
                 localStorage.removeItem('kimi_combo_dock');
             }
@@ -12355,6 +12376,7 @@ function updateComboFloat() {
     };
     function setExpanded(on) {
         expanded = on;
+        $box[0].dataset.expanded = String(on);
         const h = on ? rowCount * ITEM : 0;
          
          
@@ -12527,8 +12549,8 @@ try { window.__stTagFixLast && window.__stTagFixLast(); } catch (e) { }
         $box.css({ left: lx + 'px', top: ly + 'px', right: 'auto', bottom: 'auto' });
         savePos(lx, ly);
     });
-    $(document).on('mouseup.kc touchend.kc', function () {
-        if (!$box[0]) return;
+    $(document).on('mouseup.kc touchend.kc touchcancel.kc', function () {
+        if (dx === undefined || !$box[0]) return;
         $box.css({ cursor: '', transition: '' });
         dx = undefined;
         if (dragging) {
@@ -12538,27 +12560,26 @@ try { window.__stTagFixLast && window.__stTagFixLast(); } catch (e) { }
     });
 
      
-    $(window).on('resize.kc', function () {
-        const $b = $('#kimi_combo_float');
-        if (!$b.length || $b[0].style.left === '') return;
+    // ST temporarily fixes the root during mobile keyboard resize. Avoid layout reads here.
+    function fitCombo() {
+        const el = $box[0];
+        if (settings.enabled === false || !el.isConnected || el.style.display === 'none' || dx !== undefined) return;
+        const x = parseFloat(el.style.left), y = parseFloat(el.style.top);
+        if (!Number.isFinite(x) || !Number.isFinite(y)) return;
         const vw = window.innerWidth;
-        if (dockSide) {
-            const p = $b.position();
-            const ny = Math.min(Math.max(p.top, 2), Math.max(window.innerHeight - HEAD - 2, 2));
-            $b.css({ left: (dockSide === 'right' ? vw - DOCK_VIS : -(W - DOCK_VIS)) + 'px', top: ny + 'px', right: 'auto', bottom: 'auto' });
-            saveDockState();
-            return;
-        }
-        const maxX = vw - $b.outerWidth() - 2;
-        const maxY = window.innerHeight - $b.outerHeight() - 2;
-        let lx = parseInt($b.css('left'), 10), ly = parseInt($b.css('top'), 10);
-        if (isNaN(lx) || isNaN(ly)) return;
-        const nx = Math.min(Math.max(lx, 2), Math.max(maxX, 2));
-        const ny = Math.min(Math.max(ly, 2), Math.max(maxY, 2));
-        if (nx !== lx) $b.css('left', nx);
-        if (ny !== ly) $b.css('top', ny);
-        savePos(nx, ny);
-    });
+        const height = HEAD + (expanded ? rowCount * ITEM + (routeBadgeEl?.length ? 14 : 0) : 0);
+        const nx = dockSide === 'right' ? vw - DOCK_VIS : dockSide === 'left' ? -(W - DOCK_VIS)
+            : Math.max(2, Math.min(x, vw - W - 2));
+        const ny = Math.max(2, Math.min(y, window.innerHeight - height - 2));
+        if (nx === x && ny === y) return;
+        if (nx !== x) el.style.left = nx + 'px';
+        if (ny !== y) el.style.top = ny + 'px';
+        if (dockSide) saveDockState();
+        else savePos(nx, ny);
+    }
+    $box.on('fit.kc', fitCombo);
+    const queueFit = queueViewportFit(fitCombo);
+    $(window).on('resize.kc', () => { if (settings.enabled !== false) queueFit(); });
 }
 window.__kimiRefreshCombo = updateComboFloat;
 
@@ -17742,7 +17763,10 @@ ${(settings.clinePriority && settings.clinePriority.length ? settings.clinePrior
         }
         vertexRegionRetry.reset();
         updateVertexRegionReadout();
-        try { $('#kimi_combo_float').toggle(settings.enabled !== false); } catch (e) { }  
+        try {
+            const bar = $('#kimi_combo_float').toggle(settings.enabled !== false);
+            if (settings.enabled !== false) bar.triggerHandler('fit.kc');
+        } catch (e) { }
         try { if (kimiFlameGateSync) kimiFlameGateSync(); } catch (e) { }  
         window.__kimiMasterOn = settings.enabled !== false;
         saveSettingsDebounced();
@@ -20812,6 +20836,7 @@ function ywHealthReport(includeAddons) {
     }
     const ua=navigator.userAgent;
     const browser=/Edg/.test(ua)?'Edge':/Firefox|FxiOS/.test(ua)?'Firefox':/Chrom|CriOS/.test(ua)?'Chromium':/Safari/.test(ua)?'Safari':'未知';
+    const combo = document.getElementById('kimi_combo_float');
     const lines=[
         '余温工具箱 v'+PLUGIN_VERSION+' · '+d.host+' '+d.hostVersion,
         browser+' ｜ '+(navigator.maxTouchPoints?'触屏':'非触屏')+' ｜ '+innerWidth+'×'+innerHeight,
@@ -20824,6 +20849,7 @@ function ywHealthReport(includeAddons) {
         '思考计时 / 状态卡 / 美化底栏 '+[count('.kimi-thinking-timer,.kimi-ywcot-time'),count('.yw-nsfw'),count('.yw-folio,.custom-yw-folio')].join(' / '),
         '【功能设置】',
         '总开关 '+yn(d.enabled)+' ｜ 美化接管 '+yn(d.chapter)+' ｜ 实际美化 '+yn(d.active)+' ｜ 桌宠 '+yn(settings.companion?.enabled),
+        '悬浮窗快捷条 设置 / 挂载 / 展开 '+[settings.floatBarEnabled,!!combo,combo?.dataset.expanded==='true'].map(v=>yn(!!v)).join(' / '),
         '碎碎念隐藏 '+yn(settings.mutterHideDisplay)+' ｜ 思考折叠 '+yn(settings.yuwenStreamFold)+' ｜ 状态卡 '+yn(settings.nsfwEnabled && settings.nsfwShowCards!==false),
         '状态模块 '+yn(settings.nsfwEnabled)+' ｜ 状态悬浮窗挂载 '+yn(!!document.getElementById('yw-nsfw-sender'))+' ｜ 思考限高样式 '+yn(!!document.getElementById('kimi-reasoning-height-style')),
         '词汇替换 '+yn(settings.wordReplaceEnabled)+' ｜ 正文字号 '+yn(settings.contentFontSizeEnabled)+' ｜ 小剧场字号 '+yn(settings.theaterFontSizeEnabled),
