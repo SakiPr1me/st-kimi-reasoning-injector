@@ -1,3 +1,4 @@
+import { rootThemeChanged } from './theme-watch.js?b=1.46.658';
 import { attachStore, changeOwner, changeClient, STORE_API, backupApiOf, apiBaseOf, apiScope, apiScopeCurrent, TIMEOUT, getSettings, saveSettings, S, $, esc, mdPlain, numOf, toast, warn, CLIENT_KEY, _client, clientId, OWNER_KEY, cleanOwner, ownerOk, OWNER_SAFE, _owner, ownerId, hasOwnerId, revOf, stitchedRec, cardHasUpdate, updSeenBag, offiNewCards, isWishCard, offiLit, nextStepOf, api, PLAY_CACHE_MAX, saveCache, loadCache, CACHE_KEY, refresh, checkStitched, unreadInfo, markRead, cardHost, updateCardTitle, myNewEntries, myReadInit, bannerNums, bannerText, bannerClass, bannerTick, bannerDone, noticeShape, noticeOfList, noticeVisible, noticeAck, setStoreBroadcast, noticeTick, checkStats, parseColor, _over, _lum, _ratio, _mix, _css, applyReadableSurface, _cssa, _inkSolve, applyAutoInk, STORE_NAV_UI, storeLang, awinT, setOffiOpen, setUserOpen, myCardIds, secReadBag, offiSyncSeen, secSeenInit, repFloors, repScan, repIsRead, repMarkRead, repUnreadItems, repUnreadCount, repBannerText, repBannerTick, hexColorOf, myColorsNow, pushMyProfileSoon, pushMyProfile, pullMyProfile, afterStitched, loadAwin, getOfficialUpdateNotice, readFullPack, registerStoreApiPortal, ackStoreBroadcast, getStoreBroadcast, syncStoreBroadcast } from './store-feed.js?b=1.46.638';
 export { getOfficialUpdateNotice, ackStoreBroadcast, getStoreBroadcast, syncStoreBroadcast };
 /**
@@ -1567,7 +1568,10 @@ function watchThemeChange() {
             return ['--SmartThemeBodyColor', '--SmartThemeBlurTintColor', '--SmartThemeQuoteColor', '--SmartThemeBorderColor'].map(token => style.getPropertyValue(token)).join('|');
         };
         let lastTheme = themeState();
-        const observer = new MutationObserver(() => {
+        const changed = rootThemeChanged(de);
+        const observer = new MutationObserver(records => {
+            const rootChanged = changed();
+            if (!rootChanged && records.every(r => r.target === de && r.attributeName === 'style')) return;
             const nextTheme = themeState();
             if (nextTheme === lastTheme) return;
             lastTheme = nextTheme;

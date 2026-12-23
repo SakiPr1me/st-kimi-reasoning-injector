@@ -1,3 +1,4 @@
+import { rootThemeChanged } from './theme-watch.js?b=1.46.658';
 /* ==========================================================================
    余小温主控 · 统一总控台
    - 只负责外壳与页面切换；模块状态、预设、角色设置全部由主模块提供。
@@ -414,7 +415,10 @@ export function createControlCenter(options) {
 
     function startThemeWatch() {
         if (state.observer || typeof win.MutationObserver !== 'function') return;
-        const schedule = function () {
+        const changed = rootThemeChanged(doc.documentElement);
+        const schedule = function (records) {
+            const rootChanged = changed();
+            if (!rootChanged && records.every(r => r.target === doc.documentElement && r.attributeName === 'style')) return;
             clearTimeout(state.themeTimer);
             state.themeTimer = win.setTimeout(syncTheme, 120);
         };

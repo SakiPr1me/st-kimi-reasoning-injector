@@ -7,6 +7,7 @@
  *   → 一键生成新预设（绝不覆盖原来的；默认自动备份）
  * 依赖：preset-merge.js（纯逻辑内核，可单测）
  */
+import { rootThemeChanged } from './theme-watch.js?b=1.46.658';
 import { extension_settings } from '../../../extensions.js';
 import { eventSource, event_types, saveSettingsDebounced } from '../../../../script.js';
 import { Popup, POPUP_RESULT } from '../../../popup.js';   // ★S1-2：危险动作的确认走酒馆原生弹窗（与商店同一个入口）
@@ -2419,13 +2420,15 @@ function watchThemeChange() {
     try {
         const de = document.documentElement;
         if (!de || typeof MutationObserver !== 'function') return false;
+        const changed = rootThemeChanged(de);
         mount.observer = new MutationObserver((records) => {
             if (currentUpdaterMount() !== mount) return;
-            if (!records.some(r => r.type === 'attributes' && r.target === de)) return;
+            if (!records.some(r => r.type === 'attributes' && r.target === de) || !changed()) return;
             try { applyAutoInkAll(); } catch (e) { /* 算不出来就照主题原色显示，不影响功能 */ }
         });
         // Child-list delivery also releases a detached host, without a polling timer.
-        mount.observer.observe(de, { attributes: true, attributeFilter: ['style'], childList: true, subtree: true });
+        mount.observer.observe(de, { attributes: true, attributeFilter: ['style'] });
+        mount.observer.observe(document, { childList: true, subtree: true });
     } catch (e) { mount.observer?.disconnect(); mount.observer = null; }
     return !!mount.observer;
 }
