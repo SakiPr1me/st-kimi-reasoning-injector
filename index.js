@@ -1,4 +1,4 @@
-import { healthMarkup, bindHealth, measureStart, measureEnd } from './health.js?b=1.46.657';
+import { healthMarkup, bindHealth, measureStart, measureEnd } from './health.js?b=1.46.659';
 import * as ywHostExtensions from '../../../extensions.js';
 import { connectMessageHost, captureMessage, currentMessage, writeMessages } from './message-writes.js?b=1.46.643';
 import { createRegexBridge, matches as ywDisplayRule, contextControls, bindContextControls, trimCustomContextMessages, normalizeCustomContextRules, stripCustomTagsOutsideProtected, shieldDisplayNotes } from './regex-bridge.js?b=1.46.653';
@@ -205,7 +205,7 @@ function ywEnsureSwipesFallback(message) {
 import { setTranslator } from "./locale-bridge.js?b=1.46.601";
 setTranslator(t);
 connectMessageHost(ST_Script);
-const PLUGIN_VERSION = '1.46.658';
+const PLUGIN_VERSION = '1.46.659';
 const { RegexProvider, runRegexScript } = ST_Regex;
 console.log("[余温工具箱] v" + PLUGIN_VERSION + " 已加载（中/英/韩；兼容 ST 1.13 起（1.13.0 / 1.13.5 / 1.14.0 / …/ 1.19 逐档实证可加载，见 W142）× 旧WebView；标签修复拆分 tag-fixer.js）");
 const extensionName = "kimi_reasoning_injector";
@@ -3662,7 +3662,10 @@ function markContentParagraphs(html, context) {
     // Look through inline controls without inserting anything between a
     // checkbox and its sibling text. Both language states share one indent.
     const labelPrefix = /(?:[ \t\r\n]|<!--[\s\S]*?-->|<style\b[^>]*>[\s\S]*?<\/style\s*>|<(?:input|q|strong|b|em|i|span|font|small|big|mark|a|u|s|del|ruby)\b(?:[^<>"']|"[^"]*"|'[^']*')*>)*/iy;
-    const simpleParagraph = /(?![\s\u3000]|&nbsp;|阿七[：:])[^<\r\n]+<\/p>/iy;
+    // A single line of text with ordinary emphasis can share the paragraph's
+    // indent. Keep controls, attributed tags, explicit spaces and line breaks
+    // on the token path so their visible first line still decides placement.
+    const simpleParagraph = /(?:<(?:q|strong|b|em|i)>)*(?![\s\u3000]|&nbsp;|阿七[：:])[^<\r\n](?:[^<\r\n]|<\/?(?:q|strong|b|em|i)>)*<\/p>/iy;
     const indentInternalLines = (text, startFrom = 0) => {
         if (!text.includes('\n')) return text;
         const head = text.slice(0, startFrom);
@@ -3698,7 +3701,7 @@ function markContentParagraphs(html, context) {
         }
         if (excluded.length) return token;
         if (!inStory) return token;
-        // Plain paragraphs need no extra inline box. Leave markup, line breaks,
+        // Simple paragraphs need no extra inline box. Leave controls, line breaks,
         // explicit whitespace and bilingual controls to the original tokenizer.
         if (!closing && name === 'p' && token.toLowerCase() === '<p>') {
             simpleParagraph.lastIndex = offset + token.length;
@@ -13801,6 +13804,12 @@ const YW_EARLY_ART_FALLBACK_CSS = `
     #chat .mes_text :has(> .yw-mini-plate) > .yw-mini-plate{max-width:var(--mark);margin-inline:auto}
     #chat [data-yw-fold^="folio-"] .mes_text details>summary:has(> .yw-mini-symbol)::before{content:none!important;display:none!important}
 }`;
+// Limit the paragraph-level :has() checks to messages without indentation markers.
+// Older engines keep the original selectors. No observer or DOM writes on resize.
+const ywIndentMessage = '#chat.yw-indent-active .mes[is_user="false"]:not([is_system="true"]) .mes_text';
+const ywIndentFallbackRoot = ywIndentMessage + ':not(:has(.yw-indent,.custom-yw-indent,.yw-prose-indent,.custom-yw-prose-indent))';
+const ywIndentScope = typeof CSSScopeRule !== 'undefined';
+const ywIndentParent = ywIndentScope ? ywIndentMessage + ':scope' : ywIndentFallbackRoot;
 const YW_PLAY_CLOSE_CSS = `
 #chat .mes_text summary.yw-classic-heading { content-visibility:auto; contain-intrinsic-block-size:auto 1.6em; }
 #chat .mes_text .yw-play-close-bar {
@@ -13851,9 +13860,9 @@ const YW_PLAY_CLOSE_CSS = `
     }
 }
 #chat.yw-indent-active .mes[is_user="false"]:not([is_system="true"]) .mes_text p:is(.yw-prose-indent,.custom-yw-prose-indent) { text-indent:2em; }
-@supports selector(:has(*)) {
-    #chat.yw-indent-active .mes[is_user="false"]:not([is_system="true"]) .mes_text:not(:has(.yw-indent,.custom-yw-indent,.yw-prose-indent,.custom-yw-prose-indent)) > p:not(:has(.yw-scene,.custom-yw-scene,.yw-volume,.custom-yw-volume,.yw-front,.custom-yw-front,.yw-folio,.yw-stage,details,table,pre,code,img,video,iframe,.yw-aside,.custom-yw-aside,.yw-play-close-bar,.yw-module-progress)),
-    #chat.yw-indent-active .mes[is_user="false"]:not([is_system="true"]) .mes_text:not(:has(.yw-indent,.custom-yw-indent,.yw-prose-indent,.custom-yw-prose-indent)) > content > p:not(:has(.yw-aside,.custom-yw-aside,pre,code,img,video,iframe)) {
+${ywIndentScope ? '@scope (' + ywIndentFallbackRoot + ')' : '@supports selector(:has(*))'} {
+    ${ywIndentParent} > p:not(:has(.yw-scene,.custom-yw-scene,.yw-volume,.custom-yw-volume,.yw-front,.custom-yw-front,.yw-folio,.yw-stage,details,table,pre,code,img,video,iframe,.yw-aside,.custom-yw-aside,.yw-play-close-bar,.yw-module-progress)),
+    ${ywIndentParent} > content > p:not(:has(.yw-aside,.custom-yw-aside,pre,code,img,video,iframe)) {
         text-indent: 2em;
     }
 }`;

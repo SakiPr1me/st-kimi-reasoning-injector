@@ -7,7 +7,7 @@ export const healthMarkup = `
     <button type="button" class="kimi-btn" data-health-run>生成脱敏报告</button>
     <button type="button" class="kimi-btn" data-health-test>开始 30 秒卡顿检测</button>
   </div>
-  <p class="kimi-hint" role="status" data-health-status>只在本机统计，不读取输入框文字，不上传。复制前可预览。</p>
+  <p class="kimi-hint" role="status" data-health-status>只在本机统计，仅区分输入框空白或有字，不记录输入内容，不上传。复制前可预览。</p>
   <div data-health-result hidden>
     <textarea class="text_pole" readonly aria-label="脱敏报告" rows="10" style="box-sizing:border-box;width:100%;font-size:14px;line-height:1.5"></textarea>
     <div style="display:flex;gap:6px;flex-wrap:wrap">
@@ -40,33 +40,131 @@ function record(done, master) {
     const listeners=[];
     const timeline=[];
     let windows=0, blur=0, attrs=0, gapAt=0, loaf, longFrames=0, maxRenderTail=0, blocked=0;
-    let lastEvent=0, lastKind='', viewportLag=0, viewportFrame=0, nextViewport=0;
+    let viewportFrame=0, nextViewport=0, viewportSamples=0;
+    const pending=new Map(), firstResize=new Map();
     const costs=[0,0,0], forced=[0,0,0];
     let hasForced=false;
     const ownDir=new URL('.',import.meta.url).href;
+    // Only keep fixed labels and timings, never a URL, stack, handler name or message.
+    const pageRoot=new URL('/',import.meta.url).href;
+    const sources=new Map(), kinds=new Map(), faults=new Map(), worst=[];
+    const inc=(map,k,v=1)=>map.set(k,(map.get(k)||0)+v);
+    function source(url) {
+        if(!url)return '来源缺失';
+        if(url.startsWith(ownDir))return '工具箱';
+        if(!url.startsWith(pageRoot))return '非本站或内联';
+        const p=url.slice(pageRoot.length).split(/[?#]/,1)[0];
+        if(p.startsWith('scripts/extensions/third-party/'))return '其他第三方';
+        if(p.startsWith('scripts/extensions/'))return '内置扩展';
+        if(p==='script.js')return '宿主主脚本';
+        if(p==='scripts/browser-fixes.js')return '宿主浏览器适配';
+        if(p==='scripts/power-user.js')return '宿主高级设置';
+        if(p==='scripts/RossAscends-mods.js')return '宿主界面';
+        if(p.startsWith('scripts/'))return '宿主其他脚本';
+        if(!p||p==='index.html')return '宿主页面入口';
+        if(p==='lib.js')return '宿主公共库打包文件';
+        if(p.startsWith('lib/'))return p.includes('jquery')?'jQuery':'公共库';
+        return '本站其他';
+    }
+    function kind(s) {
+        if(s.invokerType==='event-listener')return /(?:^|[. :])resize$/i.test(s.invoker||'')?'尺寸事件':'其他事件';
+        if(s.invokerType==='user-callback'){
+            const name=s.invoker||'';
+            if(name.includes('requestAnimationFrame'))return '动画回调';
+            if(name.includes('MutationObserver'))return '节点观察';
+            if(name.includes('ResizeObserver'))return '尺寸观察';
+            if(name.includes('setTimeout')||name.includes('setInterval'))return '定时回调';
+            return '其他回调';
+        }
+        return s.invokerType==='resolve-promise'||s.invokerType==='reject-promise'?'异步回调':'其他调用';
+    }
+    const totals=map=>Array.from(map).sort((a,b)=>b[1]-a[1]).map(([k,v])=>k+' '+round(v)).join(' ｜ ');
+    let afterResize=0, secondFrame=0, resizeAt=0, maxBefore=0;
     let lastSizeKind='', lastSizeTime=0;
     function mark(kind, now=performance.now()) {
         if (timeline.length<24) timeline.push(round(now-start)+' '+kind);
     }
     function keyboard(kind) {
         lastSizeKind='';
-        lastEvent=performance.now();
-        lastKind=kind;
-        mark(kind,lastEvent);
+        const now=performance.now();
+        if(kind==='聚焦')pending.delete('失焦');
+        else pending.clear();
+        pending.set(kind,now);
+        mark(kind,now);
+    }
+    // Android can hide the keyboard without blurring the textarea. Classify
+    // window height changes only, without measuring any chat nodes or treating
+    // visualViewport's companion event as another transition.
+    let height=window.innerHeight, width=window.innerWidth;
+    const directions=new Map(), resizeMarks=[];
+    const boxes=new Map(), boxTimeline=[];
+    let boxObserver;
+    function trackHeight(now) {
+        const h=window.innerHeight, w=window.innerWidth;
+        const dy=h-height, sameWidth=w===width;
+        height=h; width=w;
+        if(!sameWidth || !dy)return '';
+        const key=dy>0?'变高':'变矮';
+        const d=directions.get(key)||{n:0,before:0,after:0,done:0};
+        directions.set(key,d);
+        d.n++;
+        // Record presence only. Never retain the draft, its length or a node.
+        const input=document.getElementById('send_textarea');
+        const draft=typeof input?.textLength!=='number'?'未知':input.textLength?'有字':'空白';
+        d.drafts ||= new Map();
+        const group=d.drafts.get(draft)||{count:0,long:0,max:0};
+        d.drafts.set(draft,group);
+        group.count++;
+        if(resizeMarks.length>=64)resizeMarks.shift();
+        resizeMarks.push({now,key,group});
+        d.before=Math.max(d.before,now-prev);
+        if(!d.frame) {
+            d.frame=requestAnimationFrame(()=>{
+                d.frame=requestAnimationFrame(()=>{
+                    d.frame=0;
+                    d.done++;
+                    d.after=Math.max(d.after,performance.now()-now);
+                });
+            });
+        }
+        return key;
     }
     function viewport(kind) {
         const now=performance.now();
-        const nearby=lastEvent && now-lastEvent<=2000;
-        if(nearby)viewportLag=Math.max(viewportLag,now-lastEvent);
+        // Window and visualViewport may both fire. Consume the input once so
+        // closing the keyboard cannot inflate the earlier opening interval.
+        let ref='';
+        for(const [event,at] of pending){
+            const elapsed=now-at;
+            if(elapsed>2000)continue;
+            const stats=firstResize.get(event)||{n:0,max:0};
+            stats.n++;
+            stats.max=Math.max(stats.max,elapsed);
+            firstResize.set(event,stats);
+            ref='('+event+'+'+round(elapsed)+')';
+        }
+        pending.clear();
+        const direction=kind==='窗口'?trackHeight(now):'';
         if (lastSizeKind!==kind || now-lastSizeTime>120) {
-            mark(kind+(nearby?'('+lastKind+'+'+round(now-lastEvent)+')':''),now);
+            mark(kind+direction+ref,now);
             lastSizeKind=kind;
             lastSizeTime=now;
         }
         if (!viewportFrame) viewportFrame=requestAnimationFrame(()=>{
             viewportFrame=0;
+            viewportSamples++;
             nextViewport=Math.max(nextViewport,performance.now()-now);
         });
+        if (!secondFrame) {
+            resizeAt=now;
+            maxBefore=Math.max(maxBefore,now-prev);
+            secondFrame=requestAnimationFrame(()=>{
+                secondFrame=requestAnimationFrame(()=>{
+                    secondFrame=0;
+                    afterResize=Math.max(afterResize,performance.now()-resizeAt);
+                });
+            });
+        }
     }
     function collectFrames(entries) {
         for(const e of entries) {
@@ -74,6 +172,21 @@ function record(done, master) {
             longFrames++;
             blocked+=e.blockingDuration||0;
             if(e.styleAndLayoutStart>0)maxRenderTail=Math.max(maxRenderTail,e.startTime+e.duration-e.styleAndLayoutStart);
+            // Correlation only. Count each long frame once, and skip frames
+            // containing opposing size changes rather than assigning blame.
+            const same=resizeMarks.filter(r=>r.now>=e.startTime && r.now<e.startTime+e.duration);
+            const dir=same.length && same.every(r=>r.key===same[0].key) ? directions.get(same[0].key) : null;
+            if(dir) {
+                dir.long=(dir.long||0)+1;
+                if(same.every(r=>r.group===same[0].group)){
+                    const group=same[0].group;
+                    group.long++;
+                    group.max=Math.max(group.max,e.duration);
+                }
+                dir.max=Math.max(dir.max||0,e.duration);
+                dir.sources ||= new Map();
+            }
+            let major=0, label='无可归类的强制布局';
             for(const script of e.scripts||[]) {
                 const url=script.sourceURL||'';
                 const bucket=url.startsWith(ownDir)?0:url.includes('/extensions/third-party/')?1:2;
@@ -81,8 +194,19 @@ function record(done, master) {
                 if (Number.isFinite(script.forcedStyleAndLayoutDuration)) {
                     forced[bucket]+=script.forcedStyleAndLayoutDuration;
                     hasForced=true;
+                    const ms=script.forcedStyleAndLayoutDuration;
+                    if(ms>0){
+                        const src=source(url), call=kind(script);
+                        inc(sources,src,ms);
+                        if(dir)inc(dir.sources,src,ms);
+                        inc(kinds,call,ms);
+                        if(ms>major){major=ms;label=src+' / '+call+' '+round(ms)+'ms';}
+                    }
                 }
             }
+            worst.push({at:e.startTime-start,ms:e.duration,label});
+            worst.sort((a,b)=>b.ms-a.ms);
+            if(worst.length>3)worst.pop();
         }
     }
     try {
@@ -115,11 +239,37 @@ function record(done, master) {
         observer=new MutationObserver(records=>{for(const r of records)if(r.type==='attributes')attrs++;else changes++;});
         observer.observe(chat,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['class','style','open','hidden']});
     }
+    // Read sizes from delivered entries only. No textarea value, layout
+    // query, chat scroll writes, or observer outside the diagnostic window.
+    if(typeof ResizeObserver==='function'){
+        try {
+            boxObserver=new ResizeObserver(entries=>{
+                if(sample!==data)return;
+                for(const {target,contentRect} of entries){
+                    const key=target===chat?'聊天区':'输入框';
+                    const h=round(contentRect.height);
+                    const b=boxes.get(key)||{last:h,min:h,max:h,n:0};
+                    boxes.set(key,b);
+                    if(h===b.last)continue;
+                    const dy=h-b.last;
+                    b.last=h;b.min=Math.min(b.min,h);b.max=Math.max(b.max,h);b.n++;
+                    if(boxTimeline.length<16)boxTimeline.push(round(performance.now()-start)+' '+key+(dy>0?'+':'')+dy);
+                }
+            });
+            const input=document.getElementById('send_textarea');
+            if(input)boxObserver.observe(input);
+            if(chat)boxObserver.observe(chat);
+        } catch {boxObserver?.disconnect();}
+    }
     on(window.visualViewport,'resize',()=>{resizes++;viewport('视口');});
     on(window,'resize',()=>{windows++;viewport('窗口');});
     on(document,'focusout',e=>{if(e.target?.id==='send_textarea'){pressed=undefined;blur++;keyboard('失焦');}});
-    on(window,'error',e=>{if(e.target===window)errors++;});
-    on(window,'unhandledrejection',()=>errors++);
+    on(window,'error',e=>{
+        if(e.target!==window)return;
+        errors++;
+        inc(faults,/^ResizeObserver loop/.test(e.message||'')?'尺寸观察循环':'脚本异常·'+source(e.filename));
+    });
+    on(window,'unhandledrejection',()=>{errors++;inc(faults,'异步异常');});
     on(document,'pointerdown',e=>{
         pressed=undefined;
         if(e.target?.id!=='send_textarea')return;
@@ -155,7 +305,10 @@ function record(done, master) {
         cancelAnimationFrame(inputFrame);
         for(const off of listeners)off();
         cancelAnimationFrame(viewportFrame);
+        cancelAnimationFrame(secondFrame);
+        for(const d of directions.values())if(d.frame)cancelAnimationFrame(d.frame);
         observer?.disconnect();
+        boxObserver?.disconnect();
         if(loaf){collectFrames(loaf.takeRecords());loaf.disconnect();}
         if(long){collect(long.takeRecords());long.disconnect();}
         if(!reason)return;
@@ -168,12 +321,28 @@ function record(done, master) {
             focused?'点击至聚焦最长 '+round(focus)+'ms ｜ 至下一帧回调 '+(paint?round(paint)+'ms':'未采到'):'未采到点击后新聚焦',
         ];
         lines.push('采样开始时总开关 '+(master?'开':'关')+' ｜ 失焦 '+blur+' ｜ 最长帧间隔起点 +'+round(gapAt)+'ms');
-        if(windows+resizes)lines.push('输入事件后 2 秒内至尺寸变化最长 '+(viewportLag?round(viewportLag)+'ms':'未采到')+' ｜ 尺寸变化至帧回调最长 '+(nextViewport?round(nextViewport)+'ms':'未采到'));
+        if(windows+resizes){
+            const timings=Array.from(firstResize,([event,s])=>event+' '+s.n+' 次 / '+round(s.max)+'ms');
+            lines.push('输入后 2 秒内首次尺寸变化（次数 / 最长） '+(timings.join(' ｜ ')||'未采到')+' ｜ 尺寸变化至帧回调最长 '+(viewportSamples?round(nextViewport)+'ms':'未采到'));
+        }
+        if(windows+resizes)lines.push('上一帧回调至尺寸事件最长 '+round(maxBefore)+'ms ｜ 尺寸事件至第二帧回调最长 '+(afterResize?round(afterResize)+'ms':'未采到')+'（不代表上屏时间）');
+        for(const [key,d] of directions){
+            lines.push('同宽窗口'+key+' '+d.n+' 次 ｜ 前一帧回调至事件最长 '+round(d.before)+'ms ｜ 事件至第二帧回调最长 '+(d.done?round(d.after)+'ms':'未采到'));
+            for(const [draft,g] of d.drafts){
+                lines.push('窗口'+key+' · 输入框'+draft+' ｜ 尺寸事件 '+g.count+' 次 ｜ 同帧长帧 '+g.long+' 次'+(g.long?' ｜ 最长 '+round(g.max)+'ms':''));
+            }
+            if(d.long)lines.push('窗口'+key+'同帧长帧 '+d.long+' 次 ｜ 最长 '+round(d.max)+'ms ｜ 同帧强制布局（ms） '+(totals(d.sources)||'未归类'));
+        }
+        if(boxes.size)lines.push('内容区高度（变化次数 / 范围） '+Array.from(boxes,([key,b])=>key+' '+b.n+' / '+b.min+'–'+b.max+'px').join(' ｜ '));
+        if(boxTimeline.length)lines.push('高度变化（相对毫秒、变化像素，前 16 项） '+boxTimeline.join(' · '));
+        if(faults.size)lines.push('异常分类（次） '+totals(faults));
         if(timeline.length)lines.push('事件时间线（相对毫秒，前 24 项） '+timeline.join(' · '));
         if(loaf){
             lines.push('长动画帧 '+longFrames+' ｜ 累计阻塞 '+round(blocked)+'ms ｜ 样式布局开始至帧末最长 '+round(maxRenderTail)+'ms（含后续渲染）');
             lines.push('长帧已归类脚本累计（工具箱 / 其他第三方 / 其余或未知） '+costs.map(round).join(' / ')+' ms');
             if (hasForced) lines.push('其中强制样式与布局耗时（工具箱 / 其他第三方 / 其余或未知） '+forced.map(round).join(' / ')+' ms');
+            if(sources.size)lines.push('强制布局按脚本来源（ms） '+totals(sources),'强制布局按调用方式（ms） '+totals(kinds));
+            if(worst.length)lines.push('最长帧（起点→时长，单次最大强制布局） '+worst.map(w=>'+'+round(w.at)+'→'+round(w.ms)+'ms '+w.label).join(' ｜ '));
         }else lines.push('浏览器未提供长动画帧统计');
         const end=heap();
         if(Number.isFinite(base)&&Number.isFinite(end)) lines.push('页面 JS 堆估算 '+round(base/1048576)+' → '+round(end/1048576)+' MiB');
