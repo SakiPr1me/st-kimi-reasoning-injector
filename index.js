@@ -205,7 +205,7 @@ function ywEnsureSwipesFallback(message) {
 import { setTranslator } from "./locale-bridge.js?b=1.46.601";
 setTranslator(t);
 connectMessageHost(ST_Script);
-const PLUGIN_VERSION = '1.46.660';
+const PLUGIN_VERSION = '1.46.661';
 const { RegexProvider, runRegexScript } = ST_Regex;
 console.log("[余温工具箱] v" + PLUGIN_VERSION + " 已加载（中/英/韩；兼容 ST 1.13 起（1.13.0 / 1.13.5 / 1.14.0 / …/ 1.19 逐档实证可加载，见 W142）× 旧WebView；标签修复拆分 tag-fixer.js）");
 const extensionName = "kimi_reasoning_injector";
@@ -3753,6 +3753,144 @@ function markContentParagraphs(html, context) {
         return marker + token;
     });
 }
+const YW_INDENT_ORIG_SEL = '.yw-indent,.custom-yw-indent,.yw-prose-indent,.custom-yw-prose-indent';
+const YW_INDENT_STORY_END_SEL = '[data-yw-story-end],.yw-content-end,.custom-yw-content-end';
+const YW_INDENT_FB_CLASS = 'yw-fb-indent';
+const YW_INDENT_FB_P_EXCL = '.yw-scene,.custom-yw-scene,.yw-volume,.custom-yw-volume,.yw-front,.custom-yw-front,.yw-folio,.yw-stage,details,table,pre,code,img,video,iframe,.yw-aside,.custom-yw-aside,.yw-play-close-bar,.yw-module-progress';
+const YW_INDENT_FB_CONTENT_P_EXCL = '.yw-aside,.custom-yw-aside,pre,code,img,video,iframe';
+const YW_INDENT_FB_SKIP_TEXT = /^[ \t\r\n]*(?:　|\u00a0|阿七[：:])/;
+const YW_INDENT_EDIT_SEL = '.edit_textarea,#curEditTextarea,.kimi-tag-diff,[contenteditable="true"]';
+let ywIndentChatObs = null;
+let ywIndentBodyObs = null;
+let ywIndentParaObs = null;
+let ywIndentObsChat = null;
+let ywIndentObservedBodies = new WeakSet();
+let ywIndentObservedParas = new WeakSet();
+let ywIndentFbDoneBodies = new WeakSet();
+let ywIndentEventsBound = false;
+function ywObserveFallbackBody(el) {
+    if (!ywIndentBodyObs || !el || ywIndentObservedBodies.has(el)) return;
+    ywIndentObservedBodies.add(el);
+    ywIndentBodyObs.observe(el, { childList: true });
+}
+function ywObserveFallbackPara(p) {
+    if (!ywIndentParaObs || !p || p.tagName !== 'P' || ywIndentObservedParas.has(p)) return;
+    ywIndentObservedParas.add(p);
+    ywIndentParaObs.observe(p, { childList: true, characterData: true, subtree: true,
+        attributeFilter: ['class', 'data-yw-story-end'], attributeOldValue: true });
+}
+function ywNodeHasSelector(node, sel) {
+    return node?.nodeType === 1 && (node.matches?.(sel) || !!node.querySelector?.(sel));
+}
+function ywClearFallbackFloor(body) {
+    if (!body) return;
+    const list = body.getElementsByClassName(YW_INDENT_FB_CLASS);
+    while (list.length) list[0].classList.remove(YW_INDENT_FB_CLASS);
+    ywIndentFbDoneBodies.delete(body);
+}
+function ywMarkFallbackParagraph(p, exclSel, afterStoryEnd = false) {
+    if (!p || p.tagName !== 'P') return;
+    ywObserveFallbackPara(p);
+    if (afterStoryEnd) {
+        p.classList.toggle(YW_INDENT_FB_CLASS, false);
+        return;
+    }
+    const txt = p.textContent || '';
+    const shouldIndent = !!txt.trim() && !YW_INDENT_FB_SKIP_TEXT.test(txt) && !p.querySelector(exclSel);
+    p.classList.toggle(YW_INDENT_FB_CLASS, shouldIndent);
+}
+function ywFindDirectFallbackPara(node, body) {
+    let cur = node?.nodeType === 1 ? node : node?.parentElement;
+    while (cur && cur !== body) {
+        if (cur.tagName === 'P') {
+            const parent = cur.parentElement;
+            if (parent === body) return { p: cur, excl: YW_INDENT_FB_P_EXCL };
+            if (parent?.tagName === 'CONTENT' && parent.parentElement === body) return { p: cur, excl: YW_INDENT_FB_CONTENT_P_EXCL };
+        }
+        cur = cur.parentElement;
+    }
+    return null;
+}
+function ywIsAfterStoryEnd(body, node) {
+    const endEl = body.querySelector(YW_INDENT_STORY_END_SEL);
+    return !!(endEl && node && (endEl === node || (endEl.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING)));
+}
+function ywMarkFallbackFloor(row, incrementalNodes = null) {
+    if (!settings.enabled || !settings.indentContent) return;
+    if (!row || row.nodeType !== 1 || !row.classList?.contains('mes')) return;
+    if (row.getAttribute('is_user') !== 'false' || row.getAttribute('is_system') === 'true' || row.hasAttribute('data-custom-mod')) return;
+    const body = row.querySelector('.mes_text');
+    if (!body) return;
+    ywObserveFallbackBody(body);
+    if (body.querySelector(YW_INDENT_EDIT_SEL)) return;
+    if (body.querySelector(YW_INDENT_ORIG_SEL)) {
+        ywClearFallbackFloor(body);
+        return;
+    }
+    const idAttr = row.getAttribute('mesid');
+    const msg = idAttr != null && /^\d+$/.test(idAttr) ? ST_Script.chat?.[Number(idAttr)] : null;
+    if (msg) {
+        if (msg.is_user || msg.is_system || isYwNonStoryMessage(msg)) return;
+        const raw = String(msg.mes || '');
+        if (!body.querySelector('content') && /<(?:scene|yuwen)\b/i.test(raw) && !/<content\b/i.test(raw)) return;
+    }
+    if (incrementalNodes && ywIndentFbDoneBodies.has(body)) {
+        for (const node of incrementalNodes) {
+            const parent = node.parentElement;
+            if (parent === body) {
+                if (node.tagName === 'P') {
+                    ywMarkFallbackParagraph(node, YW_INDENT_FB_P_EXCL, ywIsAfterStoryEnd(body, node));
+                } else if (node.tagName === 'CONTENT') {
+                    ywObserveFallbackBody(node);
+                    const afterEnd = ywIsAfterStoryEnd(body, node);
+                    for (let p = node.firstElementChild; p; p = p.nextElementSibling) {
+                        ywMarkFallbackParagraph(p, YW_INDENT_FB_CONTENT_P_EXCL, afterEnd);
+                    }
+                }
+            } else if (parent?.tagName === 'CONTENT' && parent.parentElement === body) {
+                ywMarkFallbackParagraph(node, YW_INDENT_FB_CONTENT_P_EXCL, ywIsAfterStoryEnd(body, node));
+            }
+        }
+        return;
+    }
+    // An end marker bounds fallback prose. It does not mark preceding paragraphs as formatted.
+    const end = body.querySelector(YW_INDENT_STORY_END_SEL);
+    const after = p => !!end && (end === p || !!(end.compareDocumentPosition(p) & Node.DOCUMENT_POSITION_FOLLOWING));
+    for (const child of body.children) {
+        if (child.tagName === 'P') {
+            ywMarkFallbackParagraph(child, YW_INDENT_FB_P_EXCL, after(child));
+        } else if (child.tagName === 'CONTENT') {
+            ywObserveFallbackBody(child);
+            for (const p of child.children) {
+                if (p.tagName === 'P') ywMarkFallbackParagraph(p, YW_INDENT_FB_CONTENT_P_EXCL, after(p));
+            }
+        }
+    }
+    ywIndentFbDoneBodies.add(body);
+}
+function ywMarkFallbackChat(chat) {
+    if (!chat || !settings.enabled || !settings.indentContent) return;
+    for (let el = chat.firstElementChild; el; el = el.nextElementSibling) ywMarkFallbackFloor(el);
+}
+function ywMarkFallbackById(id) {
+    if (!settings.enabled || !settings.indentContent) return;
+    const row = document.querySelector(`#chat > .mes[mesid="${id}"]`);
+    if (row) ywMarkFallbackFloor(row);
+}
+function ywBindFallbackIndentEvents() {
+    if (ywIndentEventsBound) return;
+    ywIndentEventsBound = true;
+    for (const ev of [event_types.CHAT_CHANGED, event_types.MORE_MESSAGES_LOADED].filter(Boolean)) {
+        eventSource.on(ev, () => ywMarkFallbackChat(document.getElementById('chat')));
+    }
+    for (const ev of [event_types.CHARACTER_MESSAGE_RENDERED, event_types.MESSAGE_UPDATED, event_types.MESSAGE_EDITED, event_types.MESSAGE_SWIPED, event_types.GENERATION_ENDED].filter(Boolean)) {
+        eventSource.on(ev, id => {
+            if (id == null) { ywMarkFallbackChat(document.getElementById('chat')); return; }
+            ywMarkFallbackById(id);
+            queueMicrotask(() => ywMarkFallbackById(id));
+        });
+    }
+}
 function syncContentIndent() {
     const chat = document.getElementById('chat');
     if (!chat) return;
@@ -3767,8 +3905,116 @@ function syncContentIndent() {
             st.textContent = YW_INDENT_CSS;
             document.head.append(st);
         }
+        ywBindFallbackIndentEvents();
+        if (typeof MutationObserver === 'function' && (!ywIndentChatObs || ywIndentObsChat !== chat)) {
+            ywIndentChatObs?.disconnect();
+            ywIndentBodyObs?.disconnect();
+            ywIndentParaObs?.disconnect();
+            ywIndentObservedBodies = new WeakSet();
+            ywIndentObservedParas = new WeakSet();
+            ywIndentFbDoneBodies = new WeakSet();
+            ywIndentObsChat = chat;
+            ywIndentParaObs = new MutationObserver(records => {
+                if (!settings.enabled || !settings.indentContent) return;
+                const clearBodies = new Set();
+                const fullRows = new Set();
+                const dirtyParas = new Map();
+                for (const rec of records) {
+                    const el = rec.target?.nodeType === 1 ? rec.target : rec.target?.parentElement;
+                    const body = el?.closest?.('.mes_text');
+                    if (!body || !ywIndentFbDoneBodies.has(body)) continue;
+                    if (rec.type === 'attributes') {
+                        const classes = el.classList;
+                        const old = (rec.oldValue || '').split(/\s+/);
+                        if (rec.attributeName === 'data-yw-story-end' ||
+                            ['yw-content-end','custom-yw-content-end'].some(k => old.includes(k) !== classes.contains(k))) {
+                            const row = body.closest('.mes');
+                            if (row) fullRows.add(row);
+                            continue;
+                        }
+                        // Ignore our own fallback class writes and unrelated class changes.
+                        if (el.tagName === 'P' || !YW_INDENT_FB_P_EXCL.split(',').some(s =>
+                            s.startsWith('.') && old.includes(s.slice(1)) !== classes.contains(s.slice(1)))) continue;
+                    }
+                    let sawOrig = false, sawEnd = false;
+                    for (const n of rec.removedNodes) {
+                        if (ywNodeHasSelector(n, YW_INDENT_STORY_END_SEL)) sawEnd = true;
+                    }
+                    for (const n of rec.addedNodes) {
+                        if (ywNodeHasSelector(n, YW_INDENT_ORIG_SEL)) { sawOrig = true; break; }
+                        if (ywNodeHasSelector(n, YW_INDENT_STORY_END_SEL)) sawEnd = true;
+                    }
+                    if (sawOrig) { clearBodies.add(body); continue; }
+                    if (sawEnd) {
+                        const row = body.closest('.mes');
+                        if (row) fullRows.add(row);
+                        continue;
+                    }
+                    if (body.querySelector(YW_INDENT_EDIT_SEL)) continue;
+                    const info = ywFindDirectFallbackPara(rec.target, body);
+                    if (info) dirtyParas.set(info.p, { body, excl: info.excl });
+                }
+                for (const body of clearBodies) ywClearFallbackFloor(body);
+                for (const row of fullRows) {
+                    const b = row.querySelector('.mes_text');
+                    if (b && !clearBodies.has(b)) ywMarkFallbackFloor(row);
+                }
+                for (const [p, { body, excl }] of dirtyParas) {
+                    if (clearBodies.has(body) || !ywIndentFbDoneBodies.has(body) || !p.isConnected) continue;
+                    ywMarkFallbackParagraph(p, excl, ywIsAfterStoryEnd(body, p));
+                }
+            });
+            ywIndentBodyObs = new MutationObserver(records => {
+                if (!settings.enabled || !settings.indentContent) return;
+                const fullRows = new Set();
+                const incMap = new Map();
+                for (const rec of records) {
+                    const target = rec.target;
+                    const body = target?.classList?.contains('mes_text') ? target : target?.closest?.('.mes_text');
+                    const row = body?.closest?.('.mes');
+                    if (!row || !body) continue;
+                    let forceFull = rec.removedNodes.length > 0 || !ywIndentFbDoneBodies.has(body);
+                    if (!forceFull) {
+                        for (const n of rec.addedNodes) {
+                            if (ywNodeHasSelector(n, YW_INDENT_ORIG_SEL) || ywNodeHasSelector(n, YW_INDENT_STORY_END_SEL)) {
+                                forceFull = true;
+                                break;
+                            }
+                        }
+                    }
+                    if (forceFull) {
+                        fullRows.add(row);
+                    } else if (rec.addedNodes.length) {
+                        let list = incMap.get(row);
+                        if (!list) { list = []; incMap.set(row, list); }
+                        for (const n of rec.addedNodes) if (n.nodeType === 1) list.push(n);
+                    }
+                }
+                for (const row of fullRows) ywMarkFallbackFloor(row);
+                for (const [row, nodes] of incMap) {
+                    if (!fullRows.has(row)) ywMarkFallbackFloor(row, nodes);
+                }
+            });
+            ywIndentChatObs = new MutationObserver(records => {
+                if (!settings.enabled || !settings.indentContent) return;
+                for (const rec of records) {
+                    for (const node of rec.addedNodes) {
+                        if (node.nodeType === 1 && node.classList?.contains('mes')) ywMarkFallbackFloor(node);
+                    }
+                }
+            });
+            ywIndentChatObs.observe(chat, { childList: true });
+        }
+        ywMarkFallbackChat(chat);
     } else {
         existingIndent?.remove();
+        if (ywIndentChatObs) { ywIndentChatObs.disconnect(); ywIndentChatObs = null; }
+        if (ywIndentBodyObs) { ywIndentBodyObs.disconnect(); ywIndentBodyObs = null; }
+        if (ywIndentParaObs) { ywIndentParaObs.disconnect(); ywIndentParaObs = null; }
+        ywIndentObsChat = null;
+        ywIndentObservedBodies = new WeakSet();
+        ywIndentObservedParas = new WeakSet();
+        ywIndentFbDoneBodies = new WeakSet();
     }
     const takeOver = ywArtActive();
     chat.classList.toggle('yw-first-big', takeOver && settings.sceneTitleFirstBig !== false);
@@ -13910,12 +14156,6 @@ const YW_EARLY_ART_FALLBACK_CSS = `
     #chat .mes_text :has(> .yw-mini-plate) > .yw-mini-plate{max-width:var(--mark);margin-inline:auto}
     #chat [data-yw-fold^="folio-"] .mes_text details>summary:has(> .yw-mini-symbol)::before{content:none!important;display:none!important}
 }`;
-// Limit the paragraph-level :has() checks to messages without indentation markers.
-// Older engines keep the original selectors. No observer or DOM writes on resize.
-const ywIndentMessage = '#chat.yw-indent-active .mes[is_user="false"]:not([is_system="true"]) .mes_text';
-const ywIndentFallbackRoot = ywIndentMessage + ':not(:has(.yw-indent,.custom-yw-indent,.yw-prose-indent,.custom-yw-prose-indent))';
-const ywIndentScope = typeof CSSScopeRule !== 'undefined';
-const ywIndentParent = ywIndentScope ? ywIndentMessage + ':scope' : ywIndentFallbackRoot;
 const YW_PLAY_CLOSE_CSS = `
 #chat .mes_text summary.yw-classic-heading { content-visibility:auto; contain-intrinsic-block-size:auto 1.6em; }
 #chat .mes_text .yw-play-close-bar {
@@ -13965,14 +14205,9 @@ const YW_PLAY_CLOSE_CSS = `
         padding: 6px 18px;
     }
 }`;
+// Pure class-based paragraph indentation. Zero :has() or @scope selectors on resize.
 var YW_INDENT_CSS = `
-#chat.yw-indent-active .mes[is_user="false"]:not([is_system="true"]) .mes_text p:is(.yw-prose-indent,.custom-yw-prose-indent) { text-indent:2em; }
-${ywIndentScope ? '@scope (' + ywIndentFallbackRoot + ')' : '@supports selector(:has(*))'} {
-    ${ywIndentParent} > p:not(:has(.yw-scene,.custom-yw-scene,.yw-volume,.custom-yw-volume,.yw-front,.custom-yw-front,.yw-folio,.yw-stage,details,table,pre,code,img,video,iframe,.yw-aside,.custom-yw-aside,.yw-play-close-bar,.yw-module-progress)),
-    ${ywIndentParent} > content > p:not(:has(.yw-aside,.custom-yw-aside,pre,code,img,video,iframe)) {
-        text-indent: 2em;
-    }
-}`;
+#chat.yw-indent-active .mes[is_user="false"]:not([is_system="true"]) .mes_text p:is(.yw-prose-indent,.custom-yw-prose-indent,.yw-fb-indent) { text-indent:2em; }`;
 function ywSwapSheets(force=false) {
     const active=ywArtActive(), enabled=!!settings.enabled, id='kimi-settings-style';
     const story=String(active), on=String(enabled);
@@ -20965,7 +21200,7 @@ function ywHealthReport(includeAddons) {
         '聊天元素 '+count('*')+' ｜ 图片 '+count('img')+' ｜ iframe '+count('iframe')+' ｜ SVG '+count('svg')+' ｜ 展开 '+count('details[open]'),
         '原生思考字符 '+reasoning+' ｜ 正文区子元素 '+count('.mes_text *')+' ｜ 原生思考区子元素 '+count('.mes_reasoning *'),
         '段落 / 换行 / 行内容器 '+[count('p'),count('br'),count('span')].join(' / '),
-        '首行缩进 '+yn(settings.indentContent)+' ｜ CSS 段落 '+count('p.yw-prose-indent,p.custom-yw-prose-indent')+' ｜ 缩进占位 '+count('.yw-indent,.custom-yw-indent'),
+        '首行缩进 '+yn(settings.indentContent)+' ｜ CSS 段落 '+count('p.yw-prose-indent,p.custom-yw-prose-indent,p.yw-fb-indent')+' ｜ 缩进占位 '+count('.yw-indent,.custom-yw-indent'),
         '思考计时 / 状态卡 / 美化底栏 '+[count('.kimi-thinking-timer,.kimi-ywcot-time'),count('.yw-nsfw'),count('.yw-folio,.custom-yw-folio')].join(' / '),
         '【功能设置】',
         '总开关 '+yn(d.enabled)+' ｜ 美化接管 '+yn(d.chapter)+' ｜ 实际美化 '+yn(d.active)+' ｜ 桌宠 '+yn(settings.companion?.enabled),
