@@ -1,4 +1,4 @@
-import { healthMarkup, bindHealth, measureStart, measureEnd } from './health.js?b=1.46.660';
+import { healthMarkup, bindHealth, measureStart, measureEnd } from './health.js?b=1.46.693';
 import * as ywHostExtensions from '../../../extensions.js';
 import { connectMessageHost, captureMessage, currentMessage, writeMessages } from './message-writes.js?b=1.46.643';
 import { createRegexBridge, matches as ywDisplayRule, contextControls, bindContextControls, trimCustomContextMessages, normalizeCustomContextRules, stripCustomTagsOutsideProtected, shieldDisplayNotes } from './regex-bridge.js?b=1.46.653';
@@ -15,7 +15,7 @@ import { getLocalVariable, getGlobalVariable, setLocalVariable } from "../../../
 import { toggleDrawer, regexFromString } from "../../../utils.js";
 import * as tavernLib from "../../../../lib.js";
 import { fixMarkdown, power_user } from "../../../power-user.js";
-import { stTagMountSettings, setTagBoundaryProvider, setTagPromptHandler, setTagScanGuard } from "./tag-fixer.js?b=v1.46.653";
+import { stTagMountSettings, setTagBoundaryProvider, setTagPromptHandler, setTagScanGuard } from "./tag-fixer.js?b=v1.46.693";
 import { isSceneBoundaryMatcher, buildScenePlan, buildEffectiveScenePlan, normalizeSceneConfig, createSceneRuntime, makeOmitTagRegex } from './scene-boundary.js?b=1.46.633';
 import { inflateSync } from './vendor/inflate.js?b=1.46.617';
 function ywAsset(value) {
@@ -30,7 +30,7 @@ function ywAsset(value) {
 }
 
 import * as ST_Regex from '../../regex/engine.js';
-import { mountApiPoolCard } from "./api-pool.js?b=v1.46.601";
+import { mountApiPoolCard } from "./api-pool.js?b=v1.46.693";
 import { injectRouteProbe, inspectResponse as inspectRouteResponse } from "./route-monitor.js";
 import { createRerollGuard } from "./reroll-guard.js";  
 import { createRerollStatusBar, shortRerollReason } from './reroll-status-bar.js?b=1.46.518';
@@ -41,12 +41,13 @@ import { createCustomModelManager } from './custom-models.js?b=1.46.619';
 import { createSchemeSwitcher } from './scheme-api.js?b=v1.0.0';
 import { createSelfUpdater } from './self-update.js?b=v1.0.4';
 
-import { createPresetControls, deferCard, once as ywOnce } from './panel-loader.js?b=1.46.660';
+import { createPresetControls, deferCard, once as ywOnce } from './panel-loader.js?b=1.46.693';
 import { createTalkFloors } from './talk-floors.js?b=v1.1.1';
 import { createCompanion, COMPANION_DEFAULTS } from './companion.js?b=v2.0.5-656';
 import { applyConsoleHomeDefaults, HOME_ACTION_FAVORITES, HOME_SCHEME_IDS } from './console-home-defaults.js?b=v1.0.2';
 import { getChatCompletionPreset } from '../../../openai.js';
-import { ID as YW_PRESET_ID, TOOLBOX_FLAG_NO_USER_HISTORY, TOOLBOX_FLAG_TOOL_TEXT } from './preset-control-defs.js?b=v1.4.58';
+import { ID as YW_PRESET_ID, LENGTH_PROMPT_ID as YW_LENGTH_PROMPT_ID, SECTIONS as YW_PRESET_SECTIONS, STORE_PROMPT_ALIASES as YW_STORE_PROMPT_ALIASES, PROMPT_NAMES as YW_PROMPT_NAMES, OFFICIAL_NAME_VARIANTS as YW_OFFICIAL_NAME_VARIANTS, emojiPrefix as ywEmojiPrefix, TOOLBOX_FLAG_NO_USER_HISTORY, TOOLBOX_FLAG_TOOL_TEXT } from './preset-control-defs.js?b=v1.4.59';
+import { readEditableLengthRule as ywReadLengthRule, replaceLengthRule as ywReplaceLengthRule } from './preset-length.js?b=1.0.1';
 import { placeAfter, syncLinkedSetting, resolveChainFamily, planChainInjectionLink, selectStrictPromptScenario, resolveNsfwPresetLink, nsfwLinkSignature, shouldApplyNsfwLink, clearNsfwLinkState, applyNsfwDefaults, applyNsfwLink, applyNsfwMaster, planNsfwMasterAction, NSFW_SEND_POLICIES, NSFW_PROMPT_ID, NSFW_PROMPT_ALIAS_ID } from './console-linked-controls.js?b=v1.0.5';
 
 
@@ -205,7 +206,7 @@ function ywEnsureSwipesFallback(message) {
 import { setTranslator } from "./locale-bridge.js?b=1.46.601";
 setTranslator(t);
 connectMessageHost(ST_Script);
-const PLUGIN_VERSION = '1.46.661';
+const PLUGIN_VERSION = '1.46.693';
 const { RegexProvider, runRegexScript } = ST_Regex;
 console.log("[余温工具箱] v" + PLUGIN_VERSION + " 已加载（中/英/韩；兼容 ST 1.13 起（1.13.0 / 1.13.5 / 1.14.0 / …/ 1.19 逐档实证可加载，见 W142）× 旧WebView；标签修复拆分 tag-fixer.js）");
 const extensionName = "kimi_reasoning_injector";
@@ -459,7 +460,7 @@ const UI = {
         rerollWarning: "注意：多个用英文逗号 , 分隔，不区分大小写；玩极端的内容时，容易出现英文思维链，英文思维链大概率道歉，但中文思维链也有道歉几率，只是比较低！你要多关注下手动截断。",
         foldHeightLabel: "思维链区域固定高度滚动", foldHeightHint: "给思维链区域加最大高度 + 滚动条（长思维链不再撑爆楼层；注入等效自定义 CSS）",
         showTpsLabel: "楼层显示生成速度（t/s）", showTpsHint: "在 token 数旁显示每秒 token 数（token 数 ÷ 生成耗时），和 AI 回复计时器同一数据源",
-        chapterIndexLabel: "工具箱接管预设美化",
+        chapterIndexLabel: "接管美化",
         indentContentLabel: "正文每段首行缩进两字",
         contentFontSizeLabel: "生成内容正文字体大小",
         theaterFontSizeLabel: "小剧场文字大小",
@@ -488,7 +489,7 @@ const UI = {
         tagTitle: "标签修复（修复残缺/补缺失/先完整扫描）",
         tagHint: "📌 缩进 = 嵌套，不缩进的互为同级。\n🔍 自动修复 AI 输出缺失的标签闭合。",
         tagTreeLabel: "标签树（缩进 = 嵌套）",
-        tagContainerTitle: "🔻 小剧场/HTML 容器",
+        tagContainerTitle: "小剧场/HTML 容器",
         tagContainerHint1: "① 容器标签（扫描时这些标签的内部一律跳过、保留标签本身。一个一行，可多个）：",
         tagAskOnDisputed: "扫描时询问",
         tagScanReplace: "🔄 全量扫描",
@@ -585,7 +586,7 @@ const UI = {
         tagTitle: "Tag Fix (Fix Broken / Fill Missing / Full Scan First)",
         tagHint: "📌 Indent = nesting, siblings at same level.\n🔍 Auto-fix missing tag closes in AI output.",
         tagTreeLabel: "Tag Tree (indent = nesting)",
-        tagContainerTitle: "🔻 Theater/HTML Container",
+        tagContainerTitle: "Theater/HTML Container",
         tagContainerHint1: "① Container tags (scan skips inside these, keeps the tag itself. One per line, multiple OK):",
         tagAskOnDisputed: "Ask when scanning",
         tagScanReplace: "🔄 Full Scan",
@@ -682,7 +683,7 @@ const UI = {
         tagTitle: "태그 수정 (깨진 태그 복구/누락 보완/먼저 전체 스캔)",
         tagHint: "📌 들여쓰기 = 중첩, 들여쓰지 않으면 동급.\n🔍 AI 출력에서 누락된 태그 닫기를 자동 수정.",
         tagTreeLabel: "태그 트리 (들여쓰기 = 중첩)",
-        tagContainerTitle: "🔻 연극/HTML 컨테이너",
+        tagContainerTitle: "연극/HTML 컨테이너",
         tagContainerHint1: "① 컨테이너 태그 (스캔 시 내부 건너뜀, 태그 자체는 유지. 한 줄에 하나, 여러 개 가능):",
         tagAskOnDisputed: "스캔 시 묻기",
         tagScanReplace: "🔄 전체 스캔",
@@ -3818,7 +3819,7 @@ function ywIsAfterStoryEnd(body, node) {
 function ywMarkFallbackFloor(row, incrementalNodes = null) {
     if (!settings.enabled || !settings.indentContent) return;
     if (!row || row.nodeType !== 1 || !row.classList?.contains('mes')) return;
-    if (row.getAttribute('is_user') !== 'false' || row.getAttribute('is_system') === 'true' || row.hasAttribute('data-custom-mod')) return;
+    if (row.getAttribute('is_user') === 'true' || row.getAttribute('is_system') === 'true' || row.hasAttribute('data-custom-mod')) return;
     const body = row.querySelector('.mes_text');
     if (!body) return;
     ywObserveFallbackBody(body);
@@ -7383,6 +7384,8 @@ function ywModule(name, version=PLUGIN_VERSION) {
 }
 function ywSheet(id,name) {
     return ywOnce('ui:'+name+'.css', suffix => new Promise((resolve,reject) => {
+        const prev = document.getElementById(id);
+        if (prev) prev.remove();
         const sheet=document.createElement('link');
         sheet.id=id;
         sheet.rel='stylesheet';
@@ -7431,7 +7434,7 @@ function ywDeferredCenter(options) {
         mounted=scope;
     };
     function ready() {
-        return Promise.all([ywModule('control-center','1.46.660'),ywSheet('ywcc-style','control-center')]).then(([mod])=>{
+        return Promise.all([ywModule('control-center', PLUGIN_VERSION),ywSheet('ywcc-style','control-center')]).then(([mod])=>{
             instance ??= mod.createControlCenter(options);
             attach(kimiSettingsPanelScope);
             return instance;
@@ -7508,7 +7511,7 @@ function ywWhenVisible(scope,host,start) {
 function ywStartFeed(scope,load) {
     const start=()=>{
         if(!scope.alive())return;
-        ywModule('store-feed','1.46.638').then(feed=>{
+        ywModule('store-feed','1.46.690').then(feed=>{
             if(!scope.alive())return;
             if(storeApi===storeFeed)storeApi=feed;
             storeFeed=feed;
@@ -13486,14 +13489,7 @@ const KIMI_MAIN_MENU_CSS = `
 .yw-p1-body {
     padding: 6px 8px !important;
 }
-.yw-tools-body .yw-check-actions{display:flex;flex-wrap:wrap;gap:6px}
-.yw-tools-body .yw-check summary,.yw-tools-body details>summary.yw-mini-hd{cursor:pointer}
-.yw-tools-body .yw-check [hidden]{display:none!important}
-.yw-tools-body [data-yw-result]{margin-top:8px;line-height:1.55;user-select:text;-webkit-user-select:text;overflow-wrap:anywhere}
-.yw-tools-body [data-yw-result]>div{display:flex;align-items:baseline;justify-content:space-between;gap:10px;padding:3px 0;border-bottom:1px solid color-mix(in srgb,currentColor 12%,transparent)}
-.yw-tools-body [data-yw-result] b{font-weight:500;text-align:right}
-.yw-tools-body [data-yw-result] p{margin:6px 0;font-size:.92em}
-.yw-tools-body [data-yw-notice]:empty{display:none}
+.yw-tools-body details>summary.yw-mini-hd{cursor:pointer}
 .yw-p1-tabs {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -13549,19 +13545,19 @@ const KIMI_MAIN_MENU_CSS = `
     --kimi-menu-raised: color-mix(in srgb, var(--kimi-ink-1) 5%, transparent);
     --kimi-ink-name: var(--kimi-menu-ink);
 }
-#kimi_reasoning_injector_settings .ywcc-setting-card {
+#kimi_reasoning_injector_settings .ywcc-setting-card:not([data-ywcc-skin]) {
     --ywcc-surface: var(--kimi-menu-surface);
     --ywcc-surface-2: var(--kimi-menu-raised);
     --ywcc-surface-3: color-mix(in srgb, var(--kimi-ink-1) 9%, transparent);
     --ywcc-line-strong: var(--SmartThemeBorderColor, var(--ywcc-line));
 }
-#kimi_reasoning_injector_settings .ywcc-setting-mark,
-#kimi_reasoning_injector_settings .ywcc-setting-card .ywcc-btn-primary {
+#kimi_reasoning_injector_settings .ywcc-setting-card:not([data-ywcc-skin]) .ywcc-setting-mark,
+#kimi_reasoning_injector_settings .ywcc-setting-card:not([data-ywcc-skin]) .ywcc-btn-primary {
     background: color-mix(in srgb, var(--kimi-menu-accent) 10%, transparent);
     border-color: var(--kimi-menu-line);
     color: var(--kimi-menu-ink);
 }
-#kimi_reasoning_injector_settings .ywcc-setting-card .ywcc-btn-primary:hover {
+#kimi_reasoning_injector_settings .ywcc-setting-card:not([data-ywcc-skin]) .ywcc-btn-primary:hover {
     background-color: color-mix(in srgb, var(--kimi-menu-accent) 16%, transparent);
 }
 #kimi_reasoning_injector_settings .kimi-card,
@@ -14207,7 +14203,9 @@ const YW_PLAY_CLOSE_CSS = `
 }`;
 // Pure class-based paragraph indentation. Zero :has() or @scope selectors on resize.
 var YW_INDENT_CSS = `
-#chat.yw-indent-active .mes[is_user="false"]:not([is_system="true"]) .mes_text p:is(.yw-prose-indent,.custom-yw-prose-indent,.yw-fb-indent) { text-indent:2em; }`;
+#chat.yw-indent-active .mes:not([is_user="true"]):not([is_system="true"]) .mes_text p.yw-prose-indent,
+#chat.yw-indent-active .mes:not([is_user="true"]):not([is_system="true"]) .mes_text p.custom-yw-prose-indent,
+#chat.yw-indent-active .mes:not([is_user="true"]):not([is_system="true"]) .mes_text p.yw-fb-indent { text-indent:2em !important; }`;
 function ywSwapSheets(force=false) {
     const active=ywArtActive(), enabled=!!settings.enabled, id='kimi-settings-style';
     const story=String(active), on=String(enabled);
@@ -16651,6 +16649,33 @@ async function ywConsoleSaveCurrentPreset({ name } = {}) {
         return { ok: true, name, switched };
     } finally { ywPresetSaving = false; }
 }
+let ywToggleSavePending = null;
+let ywToggleSaveRunning = false;
+function ywQueueTogglePresetSave(reason) {
+    if (settings.inlineInsertSavePreset !== true) return Promise.resolve(false);
+    ywToggleSavePending = { name: getCurrentPresetName(), reason };
+    if (ywToggleSaveRunning) return Promise.resolve(true);
+    ywToggleSaveRunning = true;
+    return (async () => {
+        try {
+            let waitCount = 0;
+            while (ywToggleSavePending) {
+                if (ywPresetSaving) {
+                    if (++waitCount > 50) { ywToggleSavePending = null; break; }
+                    await new Promise(r => setTimeout(r, 40));
+                    continue;
+                }
+                waitCount = 0;
+                const req = ywToggleSavePending;
+                ywToggleSavePending = null;
+                try { await ywConsoleSaveCurrentPreset(req); } catch (e) {}
+            }
+            return true;
+        } finally {
+            ywToggleSaveRunning = false;
+        }
+    })().catch(() => false);
+}
 async function ywConsoleSavePromptContent({ name, oai, scenario, prompt, promptId, expectedContent, content } = {}) {
     if (typeof name !== 'string' || !name || typeof promptId !== 'string' || !promptId
         || typeof content !== 'string' || typeof expectedContent !== 'string') throw new Error('条目内容没有核对完整，这次没有保存。');
@@ -16707,12 +16732,13 @@ async function ywConsoleSavePromptContent({ name, oai, scenario, prompt, promptI
         return { ok: true, name, promptId, content, switched: !sameSession, unverified: !sameLedger };
     } finally { ywPresetSaving = false; }
 }
-function ywMountOriginalCard(key, container) {
+function ywMountOriginalCard(key, container, initialTab) {
     closeCardFloat();
+    const realKey = key === 'tools' ? 'base' : key;
     const panel = document.getElementById(extensionName + '_settings');
-    const card = panel?.querySelector('details.kimi-card[data-card="' + key + '"]')
-        || (key === 'tag' ? panel?.querySelector('#tag_auto_fixer_tree')?.closest('details.kimi-card') : null)
-        || (key === 'api' ? panel?.querySelector('#kimi_api_enabled')?.closest('details.kimi-card') : null);
+    const card = panel?.querySelector('details.kimi-card[data-card="' + realKey + '"]')
+        || (realKey === 'tag' ? panel?.querySelector('#tag_auto_fixer_tree')?.closest('details.kimi-card') : null)
+        || (realKey === 'api' ? panel?.querySelector('#kimi_api_enabled')?.closest('details.kimi-card') : null);
     if (!card) {
         const notice = document.createElement('p');
         notice.textContent = '这个模块还没有加载好，其他功能可以继续使用。';
@@ -16722,9 +16748,9 @@ function ywMountOriginalCard(key, container) {
     const marker = document.createElement('button');
     marker.type = 'button';
     marker.className = 'kimi-btn yw-card-entry';
-    const def = KIMI_CARD_DEFS.find(item => item.key === key);
+    const def = KIMI_CARD_DEFS.find(item => item.key === realKey);
     marker.textContent = def ? t(def.titleKey) : '打开功能';
-    marker.setAttribute('data-yw-card-origin', key);
+    marker.setAttribute('data-yw-card-origin', realKey);
     marker.setAttribute('aria-label', '在总控台打开' + marker.textContent);
     marker.addEventListener('click', () => ywUnifiedConsole?.center.open('modules', 'card:' + key));
     card.parentNode.insertBefore(marker, card);
@@ -16735,32 +16761,36 @@ function ywMountOriginalCard(key, container) {
     if (summary) summary.style.display = 'none';
     card.classList.add('ywcc-original-card');
     container.appendChild(card);
-    if (key === 'presetstore') storeApi?.refreshStoreCardTheme?.();
+    if (realKey === 'base' && initialTab) {
+        const tabBtn = card.querySelector('.yw-p1-tab[data-p1-tab="' + initialTab + '"]');
+        if (tabBtn) tabBtn.click();
+    }
+    if (realKey === 'presetstore') storeApi?.refreshStoreCardTheme?.();
     return () => {
         card.classList.remove('ywcc-original-card');
         if (summary) summary.style.display = summaryDisplay || '';
         card.open = wasOpen;
         if (marker.parentNode) marker.parentNode.replaceChild(card, marker);
         else if (panel?.isConnected) panel.querySelector('.inline-drawer-content')?.appendChild(card);
-        if (key === 'presetstore') storeApi?.refreshStoreCardTheme?.();
+        if (realKey === 'presetstore') storeApi?.refreshStoreCardTheme?.();
     };
 }
 function ywConsoleModules() {
-    const labels = { base: '基础功能与美化接管', inject: '注入与模型', reroll: '妙妙与自动重roll', psnap: '预设方案与连接', word: '词汇与文本替换', tag: '标签修复', api: 'API 池与额度轮换', nsfw: 'NSFW 状态面板', fix: '其他工具与诊断', presetupd: '预设更新与合并', presetstore: '条目商店与社区' };
-    const groups = { base: '全局与便捷', inject: '请求与连接', reroll: '请求与连接', psnap: '请求与连接', word: '聊天与生成', tag: '聊天与生成', api: '不常用', nsfw: '聊天与生成', fix: '不常用', presetupd: '预设更新', presetstore: '预设更新' };
+    const labels = { tools: '便捷小功能', base: '接管美化', inject: '注入相关', reroll: '重Roll截断', psnap: '预设方案与连接', word: '词汇与文本替换', tag: '标签修复', api: 'API 池与额度轮换', nsfw: 'NSFW 状态面板', fix: '不常用', presetupd: '预设更新与合并', presetstore: '条目商店与社区' };
+    const groups = { tools: '全局与便捷', base: '全局与便捷', inject: '请求与连接', reroll: '请求与连接', psnap: '请求与连接', word: '聊天与生成', tag: '聊天与生成', api: '不常用', nsfw: '聊天与生成', fix: '不常用', presetupd: '预设更新', presetstore: '预设更新' };
     const panel = document.getElementById(extensionName + '_settings');
-    const keys = new Set(['base', ...KIMI_CARD_DEFS.map(def => def.key)].filter(key =>
+    const keys = new Set(['tools', 'base', ...KIMI_CARD_DEFS.map(def => def.key)].filter(key =>
         key !== 'presetstore' && key !== 'presetupd' || !!panel?.querySelector('[data-card="' + key + '"]')
         || !!document.querySelector('#ywcc-root [data-card="' + key + '"]')));
     for (const card of panel?.querySelectorAll('details.kimi-card[data-card]') || []) keys.add(card.dataset.card);
-    const emojis = { base: '⚙️', inject: '🧩', reroll: '🔄', psnap: '🎛️', word: '📝', tag: '🏷️', api: '🔌', nsfw: '📋', fix: '🛠️', presetupd: '🔀', presetstore: '🛍️' };
+    const emojis = { base: '✨', tools: '🧰', inject: '🧩', reroll: '🔄', psnap: '🎛️', word: '📝', tag: '🏷️', api: '🔌', nsfw: '📋', fix: '🛠️', presetupd: '🔀', presetstore: '🛍️' };
     const orderedKeys = [...keys];
     const rerollIndex = orderedKeys.indexOf('reroll');
     if (rerollIndex >= 0) { orderedKeys.splice(rerollIndex, 1); orderedKeys.splice(orderedKeys.indexOf('inject') + 1, 0, 'reroll'); }
     const modules = orderedKeys.map(key => ({
         id: 'card:' + key, label: labels[key] || key, category: groups[key] || '其他模块', emoji: emojis[key] || '🧰', kind: 'module',
-        description: key === 'fix' ? '原有低频选项与路由诊断' : '',
-        open: container => ywMountOriginalCard(key, container),
+        description: key === 'fix' ? '原有低频选项与路由诊断' : (key === 'tools' ? '杀八股清理、正文阅读字号、思维链统计与快捷入口' : ''),
+        open: container => ywMountOriginalCard(key, container, key === 'tools' ? 'tools' : (key === 'base' ? 'beauty' : undefined)),
     }));
     modules.push({ id:'action:history', label:historyEntryTitle(), category:'聊天与生成',
         emoji:'📖', kind:'action', run:openYwHistory });
@@ -16871,6 +16901,59 @@ function getYwUnifiedConsole() {
         writeToolboxFlag: ywWriteToolboxFlag,
         saveCurrentPreset: ywConsoleSaveCurrentPreset, savePromptContent: ywConsoleSavePromptContent, getCurrentPresetName, subscribeChanges,
     });
+    const ywResolvePromptId = (toggles, id) => {
+        if (!toggles || typeof id !== 'string' || !id) return '';
+        if (Object.prototype.hasOwnProperty.call(toggles, id)) return id;
+        for (const alias of YW_STORE_PROMPT_ALIASES) {
+            if (alias.canonical === id && Object.prototype.hasOwnProperty.call(toggles, alias.actual)) return alias.actual;
+        }
+        return '';
+    };
+    const ywResolvePromptIds = (toggles, ids) => {
+        if (!Array.isArray(ids)) return [];
+        const out = [];
+        for (const id of ids) {
+            const actual = ywResolvePromptId(toggles, id);
+            if (!actual) return null;
+            out.push(actual);
+        }
+        return out;
+    };
+    const ywUniqueScenario = () => {
+        const matches = Array.isArray(oai_settings?.prompt_order)
+            ? oai_settings.prompt_order.filter(row => Number(row?.character_id) === 100001 && Array.isArray(row?.order)) : [];
+        return matches.length === 1 ? matches[0] : null;
+    };
+    const ywReadPromptEntry = (rawId) => {
+        const toggles = readPromptToggles() || {};
+        const actualId = ywResolvePromptId(toggles, rawId) || (typeof rawId === 'string' ? rawId : '');
+        if (!actualId) return null;
+        const matches = Array.isArray(oai_settings?.prompts)
+            ? oai_settings.prompts.filter(row => row && row.identifier === actualId) : [];
+        if (matches.length !== 1) return null;
+        const prompt = matches[0];
+        return {
+            actualId,
+            prompt,
+            scenario: ywUniqueScenario(),
+            name: getCurrentPresetName(),
+            content: typeof prompt.content === 'string' ? prompt.content : '',
+        };
+    };
+    const ywSavePromptEntry = async (rawId, nextContent, expectedContentOpt) => {
+        const entry = ywReadPromptEntry(rawId);
+        if (!entry || !entry.prompt || !entry.scenario) throw new Error('无法核对当前预设条目，这次没有保存。');
+        const expectedContent = typeof expectedContentOpt === 'string' ? expectedContentOpt : entry.content;
+        return await ywConsoleSavePromptContent({
+            name: entry.name,
+            oai: oai_settings,
+            scenario: entry.scenario,
+            prompt: entry.prompt,
+            promptId: entry.actualId,
+            expectedContent,
+            content: String(nextContent ?? ''),
+        });
+    };
     let actor;
     const center = ywDeferredCenter({
         document, window, getSettings: () => settings, saveSettings: saveSettingsDebounced, saveSettingsNow: saveSettings,
@@ -16889,6 +16972,473 @@ function getYwUnifiedConsole() {
         openPresetContentEditor: () => {
             center.open('preset');
             return presets.beginContentEdit();
+        },
+        getOrbitGroups: () => {
+            const toggles = readPromptToggles() || {};
+            const out = [];
+            for (const sec of YW_PRESET_SECTIONS) {
+                for (const ctrl of sec.controls || []) {
+                    if (!ctrl || (ctrl.kind !== 'radio' && ctrl.kind !== 'combo')) continue;
+                    const availableIds = (ctrl.allIds || []).map(id => ywResolvePromptId(toggles, id)).filter(Boolean);
+                    if (!availableIds.length) continue;
+                    let activeValue = '';
+                    let activeLabel = '未开启';
+                    const opts = [];
+                    for (const opt of ctrl.options || []) {
+                        const rawIds = opt.ids || [];
+                        const resolved = rawIds.length === 0 ? [] : ywResolvePromptIds(toggles, rawIds);
+                        if (resolved === null) continue;
+                        const isOn = resolved.length > 0 && resolved.every(id => !!toggles[id]);
+                        opts.push({ value: opt.value, label: opt.label, ids: resolved, active: isOn });
+                        if (isOn && !activeValue) { activeValue = opt.value; activeLabel = opt.label; }
+                    }
+                    if (!activeValue) {
+                        const noneOpt = opts.find(o => !o.ids.length);
+                        if (noneOpt) { noneOpt.active = true; activeValue = noneOpt.value; activeLabel = noneOpt.label; }
+                    }
+                    if (opts.length) {
+                        out.push({
+                            key: ctrl.key, label: ctrl.label, section: sec.label, kind: ctrl.kind,
+                            allowNone: !!ctrl.allowNone, masterId: ctrl.masterId || '',
+                            allIds: availableIds, options: opts,
+                            activeValue, activeLabel,
+                        });
+                    }
+                }
+            }
+            return out;
+        },
+        applyOrbitOption: (groupKey, value) => {
+            const toggles = readPromptToggles();
+            if (!toggles) return false;
+            let found = null;
+            for (const sec of YW_PRESET_SECTIONS) {
+                for (const ctrl of sec.controls || []) {
+                    if (ctrl && ctrl.key === groupKey && (ctrl.kind === 'radio' || ctrl.kind === 'combo')) { found = ctrl; break; }
+                }
+                if (found) break;
+            }
+            if (!found) return false;
+            const opt = (found.options || []).find(o => o.value === value);
+            const targetIds = value === '__off__' ? [] : (ywResolvePromptIds(toggles, opt?.ids || []) || []);
+            const map = {};
+            for (const rawId of found.allIds || []) {
+                const actual = ywResolvePromptId(toggles, rawId);
+                if (actual) map[actual] = false;
+            }
+            for (const actual of targetIds) {
+                map[actual] = true;
+            }
+            const resolvedMaster = found.masterId ? ywResolvePromptId(toggles, found.masterId) : '';
+            if (resolvedMaster && targetIds.length) map[resolvedMaster] = true;
+            writePromptToggles(map);
+            if (settings.inlineInsertSavePreset === true) {
+                void ywQueueTogglePresetSave('orbit:' + groupKey);
+            }
+            return true;
+        },
+        openOrbitEditor: (title, ids) => {
+            if (!Array.isArray(ids) || !ids.length) return false;
+            center.open('preset');
+            return presets.editPromptTargets(title, ids, { fromHome: true });
+        },
+        getPresetCatalog: () => {
+            const toggles = readPromptToggles() || {};
+            const theaterChildActualIds = [];
+            const sections = [];
+            const ywSeg = typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function' ? new Intl.Segmenter('zh', { granularity: 'grapheme' }) : null;
+            const ywLeadEmoji = (str) => {
+                const s = String(str || '').trim();
+                if (!s) return '';
+                if (ywSeg) {
+                    const first = ywSeg.segment(s)[Symbol.iterator]().next();
+                    if (!first.done && first.value && /\p{Extended_Pictographic}/u.test(first.value.segment)) return first.value.segment;
+                }
+                const m = s.match(/^([\u{1F300}-\u{1FAFF}\u2600-\u27BF\u2190-\u21FF\u2300-\u23FF](?:\uFE0F|\u200D[\u{1F300}-\u{1FAFF}\u2600-\u27BF])*)/u);
+                return m ? m[1] : '';
+            };
+            const ywPromptEmoji = (actualId, canonicalId) => {
+                const ent = ywReadPromptEntry(actualId);
+                if (ent?.prompt?.name) {
+                    const e1 = ywEmojiPrefix(ent.prompt.name) || ywLeadEmoji(ent.prompt.name);
+                    if (e1) return e1;
+                }
+                const cid = canonicalId || actualId;
+                const n1 = cid && YW_PROMPT_NAMES[cid];
+                const e2 = n1 ? (ywEmojiPrefix(n1) || ywLeadEmoji(n1)) : '';
+                if (e2) return e2;
+                const n2 = cid && YW_OFFICIAL_NAME_VARIANTS[cid];
+                return n2 ? (ywEmojiPrefix(n2) || ywLeadEmoji(n2)) : '';
+            };
+            for (const sec of YW_PRESET_SECTIONS) {
+                const items = [];
+                for (const ctrl of sec.controls || []) {
+                    if (!ctrl) continue;
+                    if (ctrl.kind === 'radio' || ctrl.kind === 'combo') {
+                        const avail = (ctrl.allIds || []).map(id => ywResolvePromptId(toggles, id)).filter(Boolean);
+                        if (!avail.length) continue;
+                        let activeValue = '', activeLabel = '未开启';
+                        const opts = [];
+                        for (const opt of ctrl.options || []) {
+                            const rawIds = opt.ids || [];
+                            const resolved = rawIds.length === 0 ? [] : ywResolvePromptIds(toggles, rawIds);
+                            if (resolved === null) continue;
+                            const isOn = resolved.length > 0 && resolved.every(id => !!toggles[id]);
+                            opts.push({ value: opt.value, label: opt.label, ids: resolved, active: isOn });
+                            if (isOn && !activeValue) { activeValue = opt.value; activeLabel = opt.label; }
+                        }
+                        if (!activeValue) {
+                            const noneOpt = opts.find(o => !o.ids.length);
+                            if (noneOpt) { noneOpt.active = true; activeValue = noneOpt.value; activeLabel = noneOpt.label; }
+                        }
+                        if (opts.length) {
+                            items.push({ kind: 'orbit', key: ctrl.key, label: ctrl.label, allowNone: !!ctrl.allowNone, masterId: ctrl.masterId || '', allIds: avail, options: opts, activeValue, activeLabel });
+                        }
+                    } else if (ctrl.kind === 'multi') {
+                        const kids = [];
+                        const cIds = ctrl.ids || [];
+                        const cLabels = ctrl.labels || [];
+                        const resolvedParent = ctrl.parentId ? ywResolvePromptId(toggles, ctrl.parentId) : '';
+                        for (let i = 0; i < cIds.length; i++) {
+                            const cid = ywResolvePromptId(toggles, cIds[i]);
+                            if (!cid) continue;
+                            theaterChildActualIds.push(cid);
+                            kids.push({ kind: 'toggle', key: cid, id: cid, ids: [cid], parentId: resolvedParent, label: cLabels[i] || cid, promptEmoji: ywPromptEmoji(cid, cIds[i]), on: !!toggles[cid] });
+                        }
+                        if (kids.length) items.push({ kind: 'multi', key: ctrl.key, label: ctrl.label, parentId: resolvedParent, children: kids });
+                    } else if (ctrl.kind === 'comboToggle') {
+                        const members = ywResolvePromptIds(toggles, ctrl.members || []);
+                        if (!members || !members.length) continue;
+                        const on = members.every(id => !!toggles[id]);
+                        items.push({ kind: 'comboToggle', key: ctrl.key, label: ctrl.label, promptEmoji: ywPromptEmoji(members[0], (ctrl.members || [])[0]), ids: members, on });
+                    } else if (ctrl.kind === 'toolboxFlag') {
+                        const avail = ywIsPresetRegexFlag(ctrl.flag) ? !!ywPresetToggleRegex(ctrl.flag) : ['randHeadEnabled', 'randNameEnabled', TOOLBOX_FLAG_TOOL_TEXT].includes(ctrl.flag);
+                        if (!avail) continue;
+                        items.push({ kind: 'toolboxFlag', key: ctrl.key, flag: ctrl.flag, label: ctrl.label, on: !!ywReadToolboxFlag(ctrl.flag) });
+                    } else if (ctrl.id) {
+                        const actualId = ywResolvePromptId(toggles, ctrl.id);
+                        if (!actualId) continue;
+                        const resolvedMaster = ctrl.masterId ? ywResolvePromptId(toggles, ctrl.masterId) : '';
+                        items.push({
+                            kind: 'toggle', key: actualId, id: actualId, ids: [actualId],
+                            masterId: resolvedMaster,
+                            isTheaterParent: ctrl.id === YW_PRESET_ID.theaterParent,
+                            label: ctrl.label || actualId,
+                            promptEmoji: ywPromptEmoji(actualId, ctrl.id),
+                            on: !!toggles[actualId], action: !!ctrl.action,
+                        });
+                    }
+                }
+                if (items.length) sections.push({ id: sec.id, label: sec.label, items });
+            }
+            if (theaterChildActualIds.length) {
+                for (const sec of sections) {
+                    for (const it of sec.items) {
+                        if (it.isTheaterParent) it.childIds = theaterChildActualIds.slice();
+                    }
+                }
+            }
+            const extraFlags = [
+                { flag: TOOLBOX_FLAG_TOOL_TEXT, label: '实验性防截断' },
+                { flag: TOOLBOX_FLAG_NO_USER_HISTORY, label: '不发过往User输入' },
+            ].filter(f => ywIsPresetRegexFlag(f.flag) ? !!ywPresetToggleRegex(f.flag) : true)
+             .map(f => ({ kind: 'toolboxFlag', key: 'toolbox.' + f.flag, flag: f.flag, label: f.label, on: !!ywReadToolboxFlag(f.flag) }));
+            let lengthInfo = { available: false, mode: 'min', min: 1500, max: 2500 };
+            const lenActualId = ywResolvePromptId(toggles, YW_LENGTH_PROMPT_ID);
+            if (lenActualId) {
+                const lenEntry = ywReadPromptEntry(lenActualId);
+                try {
+                    const rule = ywReadLengthRule(lenEntry?.content || '');
+                    lengthInfo = { available: true, on: !!toggles[lenActualId], mode: rule.mode, min: rule.min, max: rule.max || Math.max(rule.min + 800, 2000), id: lenActualId };
+                } catch (e) {
+                    lengthInfo = { available: true, on: !!toggles[lenActualId], mode: 'min', min: 1500, max: 2500, id: lenActualId };
+                }
+            }
+            const talkScope = ywTalkFloors.scope();
+            const talkList = talkScope ? ywTalkFloors.list(talkScope).map(e => ({
+                id: e.id, mode: e.mode, hidden: !!e.hidden,
+                preview: String(e.message?.mes || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 36) || ('第 ' + (e.id + 1) + ' 楼'),
+            })) : [];
+            const talkInfo = { available: true, hasChat: !!talkScope, hidden: talkScope ? !!ywTalkFloors.hiddenByDefault(talkScope) : false, floors: talkList };
+            /* 扫描当前预设里用户自行追加 / 缝入的额外条目（排除内置已知条目、兼容旧 ID 别名、系统占位 marker 与空分割线） */
+            const knownIds = new Set();
+            for (const v of Object.values(YW_PRESET_ID || {})) if (typeof v === 'string' && v) knownIds.add(v);
+            for (const [k, arr] of Object.entries(YW_STORE_PROMPT_ALIASES || {})) {
+                if (k) knownIds.add(k);
+                if (Array.isArray(arr)) for (const a of arr) if (typeof a === 'string' && a) knownIds.add(a);
+            }
+            for (const sec of YW_PRESET_SECTIONS || []) {
+                for (const ctrl of sec.controls || []) {
+                    if (!ctrl) continue;
+                    if (ctrl.id) knownIds.add(ctrl.id);
+                    if (ctrl.masterId) knownIds.add(ctrl.masterId);
+                    if (ctrl.parentId) knownIds.add(ctrl.parentId);
+                    for (const x of ctrl.ids || []) knownIds.add(x);
+                    for (const x of ctrl.allIds || []) knownIds.add(x);
+                    for (const x of ctrl.members || []) knownIds.add(x);
+                }
+            }
+            if (lenActualId) knownIds.add(lenActualId);
+            for (const cid of theaterChildActualIds) knownIds.add(cid);
+            for (const sec of sections) {
+                for (const it of sec.items) {
+                    if (it.id) knownIds.add(it.id);
+                    if (it.masterId) knownIds.add(it.masterId);
+                    if (it.parentId) knownIds.add(it.parentId);
+                    for (const x of it.ids || []) knownIds.add(x);
+                    for (const x of it.allIds || []) knownIds.add(x);
+                    for (const ch of it.children || []) {
+                        if (ch.id) knownIds.add(ch.id);
+                        for (const x of ch.ids || []) knownIds.add(x);
+                    }
+                }
+            }
+            const SYSTEM_MARKER_IDS = new Set(['main', 'nsfw', 'jailbreak', 'chatHistory', 'dialogueExamples', 'personaDescription', 'charDescription', 'charPersonality', 'scenario', 'worldInfoBefore', 'worldInfoAfter', 'enhanceDefinitions']);
+            const customItems = [];
+            try {
+                const scenario = Array.isArray(oai_settings?.prompt_order)
+                    ? oai_settings.prompt_order.find(row => Number(row?.character_id) === 100001 && Array.isArray(row?.order))
+                    : null;
+                const promptsById = new Map();
+                for (const p of Array.isArray(oai_settings?.prompts) ? oai_settings.prompts : []) {
+                    if (p && typeof p.identifier === 'string') promptsById.set(p.identifier, p);
+                }
+                const seenCustom = new Set();
+                for (const row of scenario?.order || []) {
+                    const pid = row && typeof row.identifier === 'string' ? row.identifier : '';
+                    if (!pid || knownIds.has(pid) || seenCustom.has(pid) || SYSTEM_MARKER_IDS.has(pid)) continue;
+                    const p = promptsById.get(pid);
+                    if (!p || p.marker === true) continue;
+                    const rawName = String(p.name || '').trim();
+                    const hasBody = String(p.content || '').trim().length > 0;
+                    if (!rawName && !hasBody) continue;
+                    if (!hasBody && /^[\s─━═\-=_*~·•|\/\\【】\[\]()（）]+$/.test(rawName)) continue;
+                    seenCustom.add(pid);
+                    customItems.push({
+                        kind: 'toggle',
+                        key: pid,
+                        id: pid,
+                        ids: [pid],
+                        label: rawName || pid,
+                        promptEmoji: ywPromptEmoji(pid, pid),
+                        on: !!toggles[pid],
+                        isCustom: true,
+                    });
+                }
+            } catch (e) {}
+            return { sections, extraFlags, lengthInfo, talkInfo, customItems };
+        },
+        readPromptItems: (ids) => {
+            if (!Array.isArray(ids) || !ids.length) return [];
+            const out = [];
+            for (const rawId of ids) {
+                const entry = ywReadPromptEntry(rawId);
+                if (!entry) continue;
+                out.push({ id: entry.actualId, name: entry.prompt.name || entry.actualId, content: entry.content, expectedContent: entry.content });
+            }
+            return out;
+        },
+        savePromptItem: async (id, content, expectedContent) => {
+            if (!id) return { ok: false, message: '无效条目 ID' };
+            try {
+                await ywSavePromptEntry(id, String(content ?? ''), expectedContent);
+                ywConsoleChanged();
+                return { ok: true };
+            } catch (err) {
+                return { ok: false, message: err?.message || '保存条目正文失败' };
+            }
+        },
+        batchDisableItems: async (items) => {
+            if (!Array.isArray(items) || !items.length) return { ok: true, count: 0 };
+            const toggles = readPromptToggles() || {};
+            const map = {};
+            let count = 0;
+            for (const it of items) {
+                if (!it) continue;
+                if (it.kind === 'toolboxFlag' && it.flag) {
+                    if (ywReadToolboxFlag(it.flag)) {
+                        const ok = await ywWriteToolboxFlag(it.flag, false);
+                        if (ok !== false) count++;
+                    }
+                } else {
+                    const rawIds = Array.isArray(it.ids) ? it.ids : (it.id ? [it.id] : []);
+                    let hit = false;
+                    for (const rawId of rawIds) {
+                        const actual = ywResolvePromptId(toggles, rawId);
+                        if (actual && toggles[actual]) { map[actual] = false; hit = true; }
+                    }
+                    if (it.isTheaterParent && Array.isArray(it.childIds)) {
+                        for (const cid of it.childIds) {
+                            const actual = ywResolvePromptId(toggles, cid);
+                            if (actual && toggles[actual]) map[actual] = false;
+                        }
+                    }
+                    if (hit) count++;
+                }
+            }
+            if (Object.keys(map).length) {
+                writePromptToggles(map);
+                if (settings.inlineInsertSavePreset === true) {
+                    await ywQueueTogglePresetSave('batch-disable');
+                }
+            }
+            ywConsoleChanged();
+            return { ok: true, count };
+        },
+        batchSetItems: async (entries) => {
+            if (!Array.isArray(entries) || !entries.length) return { ok: true, count: 0 };
+            const toggles = readPromptToggles() || {};
+            const map = {};
+            let count = 0;
+            for (const ent of entries) {
+                const it = ent && ent.item;
+                const wantOn = !!(ent && ent.on);
+                if (!it) continue;
+                if (it.kind === 'toolboxFlag' && it.flag) {
+                    if (!!ywReadToolboxFlag(it.flag) !== wantOn) {
+                        const ok = await ywWriteToolboxFlag(it.flag, wantOn);
+                        if (ok !== false) count++;
+                    }
+                } else {
+                    const rawIds = Array.isArray(it.ids) ? it.ids : (it.id ? [it.id] : []);
+                    let hit = false;
+                    for (const rawId of rawIds) {
+                        const actual = ywResolvePromptId(toggles, rawId);
+                        if (actual && !!toggles[actual] !== wantOn) { map[actual] = wantOn; hit = true; }
+                    }
+                    if (wantOn && it.masterId) {
+                        const mId = ywResolvePromptId(toggles, it.masterId);
+                        if (mId && !toggles[mId]) map[mId] = true;
+                    }
+                    if (wantOn && it.parentId) {
+                        const pId = ywResolvePromptId(toggles, it.parentId);
+                        if (pId && !toggles[pId]) map[pId] = true;
+                    }
+                    if (!wantOn && it.isTheaterParent && Array.isArray(it.childIds)) {
+                        for (const cid of it.childIds) {
+                            const actual = ywResolvePromptId(toggles, cid);
+                            if (actual && toggles[actual]) map[actual] = false;
+                        }
+                    }
+                    if (hit) count++;
+                }
+            }
+            if (Object.keys(map).length) {
+                writePromptToggles(map);
+                if (settings.inlineInsertSavePreset === true) {
+                    await ywQueueTogglePresetSave('batch-set');
+                }
+            }
+            ywConsoleChanged();
+            return { ok: true, count };
+        },
+        toggleTalkFloorEntry: async (floorId) => {
+            const sc = ywTalkFloors.scope();
+            if (!sc) return false;
+            const entry = ywTalkFloors.list(sc).find(e => e.id === floorId);
+            if (!entry) return false;
+            const res = await ywTalkFloors.change(sc, entry);
+            ywConsoleChanged();
+            return !!res?.ok;
+        },
+        togglePresetItem: async (item) => {
+            if (!item) return false;
+            if (item.kind === 'talkFloors') {
+                const sc = ywTalkFloors.scope();
+                if (!sc) return { ok: false, message: '请先打开要操作的聊天。' };
+                const res = await ywTalkFloors.change(sc, null);
+                ywConsoleChanged();
+                return res?.ok ? true : { ok: false, message: res?.message || '本体楼层切换失败。' };
+            }
+            if (item.kind === 'toolboxFlag') {
+                const cur = !!ywReadToolboxFlag(item.flag);
+                const ok = await ywWriteToolboxFlag(item.flag, !cur);
+                ywConsoleChanged();
+                return ok !== false;
+            }
+            const toggles = readPromptToggles();
+            if (!toggles) return false;
+            const rawIds = Array.isArray(item.ids) ? item.ids : (item.id ? [item.id] : []);
+            const ids = rawIds.map(id => ywResolvePromptId(toggles, id)).filter(Boolean);
+            if (!ids.length) return false;
+            const nextOn = !ids.every(id => !!toggles[id]);
+            const map = {};
+            for (const id of ids) map[id] = nextOn;
+            if (nextOn && item.masterId) {
+                const mId = ywResolvePromptId(toggles, item.masterId);
+                if (mId) map[mId] = true;
+            }
+            if (nextOn && item.parentId) {
+                const pId = ywResolvePromptId(toggles, item.parentId);
+                if (pId) map[pId] = true;
+            }
+            if (item.isTheaterParent && Array.isArray(item.childIds)) {
+                if (!nextOn) {
+                    const activeKids = [];
+                    for (const cid of item.childIds) {
+                        const actual = ywResolvePromptId(toggles, cid);
+                        if (actual && toggles[actual]) {
+                            activeKids.push(actual);
+                            map[actual] = false;
+                        }
+                    }
+                    settings.theaterChildSnap = activeKids;
+                    try { saveSettingsDebounced(); } catch (e) {}
+                } else if (Array.isArray(settings.theaterChildSnap) && settings.theaterChildSnap.length) {
+                    for (const cid of settings.theaterChildSnap) {
+                        const actual = ywResolvePromptId(toggles, cid);
+                        if (actual) map[actual] = true;
+                    }
+                }
+            }
+            const ok = writePromptToggles(map);
+            if (ok !== false && settings.inlineInsertSavePreset === true) {
+                await ywQueueTogglePresetSave('toggle:' + (item.key || ids[0]));
+            }
+            ywConsoleChanged();
+            return ok !== false;
+        },
+        applyLengthRule: async (mode, minVal, maxVal) => {
+            const toggles = readPromptToggles();
+            const actualId = ywResolvePromptId(toggles, YW_LENGTH_PROMPT_ID);
+            if (!toggles || !actualId) return { ok: false, message: '当前预设没有字数要求条目' };
+            try {
+                const entry = ywReadPromptEntry(actualId);
+                if (!entry) return { ok: false, message: '读取字数要求条目失败' };
+                const min = Math.max(100, Math.round(Number(minVal) || 1200));
+                const max = mode === 'range' ? Math.max(min, Math.round(Number(maxVal) || (min + 800))) : null;
+                const res = ywReplaceLengthRule(entry.content, mode === 'range' ? { mode: 'range', min, max } : { mode: 'min', min });
+                await ywSavePromptEntry(actualId, res.content, entry.content);
+                if (!toggles[actualId]) {
+                    writePromptToggles({ [actualId]: true });
+                    if (settings.inlineInsertSavePreset === true) {
+                        try { await ywConsoleSaveCurrentPreset({ name: getCurrentPresetName(), reason: 'length-enable' }); } catch (e) {}
+                    }
+                }
+                ywConsoleChanged();
+                return { ok: true, rule: res.after };
+            } catch (err) {
+                return { ok: false, message: err?.message || '字数更新失败' };
+            }
+        },
+        mountGlobalSystemSettings: el => {
+            const panel = document.getElementById(extensionName + '_settings');
+            const baseCard = panel?.querySelector('details.kimi-card[data-card="base"]') || document.querySelector('#ywcc-root details.kimi-card[data-card="base"]');
+            if (!baseCard) return () => {};
+            const targets = [
+                baseCard.querySelector('.yw-p1-top'),
+                baseCard.querySelector('.yw-health'),
+            ].filter(Boolean);
+            const restores = [];
+            for (const node of targets) {
+                const ph = document.createComment('ywcc-sys-ph');
+                if (node.parentNode) {
+                    node.parentNode.insertBefore(ph, node);
+                    el.appendChild(node);
+                    restores.push(() => { if (ph.parentNode) ph.parentNode.replaceChild(node, ph); });
+                }
+            }
+            return () => { for (const fn of restores.reverse()) { try { fn(); } catch (e) {} } };
         },
         mountActorSettings: el => {
             const actorMount = actor?.mountSettings(el);
@@ -16970,7 +17520,9 @@ function ywEnsureLegacyTheme() {
         const _cs2 = _cs1 >= 0 ? KIMI_SETTINGS_CSS.indexOf('#chat .mes_text :is(.yw-has-plate,.yw-has-trim)', _cs1) : -1;
         const _uiOnlyCss = (_cs0 >= 0 && _cs1 > _cs0) ? (KIMI_SETTINGS_CSS.slice(0, _cs0) + '\n' + (_cs2 > _cs1 ? KIMI_SETTINGS_CSS.slice(_cs1, _cs2) : KIMI_SETTINGS_CSS.slice(_cs1))) : KIMI_SETTINGS_CSS;
         style.textContent = _uiOnlyCss.replaceAll('#kimi_reasoning_injector_settings', '#ywcc-root');
-        document.head.appendChild(style);
+        const ccStyle = document.getElementById('ywcc-style');
+        if (ccStyle && ccStyle.parentNode) ccStyle.parentNode.insertBefore(style, ccStyle);
+        else document.head.appendChild(style);
     }
 }
 
@@ -17021,13 +17573,88 @@ function initSettingsPanel() {
 
 ${healthMarkup}
 <div class="yw-p1-tabs" role="tablist" aria-label="基础设置分页">
-    <button type="button" class="yw-p1-tab" role="tab" data-p1-tab="beauty" aria-selected="true">预设美化</button>
-    <button type="button" class="yw-p1-tab" role="tab" data-p1-tab="tools" aria-selected="false">${t('baseGroupShortcuts')}</button>
+    <button type="button" class="yw-p1-tab" role="tab" data-p1-tab="tools" aria-selected="true">${t('baseGroupShortcuts')}</button>
+    <button type="button" class="yw-p1-tab" role="tab" data-p1-tab="beauty" aria-selected="false">接管美化</button>
     <button type="button" class="yw-p1-tab" role="tab" data-p1-tab="float" aria-selected="false">${t('baseGroupFloat')}</button>
 </div>
 
-<!-- ═══ 页签 1：预设美化（默认显示）═══ -->
-<div class="yw-p1-pane" role="tabpanel" data-p1-pane="beauty">
+<!-- ═══ 页签 1：便捷小功能（默认显示）═══ -->
+<div class="yw-p1-pane" role="tabpanel" data-p1-pane="tools">
+    <div class="yw-sub-body yw-tools-body">
+        ${ywRegexBridge.compatible ? contextControls(settings.ywContext, settings.ywContextCustomTags) : ''}
+        ${ywRegexBridge.compatible?`<details class="yw-mini-grp" data-yw-clean>
+            <summary class="yw-mini-hd" style="cursor:pointer">文风清理 · 杀八股</summary>
+            <label class="checkbox_label"><input type="checkbox" id="${extensionName}_ywCleanEnabled" ${settings.ywCleanEnabled!==false?'checked':''}>启用文风清理</label>
+            <p class="kimi-hint">关闭后，余温的原清理规则也会停用。画境、上下文处理和自动加速照常工作。</p>
+            <fieldset style="display:grid;gap:6px;border:0;padding:0;margin:0;min-width:0" ${settings.ywCleanEnabled===false?'disabled':''}>
+            ${Object.entries({dash:'破折号',bang:'感叹号',contrast:'「不是…而是…」',longShi:'「，是…」长句',shortShi:'「是…」短句',causative:'「是把、是让」',tone:'语气比喻',parallel:'「想说、没说」排比'}).map(([k,label])=>{
+                const v=settings.ywCleaning?.[k]??(k==='shortShi'&&settings.preserveShortShi?'off':'auto');
+                return '<label style="display:grid;grid-template-columns:minmax(0,1fr) minmax(84px,36%);align-items:center;gap:6px"><span>'+label+'</span><select style="width:100%;min-width:0;margin:0" data-yw-clean-key="'+k+'">'+
+                Object.entries({auto:'沿用原设置',on:'清理',off:'不清理'}).map(([id,n])=>'<option value="'+id+'" '+(v===id?'selected':'')+'>'+n+'</option>').join('')+'</select></label>';
+            }).join('')}
+            ${ywRegexBridge.policies?`<label class="checkbox_label"><input id="${extensionName}_reviseTone" type="checkbox" ${settings.reviseTone?'checked':''}/>语气比喻使用新版清理</label>`:''}
+            </fieldset>
+            <p class="kimi-hint">仅作用于已有的余温官方规则。按原顺序处理，影响后续显示和发送给 AI 的文字。不会修改预设文件。</p>
+        </details>`:''}
+
+        <details class="yw-mini-grp" open>
+            <summary class="yw-mini-hd">正文与阅读</summary>
+            <div class="yw-chk-grid">
+                <label class="checkbox_label"><input id="${extensionName}_dbl_edit" type="checkbox" ${settings.dblEditInPlace !== false ? 'checked' : ''}/><span>${t('dblEditLabel')}</span></label>
+                <label class="checkbox_label"><input id="${extensionName}_indent_content" type="checkbox" ${settings.indentContent ? 'checked' : ''}/><span>${t('indentContentLabel')}</span></label>
+                <label class="checkbox_label yw-chk-span2 yw-inline-num-row">
+                    <input id="${extensionName}_content_font_size" type="checkbox" ${settings.contentFontSizeEnabled ? 'checked' : ''}/>
+                    <span>${t('contentFontSizeLabel')}</span>
+                    <input id="${extensionName}_content_font_size_value" type="number" min="10" max="36" step="0.5" class="text_pole kimi-num" value="${contentFontSizePx()}"/>
+                    <span class="kimi-hint yw-unit">px</span>
+                </label>
+                <label class="checkbox_label yw-chk-span2 yw-inline-num-row">
+                    <input id="${extensionName}_theater_font_size" type="checkbox" ${settings.theaterFontSizeEnabled ? 'checked' : ''}/>
+                    <span>${t('theaterFontSizeLabel')}</span>
+                    <input id="${extensionName}_theater_font_size_value" type="number" min="10" max="36" step="0.5" class="text_pole kimi-num" value="${contentFontSizePx(settings.theaterFontSizePx)}"/>
+                    <span class="kimi-hint yw-unit">px</span>
+                </label>
+                <label class="checkbox_label yw-chk-span2">
+                    <input id="${extensionName}_tag_post_prompt" type="checkbox" ${extension_settings?.tag_auto_fixer?.postGenPromptEnabled !== false ? 'checked' : ''}/>
+                    <span>生成后检测标签缺损并提示补全</span>
+                </label>
+                ${window.__TAURITAVERN__ ? `<label class="checkbox_label"><input id="${extensionName}_hide_frontend_source" type="checkbox" ${settings.hideFrontendSourceButton !== false ? 'checked' : ''}/><span>${t('hideFrontendSourceLabel')}</span></label>` : ''}
+            </div>
+        </details>
+        <details class="yw-mini-grp">
+            <summary class="yw-mini-hd">思维链与统计</summary>
+            <div class="yw-chk-grid">
+                <label class="checkbox_label"><input id="${extensionName}_yuwen_stream_fold" type="checkbox" ${settings.yuwenStreamFold ? 'checked' : ''}/><span>${t('yuwenStreamFoldLabel')}</span></label>
+                <label class="checkbox_label"><input id="${extensionName}_reasoning_timer" type="checkbox" ${settings.reasoningTimer ? 'checked' : ''}/><span>${t('reasoningTimerLabel')}</span></label>
+                <label class="checkbox_label"><input id="${extensionName}_show_tps" type="checkbox" ${settings.showTps ? 'checked' : ''}/><span>${t('showTpsLabel')}</span></label>
+                <label class="checkbox_label yw-chk-span2 yw-inline-num-row">
+                    <input id="${extensionName}_reasoning_height" type="checkbox" ${settings.reasoningHeightCss ? 'checked' : ''}/>
+                    <span>${t('foldHeightLabel')}</span>
+                    <input id="${extensionName}_reasoning_height_value" type="number" min="50" max="2000" step="10" class="text_pole kimi-num" value="${settings.reasoningHeightCssValue || 250}"/>
+                    <span class="kimi-hint yw-unit">px</span>
+                </label>
+            </div>
+            <div class="yw-metrics-row">
+                <span class="yw-metrics-lbl">${t('yuwenMetricsLabel')}</span>
+                <div class="yw-metrics-chks">
+                    ${YUWEN_METRIC_OPTIONS.map(([key, label]) => `<label class="checkbox_label"><input id="${extensionName}_${key}" type="checkbox" ${settings[key] ? 'checked' : ''}/><span>${label}</span></label>`).join('')}
+                </div>
+                <div class="kimi-hint">${t('yuwenMetricsHint')}</div>
+            </div>
+        </details>
+        <details class="yw-mini-grp">
+            <summary class="yw-mini-hd">预设条目快捷</summary>
+            <div class="yw-chk-grid">
+                <label class="checkbox_label"><input id="${extensionName}_inline_ins" type="checkbox" ${settings.inlineInsertPlusBtn !== false ? 'checked' : ''}/><span>${t('inlineInsLabel')}</span></label>
+                <label class="checkbox_label"><input id="${extensionName}_inline_ins_del" type="checkbox" ${settings.inlineInsertDelBtn !== false ? 'checked' : ''}/><span>${t('inlineInsDelLabel')}</span></label>
+                <label class="checkbox_label yw-chk-span2"><input id="${extensionName}_inline_ins_save" type="checkbox" ${settings.inlineInsertSavePreset === true ? 'checked' : ''}/><span>${t('inlineInsSaveLabel')}</span></label>
+            </div>
+        </details>
+    </div>
+</div>
+
+<!-- ═══ 页签 2：接管美化 ═══ -->
+<div class="yw-p1-pane" role="tabpanel" data-p1-pane="beauty" hidden>
     <div class="yw-sub-body">
         <section data-yw-wait aria-busy="true" class="yw-library" id="${extensionName}_library">
             <div hidden>
@@ -17135,91 +17762,6 @@ ${healthMarkup}
                 </div>
             </div>
         </section>
-    </div>
-</div>
-
-<!-- ═══ 页签 2：便捷小功能 ═══ -->
-<div class="yw-p1-pane" role="tabpanel" data-p1-pane="tools" hidden>
-    <div class="yw-sub-body yw-tools-body">
-        <details class="yw-mini-grp yw-check">
-            <summary class="yw-mini-hd">美化自检</summary>
-            <p class="kimi-hint">只检查最近一条已加载的 AI 回复。报告不包含聊天文字、角色名或连接信息。</p>
-            <div class="yw-check-actions">
-                <button type="button" class="kimi-btn" data-yw-run>运行自检</button>
-                <button type="button" class="kimi-btn" data-yw-copy hidden>复制脱敏报告</button>
-            </div>
-            <div data-yw-result hidden></div>
-            <p role="status" class="kimi-hint" data-yw-notice></p>
-        </details>
-        ${ywRegexBridge.compatible ? contextControls(settings.ywContext, settings.ywContextCustomTags) : ''}
-        ${ywRegexBridge.compatible?`<details class="yw-mini-grp" data-yw-clean>
-            <summary class="yw-mini-hd" style="cursor:pointer">文风清理 · 杀八股</summary>
-            <label class="checkbox_label"><input type="checkbox" id="${extensionName}_ywCleanEnabled" ${settings.ywCleanEnabled!==false?'checked':''}>启用文风清理</label>
-            <p class="kimi-hint">关闭后，余温的原清理规则也会停用。画境、上下文处理和自动加速照常工作。</p>
-            <fieldset style="display:grid;gap:6px;border:0;padding:0;margin:0;min-width:0" ${settings.ywCleanEnabled===false?'disabled':''}>
-            ${Object.entries({dash:'破折号',bang:'感叹号',contrast:'「不是…而是…」',longShi:'「，是…」长句',shortShi:'「是…」短句',causative:'「是把、是让」',tone:'语气比喻',parallel:'「想说、没说」排比'}).map(([k,label])=>{
-                const v=settings.ywCleaning?.[k]??(k==='shortShi'&&settings.preserveShortShi?'off':'auto');
-                return '<label style="display:grid;grid-template-columns:minmax(0,1fr) minmax(84px,36%);align-items:center;gap:6px"><span>'+label+'</span><select style="width:100%;min-width:0;margin:0" data-yw-clean-key="'+k+'">'+
-                Object.entries({auto:'沿用原设置',on:'清理',off:'不清理'}).map(([id,n])=>'<option value="'+id+'" '+(v===id?'selected':'')+'>'+n+'</option>').join('')+'</select></label>';
-            }).join('')}
-            ${ywRegexBridge.policies?`<label class="checkbox_label"><input id="${extensionName}_reviseTone" type="checkbox" ${settings.reviseTone?'checked':''}/>语气比喻使用新版清理</label>`:''}
-            </fieldset>
-            <p class="kimi-hint">仅作用于已有的余温官方规则。按原顺序处理，影响后续显示和发送给 AI 的文字。不会修改预设文件。</p>
-        </details>`:''}
-
-        <div class="yw-mini-grp">
-            <div class="yw-mini-hd">正文与阅读</div>
-            <div class="yw-chk-grid">
-                <label class="checkbox_label"><input id="${extensionName}_dbl_edit" type="checkbox" ${settings.dblEditInPlace !== false ? 'checked' : ''}/><span>${t('dblEditLabel')}</span></label>
-                <label class="checkbox_label"><input id="${extensionName}_indent_content" type="checkbox" ${settings.indentContent ? 'checked' : ''}/><span>${t('indentContentLabel')}</span></label>
-                <label class="checkbox_label yw-chk-span2" style="display:inline-flex;align-items:center;gap:5px;flex-wrap:wrap">
-                    <input id="${extensionName}_content_font_size" type="checkbox" ${settings.contentFontSizeEnabled ? 'checked' : ''}/>
-                    <span>${t('contentFontSizeLabel')}</span>
-                    <input id="${extensionName}_content_font_size_value" type="number" min="10" max="36" step="0.5" class="text_pole kimi-num" value="${contentFontSizePx()}"/>
-                    <span class="kimi-hint" style="display:inline">px</span>
-                </label>
-                <label class="checkbox_label yw-chk-span2" style="display:inline-flex;align-items:center;gap:5px;flex-wrap:wrap">
-                    <input id="${extensionName}_theater_font_size" type="checkbox" ${settings.theaterFontSizeEnabled ? 'checked' : ''}/>
-                    <span>${t('theaterFontSizeLabel')}</span>
-                    <input id="${extensionName}_theater_font_size_value" type="number" min="10" max="36" step="0.5" class="text_pole kimi-num" value="${contentFontSizePx(settings.theaterFontSizePx)}"/>
-                    <span class="kimi-hint" style="display:inline">px</span>
-                </label>
-                <label class="checkbox_label yw-chk-span2">
-                    <input id="${extensionName}_tag_post_prompt" type="checkbox" ${extension_settings?.tag_auto_fixer?.postGenPromptEnabled !== false ? 'checked' : ''}/>
-                    <span>生成后检测标签缺损并提示补全</span>
-                </label>
-                ${window.__TAURITAVERN__ ? `<label class="checkbox_label"><input id="${extensionName}_hide_frontend_source" type="checkbox" ${settings.hideFrontendSourceButton !== false ? 'checked' : ''}/><span>${t('hideFrontendSourceLabel')}</span></label>` : ''}
-            </div>
-        </div>
-        <details class="yw-mini-grp">
-            <summary class="yw-mini-hd">思维链与统计</summary>
-            <div class="yw-chk-grid">
-                <label class="checkbox_label"><input id="${extensionName}_yuwen_stream_fold" type="checkbox" ${settings.yuwenStreamFold ? 'checked' : ''}/><span>${t('yuwenStreamFoldLabel')}</span></label>
-                <label class="checkbox_label"><input id="${extensionName}_reasoning_timer" type="checkbox" ${settings.reasoningTimer ? 'checked' : ''}/><span>${t('reasoningTimerLabel')}</span></label>
-                <label class="checkbox_label"><input id="${extensionName}_show_tps" type="checkbox" ${settings.showTps ? 'checked' : ''}/><span>${t('showTpsLabel')}</span></label>
-                <label class="checkbox_label yw-chk-span2" style="display:inline-flex;align-items:center;gap:5px">
-                    <input id="${extensionName}_reasoning_height" type="checkbox" ${settings.reasoningHeightCss ? 'checked' : ''}/>
-                    <span>${t('foldHeightLabel')}</span>
-                    <input id="${extensionName}_reasoning_height_value" type="number" min="50" max="2000" step="10" class="text_pole kimi-num" value="${settings.reasoningHeightCssValue || 250}"/>
-                    <span class="kimi-hint" style="display:inline">px</span>
-                </label>
-            </div>
-            <div class="yw-metrics-row">
-                <span class="yw-metrics-lbl">${t('yuwenMetricsLabel')}</span>
-                <div class="yw-metrics-chks">
-                    ${YUWEN_METRIC_OPTIONS.map(([key, label]) => `<label class="checkbox_label"><input id="${extensionName}_${key}" type="checkbox" ${settings[key] ? 'checked' : ''}/><span>${label}</span></label>`).join('')}
-                </div>
-                <div class="kimi-hint">${t('yuwenMetricsHint')}</div>
-            </div>
-        </details>
-        <details class="yw-mini-grp">
-            <summary class="yw-mini-hd">预设条目快捷</summary>
-            <div class="yw-chk-grid">
-                <label class="checkbox_label"><input id="${extensionName}_inline_ins" type="checkbox" ${settings.inlineInsertPlusBtn !== false ? 'checked' : ''}/><span>${t('inlineInsLabel')}</span></label>
-                <label class="checkbox_label"><input id="${extensionName}_inline_ins_del" type="checkbox" ${settings.inlineInsertDelBtn !== false ? 'checked' : ''}/><span>${t('inlineInsDelLabel')}</span></label>
-                <label class="checkbox_label yw-chk-span2"><input id="${extensionName}_inline_ins_save" type="checkbox" ${settings.inlineInsertSavePreset === true ? 'checked' : ''}/><span>${t('inlineInsSaveLabel')}</span></label>
-            </div>
-        </details>
     </div>
 </div>
 
@@ -17642,74 +18184,76 @@ ${t('usage3')}
 <details class="kimi-card" data-card="reroll">
 <summary><i class="fa-solid fa-arrows-rotate kimi-card-ico" aria-hidden="true"></i>${kimiCardTitleHtml('rerollTitle')}</summary>
 <div class="kimi-card-body">
-<div style="margin-bottom:5px;display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-<label class="kimi-label" for="${extensionName}_reroll_limit" style="display:inline-block;margin:0">${t('rerollLimitLabel')}</label>
-<input id="${extensionName}_reroll_limit" type="number" min="1" max="999" step="1" class="text_pole kimi-num" value="${settings.autoRerollLimit}"/>
-<span class="kimi-hint" style="display:inline;margin:0">${t('rerollTimes')}</span>
-</div>
-<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+<div class="kimi-inner-card">
+<div class="yw-reroll-top-row">
 <div class="kimi-section-label" style="margin:0">${t('rerollSectionTitle')}</div>
-<button id="${extensionName}_reroll_lock" type="button" class="kimi-btn kimi-reroll-lock" data-locked="${settings.rerollLockOn ? '1' : '0'}" style="margin-left:auto" title="${settings.rerollLockOn ? t('rerollLockOffTitle') : t('rerollLockOnTitle')}">${'🔒 ' + t(settings.rerollLockOn ? 'rerollLockOff' : 'rerollLockOn')}</button>
+<div class="yw-reroll-top-acts">
+<label class="kimi-label" for="${extensionName}_reroll_limit" style="margin:0">${t('rerollLimitLabel')}</label>
+<input id="${extensionName}_reroll_limit" type="number" min="1" max="999" step="1" class="text_pole kimi-num" value="${settings.autoRerollLimit}"/>
+<span class="kimi-hint yw-unit">${t('rerollTimes')}</span>
+<button id="${extensionName}_reroll_lock" type="button" class="kimi-btn kimi-reroll-lock" data-locked="${settings.rerollLockOn ? '1' : '0'}" title="${settings.rerollLockOn ? t('rerollLockOffTitle') : t('rerollLockOnTitle')}">${'🔒 ' + t(settings.rerollLockOn ? 'rerollLockOff' : 'rerollLockOn')}</button>
+</div>
 </div>
 <div id="${extensionName}_reroll_switches" class="kimi-reroll-lock-box" data-locked="${settings.rerollLockOn ? '1' : '0'}">
 <label class="checkbox_label">
 <input id="${extensionName}_reroll_english" type="checkbox" ${settings.rerollOnEnglishThinking ? 'checked' : ''} ${settings.rerollLockOn ? 'disabled' : ''}/>
-${t('rerollEnglish')}
+<span>${t('rerollEnglish')}</span>
 </label>
 <label class="checkbox_label">
 <input id="${extensionName}_reroll_empty" type="checkbox" ${settings.rerollOnEmpty ? 'checked' : ''} ${settings.rerollLockOn ? 'disabled' : ''}/>
-${t('rerollEmpty')}
+<span>${t('rerollEmpty')}</span>
 </label>
-<div style="margin:2px 0 6px 1.25em">
-    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-        <label class="checkbox_label" style="margin:0">
-            <input id="${extensionName}_vertex_region_enabled" type="checkbox"/>
-            ${t('vertexRegionLabel')}
-        </label>
+<div class="yw-sub-indent">
+    <label class="checkbox_label yw-has-help" style="margin:0">
+        <input id="${extensionName}_vertex_region_enabled" type="checkbox"/>
+        <span>${t('vertexRegionLabel')}</span>
+    </label>
+    <div class="yw-inline-bar">
         <button type="button" id="${extensionName}_vertex_setup_jump" class="kimi-btn kimi-vertex-jump" hidden>${ywVertexSupportText().title}</button>
         <select id="${extensionName}_vertex_region_mode" aria-label="${t('vertexRegionLabel')}" class="text_pole" style="flex:1;min-width:0">
             <option value="${VERTEX_RETRY_AUTO}" ${settings.vertexRegionMode === VERTEX_RETRY_AUTO ? 'selected' : ''}>${t('vertexRegionAuto')}</option>
             ${VERTEX_RETRY_LOCATIONS.map(region => '<option value="' + region + '"' + (settings.vertexRegionMode === region ? ' selected' : '') + '>' + region + '</option>').join('')}
         </select>
+        <span class="kimi-hint yw-unit" style="white-space:nowrap">${t('vertexRegionCurrent')}<span id="${extensionName}_vertex_region_current" aria-live="polite">—</span></span>
     </div>
     <p class="kimi-hint">${t('vertexRegionHint')}</p>
-    <p class="kimi-hint">${t('vertexRegionCurrent')}<span id="${extensionName}_vertex_region_current" aria-live="polite">—</span></p>
 </div>
 <label class="checkbox_label">
 <input id="${extensionName}_reroll_nomutter" type="checkbox" ${settings.rerollOnNoMutter ? 'checked' : ''} ${settings.rerollLockOn ? 'disabled' : ''}/>
-${t('rerollNoMutter')}
+<span>${t('rerollNoMutter')}</span>
 </label>
-<label class="checkbox_label" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+<label class="checkbox_label yw-inline-num-row">
 <input id="${extensionName}_reroll_nothink" type="checkbox" ${settings.rerollOnNoThinking ? 'checked' : ''} ${settings.rerollLockOn ? 'disabled' : ''}/>
-<span style="flex:1 1 auto">${t('rerollNoThink')}</span>
-<span style="display:inline-flex;align-items:center;gap:4px;margin-left:auto;flex:none">
-<span class="kimi-hint" style="display:inline;margin:0">${t('rerollMinTokensLabel')}</span>
-<input id="${extensionName}_reroll_mintokens" type="number" min="0" max="5000" step="10" class="text_pole kimi-num" style="width:70px" value="${settings.rerollMinThinkingTokens}"/>
-<span class="kimi-hint" style="display:inline;margin:0"> token</span>
+<span>${t('rerollNoThink')}</span>
+<span class="yw-inline-ctrl">
+<span class="kimi-hint yw-unit">${t('rerollMinTokensLabel')}</span>
+<input id="${extensionName}_reroll_mintokens" type="number" min="0" max="5000" step="10" class="text_pole kimi-num" value="${settings.rerollMinThinkingTokens}"/>
+<span class="kimi-hint yw-unit">token</span>
 </span>
 </label>
-<label class="checkbox_label" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+<label class="checkbox_label yw-inline-input-row">
 <input id="${extensionName}_reroll_keyword" type="checkbox" ${settings.rerollOnKeyword !== false ? 'checked' : ''} ${settings.rerollLockOn ? 'disabled' : ''}/>
-<span style="flex:none">${t('rerollKeyword')}</span>
-<input id="${extensionName}_reroll_keywords" type="text" class="text_pole" style="flex:1 1 120px;min-width:110px;width:auto" value="${String(settings.rerollKeywords ?? 'CSAM,')}" placeholder="CSAM, xxx"/>
+<span class="yw-row-lbl">${t('rerollKeyword')}</span>
+<input id="${extensionName}_reroll_keywords" type="text" class="text_pole" value="${String(settings.rerollKeywords ?? 'CSAM,')}" placeholder="CSAM, xxx"/>
 </label>
-<label class="checkbox_label" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+<label class="checkbox_label yw-inline-input-row">
 <input id="${extensionName}_reroll_bodymarker" type="checkbox" ${settings.rerollOnBodyMarker === true ? 'checked' : ''} ${settings.rerollLockOn ? 'disabled' : ''}/>
-<span style="flex:none">${t('rerollBodyMarker')}</span>
-<input id="${extensionName}_reroll_bodymarkers" type="text" class="text_pole" style="flex:1 1 120px;min-width:110px;width:auto" value="${String(settings.rerollBodyMarkers ?? '')}" placeholder="phase, Phase 0:"/>
+<span class="yw-row-lbl">${t('rerollBodyMarker')}</span>
+<input id="${extensionName}_reroll_bodymarkers" type="text" class="text_pole" value="${String(settings.rerollBodyMarkers ?? '')}" placeholder="phase, Phase 0:"/>
 </label>
 </div>
-
 <p class="kimi-hint">${t('rerollWarning')}</p>
-<div class="kimi-sep"></div>
-<div class="kimi-section-label">${t('alertSectionTitle')}</div>
-<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-<label class="checkbox_label" style="margin:0;flex:1 1 auto;min-width:120px">
+</div>
+
+<div class="kimi-inner-card">
+<div class="kimi-section-label" style="margin:0">${t('alertSectionTitle')}</div>
+<label class="checkbox_label">
 <input id="${extensionName}_mutter_sound" type="checkbox" ${settings.mutterSoundEnabled ? 'checked' : ''}/>
-${t('mutterSound')}
+<span>${t('mutterSound')}</span>
 </label>
-<span style="display:inline-flex;align-items:center;gap:6px;flex:none">
-<select id="${extensionName}_mutter_snd_type" class="text_pole" style="width:auto;max-width:220px">
+<div class="yw-inline-bar yw-alert-sound-row">
+<span class="kimi-label" style="flex:none;white-space:nowrap">提示音效</span>
+<select id="${extensionName}_mutter_snd_type" class="text_pole" style="flex:1 1 auto;min-width:0">
 <option value="ding" ${settings.mutterSoundType === 'ding' ? 'selected' : ''}>${t('mutterSndDing')}</option>
 <option value="crisp" ${settings.mutterSoundType === 'crisp' ? 'selected' : ''}>${t('mutterSndCrisp')}</option>
 <option value="chord" ${settings.mutterSoundType === 'chord' ? 'selected' : ''}>${t('mutterSndChord')}</option>
@@ -17719,62 +18263,62 @@ ${t('mutterSound')}
 <option value="lullaby" ${settings.mutterSoundType === 'lullaby' ? 'selected' : ''}>${t('mutterSndLullaby')}</option>
 <option value="harp" ${settings.mutterSoundType === 'harp' ? 'selected' : ''}>${t('mutterSndHarp')}</option>
 </select>
-<button id="${extensionName}_mutter_snd_test" type="button" class="kimi-btn">♪ ${t('mutterSndTest')}</button>
-</span>
+<button id="${extensionName}_mutter_snd_test" type="button" class="kimi-btn" style="flex:none">♪ ${t('mutterSndTest')}</button>
 </div>
-<div style="margin-top:4px">
-<label class="checkbox_label" style="margin:0">
-<input id="${extensionName}_mutter_trig_marker" type="checkbox" ${settings.mutterTrigger !== 'done' ? 'checked' : ''}/> ${t('mutterTrigMarker')}
+<label class="checkbox_label">
+<input id="${extensionName}_mutter_trig_marker" type="checkbox" ${settings.mutterTrigger !== 'done' ? 'checked' : ''}/>
+<span>${t('mutterTrigMarker')}</span>
 </label>
-<label class="checkbox_label" style="margin:0">
-<input id="${extensionName}_mutter_trig_done" type="checkbox" ${settings.mutterTrigger === 'done' ? 'checked' : ''}/> ${t('mutterTrigDone')}
+<label class="checkbox_label">
+<input id="${extensionName}_mutter_trig_done" type="checkbox" ${settings.mutterTrigger === 'done' ? 'checked' : ''}/>
+<span>${t('mutterTrigDone')}</span>
+</label>
+<label class="checkbox_label">
+<input id="${extensionName}_mutter_vibrate" type="checkbox" ${settings.mutterVibrate ? 'checked' : ''}/>
+<span>${t('mutterVibrate')}</span>
 </label>
 </div>
-<label class="checkbox_label" style="margin-top:4px">
-<input id="${extensionName}_mutter_vibrate" type="checkbox" ${settings.mutterVibrate ? 'checked' : ''}/> ${t('mutterVibrate')}
-</label>
-<div class="kimi-sep"></div>
-<!-- ═══ 自动截断（并入自动重roll卡） ═══ -->
-<label class="checkbox_label" style="margin-top:2px">
+
+<!-- ═══ 自动截断与碎碎念（并入自动重roll卡） ═══ -->
+<div class="kimi-inner-card">
+<label class="checkbox_label yw-has-help">
 <input id="${extensionName}_autostop_enabled" type="checkbox" ${settings.autoStopEnabled ? 'checked' : ''}/>
 <b>${t('autoStopLabel')}</b>
+<button type="button" class="yw-help-q" id="${extensionName}_autostop_help" aria-expanded="false" aria-label="查看自动截断说明" title="点击查看自动截断说明">?</button>
 </label>
-<!-- ★W106 item5（作者两晚两次提"这两个都不是长文本 没必要分这么多行"；R20 实测：1470×905 抽屉卡内宽 324、
-     而两栏 flex-basis 180 ⇒ 180+8+180=368 > 324 ⇒ **在常用宽度是上下两行**，要 1920 才并排）：
-     两个 span 的 flex-basis 180 → **140**（各自 min-width:150 把有效 basis 夹到 150 ⇒ 两栏 150+8+150=308 ≤ 324）
-     ⇒ **常用宽度下真并排**；窄到放不下时整对折行（span 是 inline-flex、标签与框黏在一起 —— 结构一个字没动）。
-     量具 = e2e/tmp/w106/w106-item5.js（同一把尺子测改前/改后；改前读数：两框 y 435/479 两行）。 -->
-<div style="margin-top:5px;display:flex;gap:8px;flex-wrap:wrap">
-<span style="display:inline-flex;align-items:center;gap:6px;flex:1 1 140px;min-width:150px">
-<label class="kimi-label" for="${extensionName}_autostop_from" style="margin:0;white-space:nowrap">${t('autoStopFromLabel')}</label>
-<input id="${extensionName}_autostop_from" type="text" class="text_pole" style="flex:1 1 auto;min-width:90px;width:auto;box-sizing:border-box" value="${autoStopFromHtml}" placeholder="${t('autoStopFromPh')}" title="${t('autoStopFromTips')}"/>
+<div class="yw-help-pop" id="${extensionName}_autostop_help_pop" hidden>
+<p class="kimi-hint" id="${extensionName}_autostop_explain" style="margin:0"></p>
+<p class="kimi-hint" style="margin:4px 0 0;color:var(--ywcc-flame-ink,var(--golden-color,#e0a800))">${t('autostopFailTip')}</p>
+</div>
+<div class="yw-two-col-inputs">
+<span class="yw-field-pair">
+<label class="kimi-label" for="${extensionName}_autostop_from">${t('autoStopFromLabel')}</label>
+<input id="${extensionName}_autostop_from" type="text" class="text_pole" value="${autoStopFromHtml}" placeholder="${t('autoStopFromPh')}" title="${t('autoStopFromTips')}"/>
 </span>
-<span style="display:inline-flex;align-items:center;gap:6px;flex:1 1 140px;min-width:150px">
-<label class="kimi-label" for="${extensionName}_autostop_marker" style="margin:0;white-space:nowrap">${t('autoStopMarkerLabel')}</label>
-<input id="${extensionName}_autostop_marker" type="text" class="text_pole" style="flex:1 1 auto;min-width:90px;width:auto;box-sizing:border-box" value="${autoStopMarkerHtml}"/>
+<span class="yw-field-pair">
+<label class="kimi-label" for="${extensionName}_autostop_marker">${t('autoStopMarkerLabel')}</label>
+<input id="${extensionName}_autostop_marker" type="text" class="text_pole" value="${autoStopMarkerHtml}"/>
 </span>
 </div>
-<!-- ★★W275（作者 2026-10-29）：**起始标记必须是一对完整标签**（防止思维链里孤立的 </content> 误武装） -->
-<label class="checkbox_label" style="margin-top:4px" title="${t('autoStopNeedPairTips')}">
+<label class="checkbox_label" title="${t('autoStopNeedPairTips')}">
 <input id="${extensionName}_autostop_needpair" type="checkbox" ${settings.autoStopNeedPair !== false ? 'checked' : ''}/>
-${t('autoStopNeedPairLabel')}
+<span>${t('autoStopNeedPairLabel')}</span>
 </label>
-<label class="checkbox_label" style="margin-top:4px">
+<label class="checkbox_label">
 <input id="${extensionName}_mutter_hide_display" type="checkbox" ${settings.mutterHideDisplay ? 'checked' : ''}/>
-${t('mutterHideDisplay')}
+<span>${t('mutterHideDisplay')}</span>
 </label>
-<label class="checkbox_label" style="margin-top:4px">
+<label class="checkbox_label yw-has-help">
 <input id="${extensionName}_mutter_omit_prompt" type="checkbox" ${settings.mutterOmitPrompt ? 'checked' : ''}/>
-${t('mutterOmitPrompt')}
+<span>${t('mutterOmitPrompt')}</span>
+<button type="button" class="yw-help-q" id="${extensionName}_mutter_omit_help" aria-expanded="false" aria-label="查看碎碎念过滤说明" title="点击查看说明">?</button>
 </label>
-<p class="kimi-hint" style="margin-top:2px">${t('mutterFilterHint')}</p>
-<p class="kimi-hint" id="${extensionName}_autostop_explain" style="margin-top:2px"></p>
-<!-- v1.37.37 截断失败自查：提示 + 官方流式帧速率滑条的镜像（值与官方同一：初始即官方当前值，拖动=拖官方滑条，插件不改任何参数） -->
-<p class="kimi-hint" style="margin-top:6px;color:var(--kimi-menu-ink,var(--golden-color,#e0a800))">${t('autostopFailTip')}</p>
-<div style="margin-top:4px;display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-<label class="kimi-label" for="kimi_streaming_fps" style="margin:0">${t('streamingFpsLabel')}</label>
-<input class="text_pole" type="range" id="kimi_streaming_fps" min="5" max="100" step="5" style="flex:1;min-width:120px"/>
-<input class="text_pole kimi-num" type="number" id="kimi_streaming_fps_num" min="5" max="100" step="5" style="width:70px"/>
+<p class="kimi-hint yw-help-pop" id="${extensionName}_mutter_omit_hint" hidden>${t('mutterFilterHint')}</p>
+<div class="yw-inline-bar" style="margin-top:2px">
+<label class="kimi-label" for="kimi_streaming_fps" style="white-space:nowrap">${t('streamingFpsLabel')}</label>
+<input class="text_pole" type="range" id="kimi_streaming_fps" min="5" max="100" step="5" style="flex:1;min-width:90px"/>
+<input class="text_pole kimi-num" type="number" id="kimi_streaming_fps_num" min="5" max="100" step="5"/>
+</div>
 </div>
 </div>
 </details>
@@ -18255,8 +18799,7 @@ ${(settings.clinePriority && settings.clinePriority.length ? settings.clinePrior
         saveSettingsDebounced();
     });
     mountEditionPicker(document.getElementById(extensionName + '_library'));
-    bindHealth(panelScope, ywHealthReport, () => !!settings.enabled);
-    bindYwCheck(panelScope.panel.querySelector('.yw-check'));
+    bindHealth(panelScope, ywHealthReport, () => !!settings.enabled, { isStreaming: () => !!getYuwenDiagnostics().stream });
     const p1TabButtons = Array.from(panelScope.panel.querySelectorAll('.yw-p1-tab[data-p1-tab]'));
     const p1Panes = Array.from(panelScope.panel.querySelectorAll('.yw-p1-pane[data-p1-pane]'));
     const selectP1Tab = (tabKey) => {
@@ -18280,7 +18823,7 @@ ${(settings.clinePriority && settings.clinePriority.length ? settings.clinePrior
         });
     }
 
-    selectP1Tab('beauty');
+    selectP1Tab('tools');
     const ctxBox = panelScope.panel.querySelector('[data-yw-context]');
     const ctxRefresh = bindContextControls(ctxBox, settings, ywRegexBridge, () => { ywRegexBridge.sync(); saveSettingsDebounced(); historyEditor?.refresh?.(); });
     refreshYwContext = ctxRefresh;
@@ -18801,6 +19344,24 @@ ${(settings.clinePriority && settings.clinePriority.length ? settings.clinePrior
         settings.mutterOmitPrompt = this.checked;
         saveSettingsDebounced();
         historyEditor?.refresh?.();
+    });
+    $("#" + extensionName + "_mutter_omit_help").on("click", function (ev) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        const hintEl = document.getElementById(extensionName + "_mutter_omit_hint");
+        if (!hintEl) return;
+        const nextOpen = hintEl.hidden;
+        hintEl.hidden = !nextOpen;
+        this.setAttribute("aria-expanded", nextOpen ? "true" : "false");
+    });
+    $("#" + extensionName + "_autostop_help").on("click", function (ev) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        const popEl = document.getElementById(extensionName + "_autostop_help_pop");
+        if (!popEl) return;
+        const nextOpen = popEl.hidden;
+        popEl.hidden = !nextOpen;
+        this.setAttribute("aria-expanded", nextOpen ? "true" : "false");
     });
     $("#" + extensionName + "_tool_text_stream").on("change", function () {
         ywWriteToolboxFlag(TOOLBOX_FLAG_TOOL_TEXT, this.checked);
@@ -21027,67 +21588,50 @@ function ywCheckRow(chat) {
     return found;
 }
 // Only constant labels and booleans are shown. Never serialize host data, DOM or errors.
-function bindYwCheck(root) {
-    if (!root) return;
-    const result=root.querySelector('[data-yw-result]'),copy=root.querySelector('[data-yw-copy]');
-    const notice=root.querySelector('[data-yw-notice]');
-    let last='';
-    root.querySelector('[data-yw-run]').onclick=()=>{
-        result.replaceChildren();notice.textContent='';last='';copy.hidden=result.hidden=true;
-        const state=getYuwenDiagnostics(), row=ywCheckRow(document.getElementById('chat'));
-        const message=row && ST_Script.chat?.[row.getAttribute('mesid')];
-        const fields=[], note=[];
-        const add=(key,value)=>fields.push([key,value]);
-        add('余温工具箱',state.host+' · v'+PLUGIN_VERSION);
-        add('美化接管',!state.enabled?'工具箱已关':!state.chapter?'使用原预设':state.active?'已开启':'当前预设未激活');
-        add('原生渲染',!state.active?'未启用':ywNativeAvailable()?'可用':'内核不支持');
-        add('正则桥接',({off:'关闭',active:'已连接',sync:'已连接',fallback:'宿主回退'})[state.regex]||'未确认');
-        add('宿主版本',state.hostVersion);
-        add('预设识别',state.awake?'已唤醒':'休眠');
-        add('格式化钩子',state.executed?'本楼已执行':state.formatter?'已注册，未确认执行':'兼容路径');
-        add('当前楼层恢复',state.reason+' · '+state.retries+' 次');
-        add('检测到覆盖或缺失',state.overwrite?'是':'未确认');
-        add('切换检查 / 重试 / 已重排 / 限流', [state.health.transitions,state.health.attempts,state.health.restored,state.health.limited].join(' / '));
-        add('画卷',({'no-floor':'无可检查回复',absent:'未挂载',ready:'已绘制',mounted:'已挂载'})[state.folio]);
-        if (message) {
-            const raw=autoStopMaskCode(String(message.mes||''))
-                .replace(/<!--[\s\S]*?(?:-->|$)|<(think|thinking|reasoning|yuwen|pre|code|script|style)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi,'');
-            const tags={scene:['scene'],danmaku:['Danmaku'],advance:['choice','todo','remind'],events:['Events'],summary:['zy'],small_theater_1:['small_theater_1'],small_theater_2:['small_theater_2'],extra:['extra']};
-            const labels={scene:'开幕场记',danmaku:'弹幕',advance:'推进',events:'世界支线',summary:'摘要',small_theater_1:'小剧场一',small_theater_2:'小剧场二',extra:'番外'};
-            let suspect=false;
-            for (const [key,list] of Object.entries(tags)) {
-                const status=key==='scene'?(state.scene?'shown':'absent'):state.modules[key];
-                const seen=list.filter(tag=>new RegExp('<'+tag+'(?=[\\s/>])','i').test(raw));
-                const partial=seen.some(tag=>
-                    (raw.match(new RegExp('<'+tag+'(?=[\\s/>])','ig'))||[]).length>(raw.match(new RegExp('</'+tag+'\\s*>','ig'))||[]).length);
-                if (!seen.length && status==='absent' && ywPlayKinds.includes(key)) continue;
-                let value=({native:'原生',classic:'经典',play:'已挂载',recovered:'已补回',unverified:'模板可见',shown:'已显示'})[status];
-                if (!value) value=!seen.length?'未检测到':state.stream?'生成中':partial?'疑似未闭合':'检测到标签';
-                if (seen.length && !state.stream && state.active && status==='absent') suspect=true;
-                add(labels[key],(seen.length?'原文有 → ':'原文无 → ')+value);
-            }
-            if (state.stream) note.push('生成结束后再检查一次。');
-            else if (suspect) note.push('有标签尚未确认显示。请先定位到最新回复，再检查标签和展示正则。');
-            if (row.querySelectorAll('.yw-folio').length>1) note.push('检测到多份画卷，请核对是否重复启用美化。');
-        } else note.push('请打开角色聊天并加载一条 AI 回复。');
-        last=fields.map(([k,v])=>k+'  '+v).concat(note).join('\n');
-        for (const [key,value] of fields) {
-            const line=document.createElement('div'), label=document.createElement('span'), item=document.createElement('b');
-            label.textContent=key;item.textContent=value;line.append(label,item);result.append(line);
+function ywCollectBeautySummary(state, chat, indentState) {
+    const row = ywCheckRow(chat);
+    const message = row && ST_Script.chat?.[row.getAttribute('mesid')];
+    const fields = [], note = [], tagLines = [];
+    const add = (key, value) => fields.push([key, value]);
+    const nativeTxt = !state.active ? '未启用' : ywNativeAvailable() ? '可用' : '内核不支持';
+    const folioTxt = ({ 'no-floor': '无可检查回复', absent: '未挂载', ready: '已绘制', mounted: '已挂载' })[state.folio] || '未知';
+    const regexTxt = ({ off: '关闭', active: '已连接', sync: '已连接', fallback: '宿主回退' })[state.regex] || '未确认';
+    const hookTxt = state.executed ? '本楼已执行' : state.formatter ? '已注册，未确认执行' : '兼容路径';
+    add('余温工具箱', state.host + ' ' + state.hostVersion + ' · v' + PLUGIN_VERSION);
+    add('美化接管', !state.enabled ? '工具箱已关' : !state.chapter ? '使用原预设' : state.active ? '已开启' : '当前预设未激活');
+    add('原生渲染 / 正则桥接', nativeTxt + ' / ' + regexTxt);
+    add('预设识别 / 钩子', (state.awake ? '已唤醒' : '休眠') + ' / ' + hookTxt);
+    add('画卷 / 当前楼恢复', folioTxt + ' / ' + state.reason + '·' + state.retries + '次');
+    if (indentState) add('首行缩进实测', indentState);
+    let suspect = false, multiFolio = false;
+    if (message) {
+        const raw = autoStopMaskCode(String(message.mes || ''))
+            .replace(/<!--[\s\S]*?(?:-->|$)|<(think|thinking|reasoning|yuwen|pre|code|script|style)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi, '');
+        const tags = { scene: ['scene'], danmaku: ['Danmaku'], advance: ['choice', 'todo', 'remind'], events: ['Events'], summary: ['zy'], small_theater_1: ['small_theater_1'], small_theater_2: ['small_theater_2'], extra: ['extra'] };
+        const labels = { scene: '开幕场记', danmaku: '弹幕', advance: '推进', events: '世界支线', summary: '摘要', small_theater_1: '小剧场一', small_theater_2: '小剧场二', extra: '番外' };
+        for (const [key, list] of Object.entries(tags)) {
+            const status = key === 'scene' ? (state.scene ? 'shown' : 'absent') : state.modules[key];
+            const seen = list.filter(tag => new RegExp('<' + tag + '(?=[\\s/>])', 'i').test(raw));
+            const partial = seen.some(tag =>
+                (raw.match(new RegExp('<' + tag + '(?=[\\s/>])', 'ig')) || []).length > (raw.match(new RegExp('</' + tag + '\\s*>', 'ig')) || []).length);
+            if (!seen.length && status === 'absent' && ywPlayKinds.includes(key)) continue;
+            let value = ({ native: '原生', classic: '经典', play: '已挂载', recovered: '已补回', unverified: '模板可见', shown: '已显示' })[status];
+            if (!value) value = !seen.length ? '未检测到' : state.stream ? '生成中' : partial ? '疑似未闭合' : '检测到标签';
+            if (seen.length && !state.stream && state.active && status === 'absent') suspect = true;
+            const text = (seen.length ? '原文有 → ' : '原文无 → ') + value;
+            add(labels[key], text);
+            tagLines.push(labels[key] + ' ' + text);
         }
-        for (const msg of note) {const p=document.createElement('p');p.textContent=msg;result.append(p);}
-        result.hidden=copy.hidden=false;
-    };
-    copy.onclick=async()=>{
-        if (!last) return;
-        try { await navigator.clipboard.writeText(last);notice.textContent='已复制脱敏报告'; }
-        catch {
-            const range=document.createRange();range.selectNodeContents(result);
-            const selection=window.getSelection();selection?.removeAllRanges();selection?.addRange(range);
-            notice.textContent='请长按或用复制快捷键复制已选中的报告。';
+        if (state.stream) note.push('生成结束后再检查一次。');
+        else if (suspect) note.push('有标签尚未确认显示，请先定位到最新回复再核对标签与展示正则。');
+        if (row.querySelectorAll('.yw-folio').length > 1) {
+            multiFolio = true;
+            note.push('检测到多份画卷，请核对是否重复启用美化。');
         }
-    };
-    root.addEventListener('toggle',()=>{if (!root.open) {last='';result.replaceChildren();result.hidden=copy.hidden=true;notice.textContent='';}});
+    } else {
+        note.push('当前未打开角色聊天或无 AI 回复，打开聊天后再点一次可补充逐标签美化自检。');
+    }
+    return { fields, notes: note, tagLines, nativeTxt, folioTxt, regexTxt, hookTxt, suspect, multiFolio };
 }
 
 
@@ -21192,9 +21736,57 @@ function ywHealthReport(includeAddons) {
     const ua=navigator.userAgent;
     const browser=/Edg/.test(ua)?'Edge':/Firefox|FxiOS/.test(ua)?'Firefox':/Chrom|CriOS/.test(ua)?'Chromium':/Safari/.test(ua)?'Safari':'未知';
     const combo = document.getElementById('kimi_combo_float');
+    const ccRoot = document.getElementById('ywcc-root');
+    const lastAiRow = ywCheckRow(chat);
+    const lastAiIsUser = lastAiRow ? (lastAiRow.hasAttribute('is_user') ? lastAiRow.getAttribute('is_user') : '缺失') : '无AI楼';
+    const sampleP = lastAiRow?.querySelector('.mes_text p.yw-prose-indent, .mes_text p.custom-yw-prose-indent, .mes_text p.yw-fb-indent')
+        || lastAiRow?.querySelector('.mes_text p');
+    let pIndent = '无', pFont = '无', pLine = '无';
+    if (sampleP) {
+        try {
+            const pcs = getComputedStyle(sampleP);
+            pIndent = pcs.textIndent || '无';
+            pFont = pcs.fontSize || '无';
+            pLine = pcs.lineHeight || '无';
+        } catch {}
+    }
+    const customCssEl = document.getElementById('custom-css') || document.getElementById('customCSS');
+    const customCssTxt = typeof customCssEl?.textContent === 'string' ? customCssEl.textContent : (typeof customCssEl?.value === 'string' ? customCssEl.value : '');
+    const customCssLen = customCssTxt.trim().length;
+    const customCssHasIndent = customCssLen > 0 && /text-indent/i.test(customCssTxt);
+    const sheetInfo = id => {
+        const el = document.getElementById(id);
+        if (!el) return '无';
+        try { return '已挂(' + (el.sheet?.cssRules?.length ?? '?') + ')'; } catch { return '已挂'; }
+    };
+    const docNodes = document.getElementsByTagName('*').length;
+    const styleCount = document.styleSheets?.length ?? 0;
+    const indentState = !settings.indentContent
+        ? '已关闭'
+        : sampleP
+            ? (pIndent + (customCssHasIndent ? '（自定义CSS含indent）' : ''))
+            : '已开（当前无AI段落）';
+    const beauty = ywCollectBeautySummary(d, chat, indentState);
+    const clues = [];
+    if (!d.enabled) clues.push('总开关已关');
+    if (d.enabled && settings.indentContent && sampleP && /^0(?:px|em|rem|%)?$/i.test(pIndent)) clues.push('首行缩进已开但实测0px（疑似被自定义CSS或宿主属性压制）');
+    if (d.enabled && !document.getElementById('kimi-settings-style')) clues.push('主样式表未挂载');
+    if (d.active && d.overwrite) clues.push('存在美化恢复覆盖记录');
+    if (beauty.multiFolio) clues.push('检测到多份画卷');
+    if (beauty.suspect) clues.push('最近楼存在未确认显示的美化标签');
+    if (docNodes >= 15000) clues.push('整页 DOM 节点偏多(' + docNodes + ')');
+    const summaryNotes = [...clues.map(c => '⚠ ' + c), ...beauty.notes];
+    const modBrief = Object.entries(d.modules || {}).map(([k, v]) => k + ':' + v).join(' ');
     const lines=[
         '余温工具箱 v'+PLUGIN_VERSION+' · '+d.host+' '+d.hostVersion,
-        browser+' ｜ '+(navigator.maxTouchPoints?'触屏':'非触屏')+' ｜ '+innerWidth+'×'+innerHeight,
+        browser+' ｜ '+(navigator.maxTouchPoints?'触屏':'非触屏')+' ｜ '+innerWidth+'×'+innerHeight+' ｜ DPR '+(Number(window.devicePixelRatio)||1).toFixed(2),
+        ...(clues.length ? ['【速判线索】'+clues.join('；')] : []),
+        '【总控台与样式表】',
+        '皮肤 '+(ccRoot?.dataset.ywccSkin||settings.controlCenter?.skin||'B')+' ｜ 色彩模式 '+(settings.controlCenter?.themeMode||'light')+' ｜ 实际主题 '+(ccRoot?.dataset.ywccTheme||'未挂载'),
+        '整页节点 '+docNodes+' ｜ 活跃样式表 '+styleCount+' ｜ 主样式 '+sheetInfo('kimi-settings-style')+' ｜ 缩进样式 '+sheetInfo('kimi-indent-style')+' ｜ 总控台 '+sheetInfo('ywcc-style')+' ｜ 画境 '+sheetInfo('yw-gallery-css'),
+        '【样式与首行缩进实测】',
+        '聊天缩进类 '+yn(!!chat?.classList?.contains('yw-indent-active'))+' ｜ 最近AI楼 is_user='+lastAiIsUser+' ｜ 实测缩进 '+pIndent+' ｜ 字号/行高 '+pFont+'/'+pLine,
+        '自定义CSS '+(customCssLen ? ('有('+customCssLen+'字 · 含text-indent:'+yn(customCssHasIndent)+')') : '无'),
         '【当前聊天 · 报告生成时】',
         '楼层 '+list.length+' ｜ 已挂载 '+count('.mes[mesid]')+' ｜ 总字符 '+total+' ｜ 最长楼 '+max,
         '聊天元素 '+count('*')+' ｜ 图片 '+count('img')+' ｜ iframe '+count('iframe')+' ｜ SVG '+count('svg')+' ｜ 展开 '+count('details[open]'),
@@ -21210,9 +21802,10 @@ function ywHealthReport(includeAddons) {
         '词汇替换 '+yn(settings.wordReplaceEnabled)+' ｜ 正文字号 '+yn(settings.contentFontSizeEnabled)+' ｜ 小剧场字号 '+yn(settings.theaterFontSizeEnabled),
         ...ywReadingHealth(chat,list),
         '【预设与美化自检】',
-        '预设特征 '+yn(ywPresetMatchedMeta)+' ｜ 唤醒 '+yn(d.awake)+' ｜ 桥接 '+(['off','active','sync','fallback'].includes(d.regex)?d.regex:'未知'),
-        '格式化注册 '+yn(d.formatter)+' ｜ 最近回复命中 '+yn(d.executed)+' ｜ 场记 '+yn(d.scene)+' ｜ 覆盖迹象 '+yn(d.overwrite),
-        '恢复检查 / 尝试 / 成功 / 限流 '+[h.transitions,h.attempts,h.restored,h.limited].join(' / '),
+        '预设特征 '+yn(ywPresetMatchedMeta)+' ｜ 唤醒 '+yn(d.awake)+' ｜ 原生渲染 '+beauty.nativeTxt+' ｜ 桥接 '+beauty.regexTxt,
+        '格式化钩子 '+beauty.hookTxt+' ｜ 画卷 '+beauty.folioTxt+(beauty.multiFolio?'（多份重复）':'')+' ｜ 场记 '+yn(d.scene)+' ｜ 覆盖迹象 '+yn(d.overwrite),
+        '当前楼层恢复 '+d.reason+' · '+d.retries+' 次 ｜ 切换检查 / 尝试 / 成功 / 限流 '+[h.transitions,h.attempts,h.restored,h.limited].join(' / '),
+        ...(beauty.tagLines.length ? ['最近楼标签对照 ' + beauty.tagLines.join(' ｜ ')] : (modBrief ? ['最近楼模块 '+modBrief] : [])),
         '聊天观察器 '+yn(d.observer)+' ｜ 待绘 '+pendingChapterBodies.size+' ｜ 流式 '+yn(d.stream)+' ｜ 收尾 '+yn(d.waiting),
         '计时器 · 思考 '+yn(reasoningTimerInterval)+' ｜ 恢复 '+yn(ywRecoveryWatch)+' ｜ 重试 '+yn(rerollFuseTimer),
     ];
@@ -21222,12 +21815,24 @@ function ywHealthReport(includeAddons) {
         else lines.push('预设正则不可用');
     } catch { lines.push('正则签名检查不可用'); }
     if (includeAddons) {
-        const names=ywHostExtensions.extensionNames;
-        const known=['st-mate','ST-BaiBai-Image-R3','JS-Slash-Runner','SillyTavern-Quick-Reply'];
-        const detected=Array.isArray(names) && known.filter(key=>names.some(n=>typeof n==='string' && n.toLowerCase()==='third-party/'+key.toLowerCase() && !extension_settings.disabledExtensions?.includes(n)));
-        lines.push('已知扩展（安装且未禁用） '+(detected?detected.join('、')||'未识别':'宿主未提供'));
+        const names = ywHostExtensions.extensionNames;
+        if (Array.isArray(names)) {
+            const disabled = new Set(Array.isArray(extension_settings.disabledExtensions) ? extension_settings.disabledExtensions : []);
+            const thirdParty = [];
+            for (const rawName of names) {
+                if (typeof rawName !== 'string' || disabled.has(rawName)) continue;
+                if (/^third-party\//i.test(rawName)) {
+                    const shortName = rawName.replace(/^third-party\//i, '').trim();
+                    if (shortName && !thirdParty.includes(shortName)) thirdParty.push(shortName);
+                }
+            }
+            thirdParty.sort((a, b) => a.localeCompare(b, 'en', { sensitivity: 'base' }));
+            lines.push('已启用第三方扩展（' + thirdParty.length + '个） ' + (thirdParty.length ? thirdParty.join('、') : '无'));
+        } else {
+            lines.push('已启用第三方扩展 宿主未提供');
+        }
     }
+    for (const msg of beauty.notes) lines.push('提示：' + msg);
     if (!d.enabled) lines.push('工具箱已关闭，功能设置仅供对照。');
-    if (d.active && d.overwrite) lines.push('出现恢复记录，可在预设美化中运行详细自检。');
     return lines;
 }

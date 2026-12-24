@@ -1,5 +1,5 @@
 import { rootThemeChanged } from './theme-watch.js?b=1.46.660';
-import { attachStore, changeOwner, changeClient, STORE_API, backupApiOf, apiBaseOf, apiScope, apiScopeCurrent, TIMEOUT, getSettings, saveSettings, S, $, esc, mdPlain, numOf, toast, warn, CLIENT_KEY, _client, clientId, OWNER_KEY, cleanOwner, ownerOk, OWNER_SAFE, _owner, ownerId, hasOwnerId, revOf, stitchedRec, cardHasUpdate, updSeenBag, offiNewCards, isWishCard, offiLit, nextStepOf, api, PLAY_CACHE_MAX, saveCache, loadCache, CACHE_KEY, refresh, checkStitched, unreadInfo, markRead, cardHost, updateCardTitle, myNewEntries, myReadInit, bannerNums, bannerText, bannerClass, bannerTick, bannerDone, noticeShape, noticeOfList, noticeVisible, noticeAck, setStoreBroadcast, noticeTick, checkStats, parseColor, _over, _lum, _ratio, _mix, _css, applyReadableSurface, _cssa, _inkSolve, applyAutoInk, STORE_NAV_UI, storeLang, awinT, setOffiOpen, setUserOpen, myCardIds, secReadBag, offiSyncSeen, secSeenInit, repFloors, repScan, repIsRead, repMarkRead, repUnreadItems, repUnreadCount, repBannerText, repBannerTick, hexColorOf, myColorsNow, pushMyProfileSoon, pushMyProfile, pullMyProfile, afterStitched, loadAwin, getOfficialUpdateNotice, readFullPack, registerStoreApiPortal, ackStoreBroadcast, getStoreBroadcast, syncStoreBroadcast } from './store-feed.js?b=1.46.638';
+import { attachStore, changeOwner, changeClient, STORE_API, backupApiOf, apiBaseOf, apiScope, apiScopeCurrent, TIMEOUT, getSettings, saveSettings, S, $, esc, mdPlain, numOf, toast, warn, CLIENT_KEY, _client, clientId, OWNER_KEY, cleanOwner, ownerOk, OWNER_SAFE, _owner, ownerId, hasOwnerId, revOf, stitchedRec, cardHasUpdate, updSeenBag, offiNewCards, isWishCard, offiLit, nextStepOf, api, PLAY_CACHE_MAX, saveCache, loadCache, CACHE_KEY, refresh, checkStitched, unreadInfo, markRead, cardHost, updateCardTitle, myNewEntries, myReadInit, bannerNums, bannerText, bannerClass, bannerTick, bannerDone, noticeShape, noticeOfList, noticeVisible, noticeAck, setStoreBroadcast, noticeTick, checkStats, parseColor, _over, _lum, _ratio, _mix, _css, applyReadableSurface, _cssa, _inkSolve, applyAutoInk, STORE_NAV_UI, storeLang, awinT, setOffiOpen, setUserOpen, myCardIds, secReadBag, offiSyncSeen, secSeenInit, repFloors, repScan, repIsRead, repMarkRead, repUnreadItems, repUnreadCount, repBannerText, repBannerTick, hexColorOf, myColorsNow, pushMyProfileSoon, pushMyProfile, pullMyProfile, afterStitched, loadAwin, getOfficialUpdateNotice, readFullPack, registerStoreApiPortal, ackStoreBroadcast, getStoreBroadcast, syncStoreBroadcast } from './store-feed.js?b=1.46.690';
 export { getOfficialUpdateNotice, ackStoreBroadcast, getStoreBroadcast, syncStoreBroadcast };
 /**
  * 云端「条目商店」· 前端（P3 骨架，接本地假后端）
@@ -1596,6 +1596,9 @@ function watchThemeChange() {
         const options = { attributes: true, attributeFilter: ['style', 'class', 'data-theme', 'data-theme-mode'] };
         observer.observe(de, options);
         if (document.body) observer.observe(document.body, options);
+        window.addEventListener('ywcc:theme', () => {
+            try { applyAutoInkAll(true, false); } catch (e) {}
+        });
         _themeWatched = true;
     } catch (e) { /* 挂不上就退回老行为（下次重绘时重算），不报错、不影响任何功能 */ }
     return _themeWatched;
@@ -9563,6 +9566,14 @@ function mountWizDialog() {
     const host = old || document.createElement('div');
     host.id = 'yws-dlg-host';
     host.className = 'yws-host';
+    const ccRoot = document.getElementById('ywcc-root');
+    if (ccRoot && ccRoot.classList.contains('ywcc-is-open')) {
+        host.dataset.ywccSkin = ccRoot.dataset.ywccSkin || 'B';
+        host.dataset.ywccTheme = ccRoot.dataset.ywccTheme || 'light';
+    } else {
+        delete host.dataset.ywccSkin;
+        delete host.dataset.ywccTheme;
+    }
     host.innerHTML = html;
     if (!old) {
         // 事件：弹窗在 panel 外面，挂载点上的 onClick 收不到 → 自己一套（★弹窗里的按钮一律走这里）

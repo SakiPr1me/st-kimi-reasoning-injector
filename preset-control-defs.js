@@ -6,7 +6,7 @@
      本文件里的 enabled 一律不写死。
    ========================================================================== */
 
-export const PRESET_CONTROLS_VERSION = '1.4.58';
+export const PRESET_CONTROLS_VERSION = '1.4.59';
 export const CHARACTER_ID = 100001;
 export const LENGTH_PROMPT_ID = 'e54f6cda-5eee-421c-921f-1bb405f9e968';
 export const LENGTH_PROMPT_NAME = '🔢字数要求';
@@ -425,7 +425,7 @@ const SECTION_DEFS = [
     id: 'theater',
     label: '小剧场',
     controls: Object.freeze([
-      D(ID.theaterHtml, '余温剧场 (HTML)'),
+      D(ID.theaterHtml, 'HTML剧场'),
       D(ID.theaterRandom, '随机小剧场'),
       D(ID.theaterParent, '🍿固定剧场'),
       {
@@ -459,7 +459,7 @@ const SECTION_DEFS = [
         ['separate', '隔离', [ID.plotIntimacySeparate]],
       ], { atMostOne: true, allowNone: true }),
       D(ID.noEndingQuestion, '结尾不询问'),
-      D(ID.hook, '结尾剧情钩子'),
+      D(ID.hook, '结尾钩子'),
       RADIO('plot.pace_base', '剧情基本档', [
         ['slow', '慢速 · 极致', [ID.paceSlow]],
         ['medium', '缓速 · 推进', [ID.paceMedium]],

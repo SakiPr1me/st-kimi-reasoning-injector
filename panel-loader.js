@@ -1,4 +1,4 @@
-import { emojiPrefix, CHARACTER_ID, STORE_PROMPT_ALIASES, OFFICIAL_NAME_VARIANTS, OFFICIAL_BODY_IDS, ALL_KNOWN_IDS, PROMPT_NAMES } from './preset-control-defs.js?b=v1.4.58';
+import { emojiPrefix, CHARACTER_ID, STORE_PROMPT_ALIASES, OFFICIAL_NAME_VARIANTS, OFFICIAL_BODY_IDS, ALL_KNOWN_IDS, PROMPT_NAMES } from './preset-control-defs.js?b=v1.4.59';
 const KNOWN_ID_SET = new Set(ALL_KNOWN_IDS);
 const reservedAliasIds = new Map(STORE_PROMPT_ALIASES.map(alias => [alias.actual, alias.canonical]));
 function comparablePromptName(name) {
@@ -183,7 +183,7 @@ export function once(key, factory) {
     return features.get(key);
 }
 function importPanel(name) {
-    return once(name, suffix => import('./' + name + '.js?b=' + (name==='preset-controls'?'1.46.639':'1.46.660') + suffix));
+    return once(name, suffix => import('./' + name + '.js?b=' + ((name==='preset-controls'||name==='preset-store')?'1.46.693':'1.46.660') + suffix));
 }
 function loadSheet(name) {
     return once(name+'.css', suffix => new Promise((resolve,reject) => {

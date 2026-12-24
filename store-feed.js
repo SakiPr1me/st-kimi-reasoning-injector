@@ -1436,6 +1436,19 @@ function readThemeColor(value) {
 
 function applyReadableSurface(root) {
     const style = getComputedStyle(root);
+    const cc = root.closest?.("#ywcc-root") || (root.dataset?.ywccSkin ? root : null);
+    if (cc) {
+        const ccSkin = cc.dataset?.ywccSkin || "B";
+        const ccTheme = cc.dataset?.ywccTheme || "light";
+        const surfTok = style.getPropertyValue("--ywcc-surface").trim();
+        const key = "ywcc|" + ccSkin + "|" + ccTheme + "|" + surfTok;
+        if (_surfaceThemes.get(root) === key) return;
+        const parsed = readThemeColor(surfTok);
+        const fb = ccTheme === "dark" ? { r: 15, g: 20, b: 36, a: 1 } : { r: 239, g: 243, b: 251, a: 1 };
+        root.style.setProperty("--yws-readable-surface", _css(parsed || fb));
+        _surfaceThemes.set(root, key);
+        return;
+    }
     const tintToken = style.getPropertyValue("--SmartThemeBlurTintColor").trim();
     const inkToken = style.getPropertyValue("--SmartThemeBodyColor").trim();
     const key = inkToken + "|" + tintToken;
@@ -1558,7 +1571,8 @@ function applyAutoInk(root, skip, force) {
             for (const d of root.querySelectorAll("details.yws-secdet")) bits.push(d.open ? "1" : "0");
             return bits.join("");
         }();
-        const key = [ String(S.view), root.clientWidth, root.querySelectorAll("*").length, cs0.getPropertyValue("--SmartThemeBodyColor").trim(), cs0.getPropertyValue("--SmartThemeBlurTintColor").trim(), cs0.getPropertyValue("--SmartThemeQuoteColor").trim(), cs0.getPropertyValue("--yws-txt").trim(), cs0.getPropertyValue("--yws-accent").trim(), cs0.getPropertyValue("--yws-readable-surface").trim(), seenSig, foldSig ].join("|");
+        const ccHost = root.closest?.("#ywcc-root") || (root.dataset?.ywccSkin ? root : null);
+        const key = [ String(S.view), root.clientWidth, root.querySelectorAll("*").length, ccHost?.dataset?.ywccSkin || "", ccHost?.dataset?.ywccTheme || "", cs0.getPropertyValue("--SmartThemeBodyColor").trim(), cs0.getPropertyValue("--SmartThemeBlurTintColor").trim(), cs0.getPropertyValue("--SmartThemeQuoteColor").trim(), cs0.getPropertyValue("--yws-txt").trim(), cs0.getPropertyValue("--yws-accent").trim(), cs0.getPropertyValue("--yws-readable-surface").trim(), seenSig, foldSig ].join("|");
         if (!force && key === st.key && st.els.every(e => e.isConnected) && st.vars.every(v => root.style.getPropertyValue(v))) return;
         st.key = key;
         for (const v of st.vars) root.style.removeProperty(v);

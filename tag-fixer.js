@@ -1805,7 +1805,7 @@ export function stTagMountSettings() {
         const s = extension_settings['tag_auto_fixer'] || {};
         const ext = 'tag_auto_fixer';
         const h = `
-<details class="kimi-card">
+<details class="kimi-card" data-card="tag">
 <summary><i class="fa-solid fa-tag kimi-card-ico" aria-hidden="true"></i>${t('tagTitle')}</summary>
 <div class="kimi-card-body">
 <p class="kimi-hint" style="margin-bottom:6px">${t('tagHint')}</p>
@@ -1848,10 +1848,6 @@ export function stTagMountSettings() {
 </div>
 <div id="${ext}_warn_auto" style="display:none;margin-top:5px;font-size:0.72em;color:var(--golden-color,#e0a800);line-height:1.5">${t('tagWarnAuto')}</div>
 <div id="${ext}_warn_wrap" style="display:none;margin-top:5px;font-size:0.72em;color:var(--golden-color,#e0a800);line-height:1.5">${t('tagWarnWrap')}</div>
-
-<div class="kimi-sep"></div>
-
-<p class="kimi-hint">${t('tagSlashHint')}</p>
 
 </div>
 </details>

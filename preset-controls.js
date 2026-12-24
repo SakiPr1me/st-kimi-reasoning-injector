@@ -44,7 +44,7 @@ import {
   TOOLBOX_FLAG_NO_USER_HISTORY,
   TOOLBOX_FLAG_TOOL_TEXT,
   TOOLBOX_FLAG_KEYS,
-} from './preset-control-defs.js?b=v1.4.58';
+} from './preset-control-defs.js?b=v1.4.59';
 import { readEditableLengthRule, replaceLengthRule } from './preset-length.js?b=v1.0.1';
 import { readStyleTags, openStyleTagsDialog } from './preset-style-tags.js?b=v1.0.1';
 import {

@@ -557,8 +557,8 @@ export function mountSceneBoundaryUI(host, deps) {
     chkWrap.appendChild(chk);
     const title = el('span', 'ywsb-title', '替换／关闭开幕场记');
     title.setAttribute('aria-hidden', 'false');
-    // 行尾三角用文本 ▸（不依赖 FontAwesome；颜色随主题 ink 档），展开态由 .open 旋转
-    const caret = el('span', 'kimi-fold-caret ywsb-caret', '▸');
+    // 行尾三角与注入页其它折叠行完全统一（同款 fa-caret-right 图标）
+    const caret = el('i', 'fa-solid fa-caret-right kimi-fold-caret');
     caret.setAttribute('aria-hidden', 'true');
     head.append(chkWrap, title, caret);
     head.setAttribute('role', 'button');

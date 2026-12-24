@@ -232,7 +232,7 @@ function ensureApiRespStyle() {
 function poolHTML() {
     const rows = settings.pool.map((e, i) => rowHTML(e, i)).join('');
     return `
-    <details class="kimi-card">
+    <details class="kimi-card" data-card="api">
     <summary><i class="fa-solid fa-plug kimi-card-ico" aria-hidden="true"></i>${t('apiTitle')}</summary>
     <div class="kimi-card-body">
         <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:center;margin-top:2px">
