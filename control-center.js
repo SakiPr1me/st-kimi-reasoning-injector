@@ -6,7 +6,7 @@ import { rootThemeChanged } from './theme-watch.js?b=1.46.660';
    - 不写业务数据；只通过 getSettings/saveSettings 保存 controlCenter.favorites/recent。
    ========================================================================== */
 
-export const CONTROL_CENTER_VERSION = '2.5.17';
+export const CONTROL_CENTER_VERSION = '2.5.18';
 export const PANEL_SELECTOR = '#ywcc-root .ywcc-panel';
 
 const ROOT_ID = 'ywcc-root';
@@ -279,6 +279,7 @@ export function createControlCenter(options) {
         orbitSig: '',
         orbitExtraOpen: false,
         toolboxExpanded: false,
+        toolboxCompactLimit: 4,
         toolboxEditOpen: false,
         presetEditMode: false,
         renamingTabId: '',
@@ -909,6 +910,10 @@ export function createControlCenter(options) {
             if (typeof win.matchMedia === 'function') return win.matchMedia(MOBILE_QUERY).matches;
         } catch (err) { /* 忽略 */ }
         return (win.innerWidth || 0) <= 720;
+    }
+
+    function toolboxCompactLimit() {
+        return (isWideMode() && !isMobile()) ? 6 : 4;
     }
 
     function syncViewport() {
@@ -2990,8 +2995,10 @@ export function createControlCenter(options) {
         if (!list.length) {
             host.appendChild(H('p', 'ywcc-orbit-empty', '工具箱图标已全部隐藏，点右上角「编辑」可重新显示。'));
         } else {
-            const canFold = !editing && list.length > 4;
-            const shown = (canFold && !state.toolboxExpanded) ? list.slice(0, 4) : list;
+            const foldLimit = toolboxCompactLimit();
+            state.toolboxCompactLimit = foldLimit;
+            const canFold = !editing && list.length > foldLimit;
+            const shown = (canFold && !state.toolboxExpanded) ? list.slice(0, foldLimit) : list;
             const grid = H('div', 'ywcc-tbox-grid' + (canFold && !state.toolboxExpanded ? ' is-compact' : '') + (editing ? ' is-editing' : ''));
             shown.forEach(function (mod) {
                 const meta = moduleDisplayMeta(mod);
@@ -3045,8 +3052,8 @@ export function createControlCenter(options) {
                 const moreBtn = H('button', 'ywcc-tbox-more-btn' + (state.toolboxExpanded ? ' is-open' : ''));
                 moreBtn.type = 'button';
                 moreBtn.setAttribute('aria-expanded', state.toolboxExpanded ? 'true' : 'false');
-                moreBtn.setAttribute('aria-label', state.toolboxExpanded ? '收起其余工具' : ('展开其余 ' + (list.length - 4) + ' 项工具'));
-                moreBtn.title = state.toolboxExpanded ? '收起其余工具' : ('展开其余 ' + (list.length - 4) + ' 项工具');
+                moreBtn.setAttribute('aria-label', state.toolboxExpanded ? '收起其余工具' : ('展开其余 ' + (list.length - foldLimit) + ' 项工具'));
+                moreBtn.title = state.toolboxExpanded ? '收起其余工具' : ('展开其余 ' + (list.length - foldLimit) + ' 项工具');
                 moreBtn.appendChild(icon('chev', 'ywcc-tbox-more-chev'));
                 moreBtn.addEventListener('click', function () {
                     state.toolboxExpanded = !state.toolboxExpanded;
@@ -5414,6 +5421,9 @@ export function createControlCenter(options) {
     function onViewportChange() {
         if (!state.open || state.drag) return;
         syncViewport();
+        if (state.page === 'home' && !state.toolboxExpanded && !state.toolboxEditOpen && state.toolboxCompactLimit !== toolboxCompactLimit()) {
+            renderHomeToolbox();
+        }
         applyPanelPosition();
         emitPanelGeometry();
         scheduleActiveVisible();

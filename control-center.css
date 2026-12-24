@@ -7590,7 +7590,7 @@
         grid-template-columns: repeat(4, minmax(0, 1fr));
     }
 
-    #ywcc-root.ywcc-root[data-ywcc-wide="1"] .ywcc-tbox-grid:not(.is-compact) {
+    #ywcc-root.ywcc-root[data-ywcc-wide="1"] .ywcc-tbox-grid {
         grid-template-columns: repeat(6, minmax(0, 1fr));
     }
 
