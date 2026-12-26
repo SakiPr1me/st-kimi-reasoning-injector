@@ -6,7 +6,7 @@ import { rootThemeChanged } from './theme-watch.js?b=1.46.660';
    - 不写业务数据；只通过 getSettings/saveSettings 保存 controlCenter.favorites/recent。
    ========================================================================== */
 
-export const CONTROL_CENTER_VERSION = '2.5.21';
+export const CONTROL_CENTER_VERSION = '2.5.23';
 export const PANEL_SELECTOR = '#ywcc-root .ywcc-panel';
 
 const ROOT_ID = 'ywcc-root';
@@ -292,7 +292,21 @@ export function createControlCenter(options) {
         pdirTabsExpanded: false,
         presetSearchOpen: false,
         presetSearch: '',
-        presetCatSig: ''
+        presetCatSig: '',
+        backGuardSid: 'ywcc_' + Math.random().toString(36).slice(2, 10) + '_' + Date.now().toString(36),
+        backGuardLastDepth: 0,
+        backGuardUnwinding: 0,
+        backGuardUnwindTimer: 0,
+        backGuardSyncTimer: 0,
+        backGuardPushTickTimer: 0,
+        backGuardPushInTick: false,
+        backGuardInPopstate: false,
+        backGuardDirectEntry: false,
+        backGuardBaseState: null,
+        backGuardHash: '',
+        backGuardModalObs: null,
+        backGuardHostObs: [],
+        backGuardCleanup: null
     };
 
     function H(tag, cls, text) {
@@ -1040,14 +1054,29 @@ export function createControlCenter(options) {
                 ev.preventDefault();
                 ev.stopPropagation();
                 closeRadialOrbit();
+            } else if (ev.key === 'Escape' && state.open) {
+                scheduleBackGuardSync(false);
             }
         };
         doc.addEventListener('keydown', onEscKey, true);
         state.escCleanup = function () { doc.removeEventListener('keydown', onEscKey, true); };
+        const onDocBackGuardClick = function () {
+            if (!state.open || state.disposed || state.backGuardInPopstate) return;
+            scheduleBackGuardSync(true);
+        };
+        win.addEventListener('popstate', onPopState);
+        doc.addEventListener('click', onDocBackGuardClick, true);
+        state.backGuardCleanup = function () {
+            win.removeEventListener('popstate', onPopState);
+            doc.removeEventListener('click', onDocBackGuardClick, true);
+            stopBackGuardModalObserver();
+        };
         /* ST 的抽屉自动收起是 document 冒泡阶段的 click（script.js:12181）。
            在根节点截住冒泡：模块卡片自己的 click 仍先跑完，只是不再传给 document。
            不 capture、不 preventDefault，输入/滚动完全不受影响。 */
-        root.addEventListener('click', function (ev) { ev.stopPropagation(); });
+        root.addEventListener('click', function (ev) {
+            ev.stopPropagation();
+        });
         root.addEventListener('mousedown', function (ev) { ev.stopPropagation(); });
         root.addEventListener('touchstart', function (ev) { ev.stopPropagation(); }, { passive: true });
         /* 原卡/菜单手风琴：只在用户明确点 summary 把卡片打开后，把这张卡的标题滚到滚动区顶部。
@@ -1123,7 +1152,7 @@ export function createControlCenter(options) {
     }
 
     function releasePage() {
-        closeRadialOrbit();
+        closeRadialOrbit({ replace: true });
         const cleanup = state.pageCleanup;
         state.pageCleanup = null;
         if (cleanup) {
@@ -1186,19 +1215,438 @@ export function createControlCenter(options) {
         return 'home';
     }
 
-    function open(page, moduleId) {
+    /* ---------- 移动端手势后退 / 返回键历史栈接管（有界 0..4 层，不改 URL、不污染宿主 state） ---------- */
+    const EXT_MODAL_PERSISTENT_IDS = ['ywpu-root', 'ywpu-sheet', 'ywpu-cmp', 'ywpu-patch', 'yws-dlg-host'];
+
+    function findOpenExtensionDialog() {
+        const hTitle = doc.getElementById('yw-history-title');
+        if (hTitle) {
+            const dlg = hTitle.closest('dialog');
+            if (dlg && dlg.open) return { dlg: dlg, kind: 'history' };
+        }
+        const openDlgs = doc.querySelectorAll('dialog[open]');
+        for (let i = openDlgs.length - 1; i >= 0; i--) {
+            const d = openDlgs[i];
+            const tag = (d.id || '') + ' ' + (typeof d.className === 'string' ? d.className : '');
+            if (/(?:^|[\s_-])(?:yw|kimi)/i.test(tag)) return { dlg: d, kind: 'ext' };
+        }
+        return null;
+    }
+
+    function hasSecondaryUpdaterModal() {
+        return !!(doc.querySelector('#ywpu-sheet.ywpu-open, #ywpu-cmp.ywpu-open'));
+    }
+
+    function hasPrimaryExternalModal() {
+        if (doc.querySelector('#yw_inline_ins_wi, #yw_inline_ins_ask')) return true;
+        if (doc.querySelector('#ywpu-patch.ywpu-open, #ywpu-root.ywpu-open')) return true;
+        if (doc.querySelector('#yws-dlg-host .yws-modal')) return true;
+        if (doc.getElementById('kimi_scheme_editor')) return true;
+        if (doc.getElementById('yw-full-preview-overlay')) return true;
+        if (doc.querySelector('.kimi-cline-overlay')) return true;
+        if (findOpenExtensionDialog()) return true;
+        return false;
+    }
+
+    function externalModalLayerCount() {
+        const secondary = hasSecondaryUpdaterModal();
+        const primary = hasPrimaryExternalModal();
+        if (secondary && primary) return 2;
+        return (secondary || primary) ? 1 : 0;
+    }
+
+    function isApologyTipsOpen() {
+        const card = state.root ? state.root.querySelector('#ywcc-apology-tips') : null;
+        return !!(card && !card.hidden);
+    }
+
+    function hasHomeSubMode() {
+        return state.page === 'home' && !!(
+            isApologyTipsOpen()
+            || state.presetSearchOpen
+            || state.toolboxEditOpen
+            || state.presetEditMode
+            || state.orbitExtraOpen
+        );
+    }
+
+    function desiredBackDepth() {
+        if (!state.open) return 0;
+        let depth = 1;
+        if (!state.backGuardDirectEntry && (state.page !== 'home' || hasHomeSubMode())) depth += 1;
+        if (state.radialOverlay) depth += 1;
+        depth += externalModalLayerCount();
+        return Math.min(4, depth);
+    }
+
+    function readBackGuard(st) {
+        const g = st && typeof st === 'object' ? st.__ywccGuard : null;
+        if (!g || typeof g !== 'object' || g.sid !== state.backGuardSid) return 0;
+        const d = Number(g.depth);
+        return Number.isInteger(d) && d > 0 ? d : 0;
+    }
+
+    function buildGuardState(depth) {
+        let cur = null;
+        try { cur = win.history && win.history.state; } catch (e) { cur = null; }
+        if (depth <= 0) {
+            if (cur && typeof cur === 'object' && !Array.isArray(cur)) {
+                const rest = Object.assign({}, cur);
+                delete rest.__ywccGuard;
+                if (Object.keys(rest).length > 0) return rest;
+            }
+            return state.backGuardBaseState;
+        }
+        const next = cur && typeof cur === 'object' && !Array.isArray(cur)
+            ? Object.assign({}, cur)
+            : {};
+        next.__ywccGuard = { sid: state.backGuardSid, depth: depth };
+        return next;
+    }
+
+    function markBackGuardPushedThisTick() {
+        state.backGuardPushInTick = true;
+        clearTimeout(state.backGuardPushTickTimer);
+        state.backGuardPushTickTimer = setTimeout(function () {
+            state.backGuardPushInTick = false;
+            state.backGuardPushTickTimer = 0;
+        }, 0);
+    }
+
+    function stopBackGuardModalObserver() {
+        if (state.backGuardModalObs) {
+            try { state.backGuardModalObs.disconnect(); } catch (_) { /* 忽略 */ }
+            state.backGuardModalObs = null;
+        }
+        if (state.backGuardHostObs && state.backGuardHostObs.length) {
+            for (const o of state.backGuardHostObs) {
+                try { o.disconnect(); } catch (_) { /* 忽略 */ }
+            }
+            state.backGuardHostObs = [];
+        }
+    }
+
+    function attachHostModalObservers() {
+        if (!win.MutationObserver || !state.open || state.disposed) return;
+        for (const o of state.backGuardHostObs) {
+            try { o.disconnect(); } catch (_) { /* 忽略 */ }
+        }
+        state.backGuardHostObs = [];
+        const onMut = function () {
+            if (!state.open || state.disposed) return;
+            syncBackGuardDepth({ allowPush: true });
+        };
+        for (const id of EXT_MODAL_PERSISTENT_IDS) {
+            const el = doc.getElementById(id);
+            if (!el) continue;
+            const obs = new win.MutationObserver(onMut);
+            if (id === 'yws-dlg-host') obs.observe(el, { childList: true });
+            else obs.observe(el, { attributes: true, attributeFilter: ['class'] });
+            state.backGuardHostObs.push(obs);
+        }
+        const openDlgs = doc.querySelectorAll('dialog');
+        for (const d of openDlgs) {
+            const tag = (d.id || '') + ' ' + (typeof d.className === 'string' ? d.className : '') + ' ' + (d.querySelector('#yw-history-title') ? 'yw' : '');
+            if (!/(?:^|[\s_-])(?:yw|kimi)/i.test(tag)) continue;
+            const obs = new win.MutationObserver(onMut);
+            obs.observe(d, { attributes: true, attributeFilter: ['open'] });
+            state.backGuardHostObs.push(obs);
+        }
+    }
+
+    function startBackGuardModalObserver() {
+        stopBackGuardModalObserver();
+        if (!win.MutationObserver || !doc.body || !state.open || state.disposed) return;
+        attachHostModalObservers();
+        const bodyObs = new win.MutationObserver(function () {
+            if (!state.open || state.disposed) return;
+            attachHostModalObservers();
+            syncBackGuardDepth({ allowPush: true });
+        });
+        bodyObs.observe(doc.body, { childList: true });
+        state.backGuardModalObs = bodyObs;
+    }
+
+    function syncBackGuardDepth(opts) {
+        if (state.disposed || !win || !win.history || typeof win.history.pushState !== 'function') return;
+        const allowPush = !opts || opts.allowPush !== false;
+        const forceSingleTick = !!(opts && opts.ignoreTickLock);
+        const desired = desiredBackDepth();
+        if (state.backGuardUnwinding > 0) return;
+
+        let current = 0;
+        try { current = readBackGuard(win.history.state); } catch (e) { current = 0; }
+        state.backGuardLastDepth = current;
+        if (desired === current) return;
+
+        if (desired > current) {
+            if (!allowPush) return;
+            if (!forceSingleTick && state.backGuardPushInTick) return;
+            const nextDepth = current + 1;
+            try {
+                win.history.pushState(buildGuardState(nextDepth), '');
+                state.backGuardLastDepth = nextDepth;
+                state.backGuardHash = win.location ? win.location.hash : '';
+                markBackGuardPushedThisTick();
+            } catch (err) {
+                try {
+                    win.history.pushState({ __ywccGuard: { sid: state.backGuardSid, depth: nextDepth } }, '');
+                    state.backGuardLastDepth = nextDepth;
+                    state.backGuardHash = win.location ? win.location.hash : '';
+                    markBackGuardPushedThisTick();
+                } catch (_) { /* 忽略受限沙盒 */ }
+            }
+            return;
+        }
+
+        const delta = current - desired;
+        if (delta > 0 && typeof win.history.go === 'function') {
+            state.backGuardUnwinding += 1;
+            clearTimeout(state.backGuardUnwindTimer);
+            /* P0-1：兜底定时器仅负责复位卡死标记并同步深度快照，绝不重发二次 history.go 导致超退离开酒馆。 */
+            state.backGuardUnwindTimer = setTimeout(function () {
+                state.backGuardUnwinding = 0;
+                state.backGuardUnwindTimer = 0;
+                try { state.backGuardLastDepth = readBackGuard(win.history.state); } catch (_) { state.backGuardLastDepth = 0; }
+            }, 1000);
+            try {
+                win.history.go(-delta);
+            } catch (err) {
+                state.backGuardUnwinding = Math.max(0, state.backGuardUnwinding - 1);
+            }
+        }
+    }
+
+    function scheduleBackGuardSync(withDelayedCheck) {
+        if (state.disposed) return;
+        Promise.resolve().then(function () {
+            if (!state.disposed && state.open) syncBackGuardDepth({ allowPush: true });
+        });
+        if (withDelayedCheck) {
+            clearTimeout(state.backGuardSyncTimer);
+            state.backGuardSyncTimer = setTimeout(function () {
+                state.backGuardSyncTimer = 0;
+                if (!state.disposed && state.open) syncBackGuardDepth({ allowPush: true });
+            }, 120);
+        }
+    }
+
+    function closeTopExternalModal() {
+        const inlineAsk = doc.querySelector('#yw_inline_ins_wi, #yw_inline_ins_ask');
+        if (inlineAsk) {
+            const btn = inlineAsk.querySelector('.kimi-ins-ask-x');
+            if (btn) btn.click();
+            else inlineAsk.remove();
+            return true;
+        }
+        const puSheet = doc.querySelector('#ywpu-sheet.ywpu-open');
+        if (puSheet) {
+            const btn = puSheet.querySelector('#ywpu-sheet-close');
+            if (btn) btn.click();
+            else puSheet.classList.remove('ywpu-open');
+            return true;
+        }
+        const puCmp = doc.querySelector('#ywpu-cmp.ywpu-open');
+        if (puCmp) {
+            const btn = puCmp.querySelector('#ywpu-cmp-close');
+            if (btn) btn.click();
+            else puCmp.classList.remove('ywpu-open');
+            return true;
+        }
+        const puPatch = doc.querySelector('#ywpu-patch.ywpu-open');
+        if (puPatch) {
+            const btn = puPatch.querySelector('#ywpu-patch-close');
+            if (btn) btn.click();
+            else puPatch.classList.remove('ywpu-open');
+            return true;
+        }
+        const pu = doc.querySelector('#ywpu-root.ywpu-open');
+        if (pu) {
+            const btn = pu.querySelector('#ywpu-close');
+            if (btn) btn.click();
+            else pu.classList.remove('ywpu-open');
+            return true;
+        }
+        const storeModal = doc.querySelector('#yws-dlg-host .yws-modal');
+        if (storeModal) {
+            const btn = storeModal.querySelector('[data-act="dlg-close"], [data-act="lp-cancel"]');
+            if (btn) btn.click();
+            else storeModal.click();
+            return true;
+        }
+        const schemeOv = doc.getElementById('kimi_scheme_editor');
+        if (schemeOv) {
+            const btn = schemeOv.querySelector('#kimi_scheme_close');
+            if (btn) btn.click();
+            else schemeOv.remove();
+            return true;
+        }
+        const galleryOv = doc.getElementById('yw-full-preview-overlay');
+        if (galleryOv) {
+            galleryOv.click();
+            if (galleryOv.isConnected) galleryOv.remove();
+            return true;
+        }
+        const clineOv = doc.querySelector('.kimi-cline-overlay');
+        if (clineOv) {
+            const btn = clineOv.querySelector('.kimi-cline-close');
+            if (btn) btn.click();
+            else clineOv.remove();
+            return true;
+        }
+        const extDlg = findOpenExtensionDialog();
+        if (extDlg) {
+            if (extDlg.kind === 'history') {
+                const btn = extDlg.dlg.querySelector('.ywh-close');
+                if (btn) btn.click();
+                else { try { extDlg.dlg.close(); } catch (_) { /* 忽略 */ } }
+            } else {
+                const cancelEv = new win.Event('cancel', { cancelable: true });
+                const notPrevented = extDlg.dlg.dispatchEvent(cancelEv);
+                if (notPrevented && extDlg.dlg.open) {
+                    try { extDlg.dlg.close(); } catch (_) { /* 忽略 */ }
+                }
+            }
+            return true;
+        }
+        return false;
+    }
+
+    function handleBackStepFromPopstate() {
+        if (!state.open) return;
+        if (closeTopExternalModal()) {
+            syncBackGuardDepth({ allowPush: true });
+            return;
+        }
+        if (state.radialOverlay) {
+            closeRadialOrbit({ fromPopstate: true });
+            syncBackGuardDepth({ allowPush: true });
+            return;
+        }
+        if (state.page === 'home') {
+            if (isApologyTipsOpen()) {
+                const closeTipBtn = state.root ? state.root.querySelector('#ywcc-apology-tips .ywcc-tips-close') : null;
+                if (closeTipBtn) closeTipBtn.click();
+                else {
+                    const card = state.root.querySelector('#ywcc-apology-tips');
+                    if (card) card.hidden = true;
+                }
+                syncBackGuardDepth({ allowPush: true });
+                return;
+            }
+            if (state.presetSearchOpen) {
+                state.presetSearchOpen = false;
+                state.presetSearch = '';
+                renderHomePresetDirect();
+                syncBackGuardDepth({ allowPush: true });
+                return;
+            }
+            if (state.toolboxEditOpen) {
+                state.toolboxEditOpen = false;
+                renderHomeToolbox();
+                syncBackGuardDepth({ allowPush: true });
+                return;
+            }
+            if (state.presetEditMode) {
+                state.presetEditMode = false;
+                state.renamingTabId = '';
+                renderHomePresetDirect();
+                syncBackGuardDepth({ allowPush: true });
+                return;
+            }
+            if (state.orbitExtraOpen) {
+                state.orbitExtraOpen = false;
+                renderHomeOrbit();
+                syncBackGuardDepth({ allowPush: true });
+                return;
+            }
+            closeInternal(false, { fromPopstate: true });
+            return;
+        }
+        if (state.backGuardDirectEntry) {
+            closeInternal(false, { fromPopstate: true });
+            return;
+        }
+        goBack({ fromPopstate: true });
+        syncBackGuardDepth({ allowPush: true });
+    }
+
+    function onPopState(ev) {
+        if (state.disposed) return;
+        clearTimeout(state.backGuardSyncTimer);
+        state.backGuardSyncTimer = 0;
+        const rawState = ev && 'state' in ev ? ev.state : (win.history && win.history.state);
+        const landedDepth = readBackGuard(rawState);
+        const curHash = win.location ? win.location.hash : '';
+        if (state.backGuardUnwinding > 0) {
+            state.backGuardUnwinding -= 1;
+            state.backGuardLastDepth = landedDepth;
+            state.backGuardHash = curHash;
+            if (state.backGuardUnwinding === 0) {
+                clearTimeout(state.backGuardUnwindTimer);
+                state.backGuardUnwindTimer = 0;
+                syncBackGuardDepth({ allowPush: true });
+            }
+            return;
+        }
+        /* P1-4：宿主链接或代码触发 URL hash 片段跳转时，浏览器会派发 popstate(state=null)；
+           这不是总控台守卫回退，绝不能误关总控台。 */
+        if (state.open && rawState === null && curHash !== state.backGuardHash) {
+            state.backGuardHash = curHash;
+            state.backGuardLastDepth = landedDepth;
+            return;
+        }
+        state.backGuardHash = curHash;
+        const prevDepth = state.backGuardLastDepth;
+        state.backGuardLastDepth = landedDepth;
+        if (!state.open) {
+            if (landedDepth > 0 && win.history && typeof win.history.replaceState === 'function') {
+                try {
+                    win.history.replaceState(buildGuardState(0), '');
+                    state.backGuardLastDepth = 0;
+                } catch (_) { /* 忽略 */ }
+            }
+            return;
+        }
+        if (landedDepth >= prevDepth) {
+            syncBackGuardDepth({ allowPush: false });
+            return;
+        }
+        state.backGuardInPopstate = true;
+        try {
+            handleBackStepFromPopstate();
+        } finally {
+            state.backGuardInPopstate = false;
+        }
+    }
+
+    function open(page, moduleId, opts) {
         if (state.disposed) return;
         buildShell();
         /* 动作不是页面：open('modules','action:x') 只执行一次，不画中间同名按钮、不建详情页。 */
         const action = moduleById(moduleId);
         if (action && action.kind === 'action') {
+            const wasOpenAction = state.open;
+            if (!wasOpenAction) {
+                try {
+                    const hs = win.history ? win.history.state : null;
+                    if (!readBackGuard(hs)) state.backGuardBaseState = hs;
+                } catch (_) { state.backGuardBaseState = null; }
+                state.backGuardHash = win.location ? win.location.hash : '';
+                state.backGuardDirectEntry = true;
+            }
             const openedNow = markOpen();
             const previousPage = state.page;
             const previousModule = state.moduleId;
             navigate('modules', null);
             if (openedNow || previousPage !== 'modules' || previousModule !== null) focusRoot();
-            if (openedNow) emit(true, 'modules', null);
+            if (openedNow) {
+                startBackGuardModalObserver();
+                emit(true, 'modules', null);
+            }
+            syncBackGuardDepth({ allowPush: true });
             runAction(action);
+            scheduleBackGuardSync(true);
             return;
         }
         // 普通入口续上当前页面。只恢复可挂载的模块，避免重新执行一次性动作。
@@ -1215,24 +1663,48 @@ export function createControlCenter(options) {
         const origin = !resume && target.page === 'modules' && target.moduleId
             ? moduleOriginFor(wasOpen, previousPage, previousModule)
             : null;
+        if (!wasOpen) {
+            try {
+                const hs = win.history ? win.history.state : null;
+                if (!readBackGuard(hs)) state.backGuardBaseState = hs;
+            } catch (_) { state.backGuardBaseState = null; }
+            state.backGuardHash = win.location ? win.location.hash : '';
+            state.backGuardDirectEntry = target.page !== 'home';
+        } else if (target.page === 'home') {
+            state.backGuardDirectEntry = false;
+        }
         const openedNow = markOpen();
         /* 先记来源再渲染：updateChrome 在 navigate 内读取 moduleOrigin 决定返回文案。 */
         if (origin) state.moduleOrigin = origin;
         navigate(target.page, target.moduleId);
         const pageChanged = target.page !== previousPage || target.moduleId !== previousModule;
         if (openedNow || pageChanged) focusRoot();
-        if (openedNow) emit(true, target.page, target.moduleId);
+        if (openedNow) {
+            startBackGuardModalObserver();
+            emit(true, target.page, target.moduleId);
+        }
+        syncBackGuardDepth({ allowPush: !(opts && opts.fromPopstate) });
     }
 
-    function closeInternal(silent) {
+    function closeInternal(silent, opts) {
         if (!state.open) return;
         saveScroll();
         releasePage();
+        stopBackGuardModalObserver();
         state.open = false;
         state.pinMode = false;
         state.homeSort = '';
+        state.presetSearchOpen = false;
+        state.presetSearch = '';
+        state.toolboxEditOpen = false;
+        state.presetEditMode = false;
+        state.renamingTabId = '';
+        state.orbitExtraOpen = false;
+        state.backGuardDirectEntry = false;
         if (state.headerHost) state.headerHost.replaceChildren();
         if (state.root) {
+            const tipsCard = state.root.querySelector('#ywcc-apology-tips');
+            if (tipsCard) tipsCard.hidden = true;
             state.root.classList.remove('ywcc-is-open');
             state.root.removeAttribute('role');
             state.root.removeAttribute('aria-modal');
@@ -1243,6 +1715,21 @@ export function createControlCenter(options) {
         state.lastFocus = null;
         if (focus && focus.isConnected && typeof focus.focus === 'function') {
             try { focus.focus({ preventScroll: true }); } catch (err) { /* 忽略 */ }
+        }
+        if (opts && opts.fromDispose) {
+            try {
+                if (win.history && readBackGuard(win.history.state) > 0 && typeof win.history.replaceState === 'function') {
+                    win.history.replaceState(buildGuardState(0), '');
+                }
+            } catch (_) { /* 忽略 */ }
+            state.backGuardLastDepth = 0;
+        } else {
+            /* P1-1：即便本次关闭来自 popstate，若因外部弹窗滞留仍有未清理的残余层级，仍须彻底回退到 depth=0，避免幽灵历史困住用户。 */
+            let rem = 0;
+            try { rem = win.history ? readBackGuard(win.history.state) : 0; } catch (_) { rem = 0; }
+            if (!(opts && opts.fromPopstate) || rem > 0) {
+                syncBackGuardDepth({ allowPush: false });
+            }
         }
         if (!silent) emit(false, state.page, state.moduleId);
     }
@@ -1294,10 +1781,11 @@ export function createControlCenter(options) {
         }
     }
 
-    function goBack() {
+    function goBack(opts) {
+        const navOpts = opts && typeof opts === 'object' && opts.fromPopstate ? { fromPopstate: true } : undefined;
         if (state.page === 'modules' && state.moduleId) {
-            open(state.moduleOrigin === 'modules' ? 'modules' : 'home');
-        } else open('home');
+            open(state.moduleOrigin === 'modules' ? 'modules' : 'home', null, navOpts);
+        } else open('home', null, navOpts);
     }
 
     function updateChrome() {
@@ -2298,7 +2786,7 @@ export function createControlCenter(options) {
             else flash('未能读取该条目正文。');
             return;
         }
-        closeRadialOrbit();
+        closeRadialOrbit({ replace: true });
         const overlay = H('div', 'ywcc-radial-overlay ywcc-editor-overlay');
         overlay.setAttribute('role', 'dialog');
         overlay.setAttribute('aria-label', '编辑正文：' + title);
@@ -2406,12 +2894,13 @@ export function createControlCenter(options) {
         overlay.appendChild(card);
         state.panel.appendChild(overlay);
         state.radialOverlay = overlay;
+        syncBackGuardDepth({ allowPush: true });
         try { (card.querySelector('.ywcc-pdir-search-input') || closeBtn).focus({ preventScroll: true }); } catch (e) {}
     }
 
     function openTalkFloorsModal() {
         if (!state.panel || typeof deps.getPresetCatalog !== 'function') return;
-        closeRadialOrbit();
+        closeRadialOrbit({ replace: true });
         const overlay = H('div', 'ywcc-radial-overlay ywcc-editor-overlay');
         overlay.setAttribute('role', 'dialog');
         overlay.setAttribute('aria-label', '按楼层管理本体讨论');
@@ -2464,6 +2953,7 @@ export function createControlCenter(options) {
         overlay.appendChild(card);
         state.panel.appendChild(overlay);
         state.radialOverlay = overlay;
+        syncBackGuardDepth({ allowPush: true });
         try { (card.querySelector('.ywcc-pdir-search-input') || closeBtn).focus({ preventScroll: true }); } catch (e) {}
     }
 
@@ -2554,11 +3044,13 @@ export function createControlCenter(options) {
         }).join(';');
     }
 
-    function closeRadialOrbit() {
+    function closeRadialOrbit(opts) {
         if (!state.radialOverlay) return;
         const el = state.radialOverlay;
         state.radialOverlay = null;
         if (el.parentNode) el.parentNode.removeChild(el);
+        const skipHistory = !!(opts && typeof opts === 'object' && (opts.replace || opts.fromPopstate));
+        if (!skipHistory && state.open) syncBackGuardDepth({ allowPush: false });
     }
 
     function openRadialOrbit(hubKey) {
@@ -2566,7 +3058,7 @@ export function createControlCenter(options) {
         const hubs = getOrbitGroupsSafe();
         const hub = hubs.find(function (h) { return h.key === hubKey; });
         if (!hub) return;
-        closeRadialOrbit();
+        closeRadialOrbit({ replace: true });
 
         const overlay = H('div', 'ywcc-radial-overlay');
         overlay.setAttribute('role', 'dialog');
@@ -2765,6 +3257,7 @@ export function createControlCenter(options) {
         overlay.appendChild(card);
         state.panel.appendChild(overlay);
         state.radialOverlay = overlay;
+        syncBackGuardDepth({ allowPush: true });
         try { (card.querySelector('.ywcc-pdir-search-input') || closeBtn).focus({ preventScroll: true }); } catch (e) {}
         if (radialStage && radialSats.length) {
             const layoutRadial = function () {
@@ -3711,7 +4204,7 @@ export function createControlCenter(options) {
 
     function openCustomItemsPickerModal(tabId, tabLabel, customItems) {
         if (!state.panel) return;
-        closeRadialOrbit();
+        closeRadialOrbit({ replace: true });
         const overlay = H('div', 'ywcc-radial-overlay ywcc-editor-overlay');
         overlay.setAttribute('role', 'dialog');
         overlay.setAttribute('aria-label', '追加预设条目到 ' + tabLabel);
@@ -3784,6 +4277,7 @@ export function createControlCenter(options) {
         overlay.appendChild(card);
         state.panel.appendChild(overlay);
         state.radialOverlay = overlay;
+        syncBackGuardDepth({ allowPush: true });
         try { (card.querySelector('.ywcc-pdir-search-input') || closeBtn).focus({ preventScroll: true }); } catch (e) {}
     }
 
@@ -4360,6 +4854,7 @@ export function createControlCenter(options) {
         const setOpen = open => {
             card.hidden = !open;
             trigger.setAttribute('aria-expanded', String(open));
+            if (state.open) syncBackGuardDepth({ allowPush: open });
         };
         trigger.addEventListener('click', () => setOpen(card.hidden));
         close.addEventListener('click', () => {
@@ -4434,6 +4929,7 @@ export function createControlCenter(options) {
             state.orbitExtraOpen = !state.orbitExtraOpen;
             state.orbitSig = '';
             renderHomeOrbit();
+            syncBackGuardDepth({ allowPush: state.orbitExtraOpen });
         });
         const orbitSec = makeCollapsibleBox('orbit', '常用快切', '', { ico: 'orbit', beforeChev: orbitPlusBtn });
         const orbitHost = H('div', 'ywcc-orbit-host');
@@ -4455,6 +4951,7 @@ export function createControlCenter(options) {
             }
             state.toolboxEditOpen = !state.toolboxEditOpen;
             renderHomeToolbox();
+            syncBackGuardDepth({ allowPush: state.toolboxEditOpen });
         });
         const tboxActs = H('div', 'ywcc-pdir-head-acts');
         const allModBtn = H('button', 'ywcc-box-link', '搜索');
@@ -4483,6 +4980,7 @@ export function createControlCenter(options) {
             state.renamingTabId = '';
             state.presetCatSig = '';
             renderHomePresetDirect();
+            syncBackGuardDepth({ allowPush: state.presetEditMode });
         });
         const pdirSearchBtn = H('button', 'ywcc-box-link ywcc-pdir-search-btn');
         pdirSearchBtn.type = 'button';
@@ -4492,6 +4990,7 @@ export function createControlCenter(options) {
             if (!state.presetSearchOpen) state.presetSearch = '';
             state.presetCatSig = '';
             renderHomePresetDirect();
+            syncBackGuardDepth({ allowPush: state.presetSearchOpen });
         });
         pdirExtra.append(pdirEditBtn, pdirSearchBtn);
 
@@ -5511,7 +6010,7 @@ export function createControlCenter(options) {
 
     function dispose() {
         if (state.disposed) return;
-        closeInternal(true);
+        closeInternal(true, { fromDispose: true });
         state.settingsMounts.forEach(function (entry) {
             try { entry.cleanup(); } catch (err) { /* 忽略 */ }
         });
@@ -5523,6 +6022,11 @@ export function createControlCenter(options) {
         clearTimeout(state.themeTimer);
         clearTimeout(state.toastTimer);
         clearTimeout(state.focusTimer);
+        clearTimeout(state.backGuardUnwindTimer);
+        clearTimeout(state.backGuardSyncTimer);
+        clearTimeout(state.backGuardPushTickTimer);
+        state.backGuardPushInTick = false;
+        stopBackGuardModalObserver();
         if (state.vv) {
             try {
                 state.vv.removeEventListener('resize', onViewportChange);
@@ -5534,6 +6038,7 @@ export function createControlCenter(options) {
             win.removeEventListener('resize', onViewportChange);
             win.removeEventListener('orientationchange', onViewportChange);
             if (state.escCleanup) { state.escCleanup(); state.escCleanup = null; }
+            if (state.backGuardCleanup) { state.backGuardCleanup(); state.backGuardCleanup = null; }
             win.removeEventListener('pointermove', onDragMove, true);
             win.removeEventListener('pointerup', onDragEnd, true);
             win.removeEventListener('pointercancel', onDragEnd, true);
