@@ -1,4 +1,5 @@
 import { rootThemeChanged } from './theme-watch.js?b=1.46.660';
+import { readStyleTags, replaceStyleTags, normalizeStyleTag, ORIGINAL_FIXED_TAGS, ORIGINAL_TAGS } from './preset-style-tags.js?b=v1.46.716';
 /* ==========================================================================
    余小温主控 · 统一总控台
    - 只负责外壳与页面切换；模块状态、预设、角色设置全部由主模块提供。
@@ -6,7 +7,7 @@ import { rootThemeChanged } from './theme-watch.js?b=1.46.660';
    - 不写业务数据；只通过 getSettings/saveSettings 保存 controlCenter.favorites/recent。
    ========================================================================== */
 
-export const CONTROL_CENTER_VERSION = '2.5.25';
+export const CONTROL_CENTER_VERSION = '2.5.28';
 export const PANEL_SELECTOR = '#ywcc-root .ywcc-panel';
 
 const ROOT_ID = 'ywcc-root';
@@ -278,7 +279,6 @@ export function createControlCenter(options) {
         homeFavSig: '',
         orbitSig: '',
         orbitExtraOpen: false,
-        toolboxExpanded: false,
         toolboxCompactLimit: 4,
         toolboxEditOpen: false,
         presetEditMode: false,
@@ -565,6 +565,33 @@ export function createControlCenter(options) {
             return saved.filter(function (x) { return typeof x === 'string' && x.trim(); });
         }
         return ORBIT_ORDER.slice();
+    }
+
+    function getOrbitMoreExpanded() {
+        return !!ccPref('orbitMoreExpanded', false);
+    }
+
+    function setOrbitMoreExpanded(expanded) {
+        setCcPref('orbitMoreExpanded', !!expanded);
+    }
+
+    function getOrbitCompactLimit() {
+        const raw = Number(ccPref('orbitCompactLimit', 4));
+        if (!Number.isFinite(raw) || raw < 1) return 4;
+        return Math.max(1, Math.min(24, Math.floor(raw)));
+    }
+
+    function setOrbitCompactLimit(limit) {
+        const n = Math.max(1, Math.min(24, Math.floor(Number(limit) || 4)));
+        setCcPref('orbitCompactLimit', n);
+    }
+
+    function getToolboxExpanded() {
+        return !!ccPref('toolboxExpanded', false);
+    }
+
+    function setToolboxExpanded(expanded) {
+        setCcPref('toolboxExpanded', !!expanded);
     }
 
     function getToolboxOrder() {
@@ -2795,13 +2822,350 @@ export function createControlCenter(options) {
         return splitLabelIcon(raw).text;
     }
 
-    function openPromptEditorModal(title, ids) {
+    function openStyleTagsModal(title, item, ids) {
+        if (!state.panel || !item) return false;
+        const parsed = readStyleTags(item.content);
+        if (!parsed) return false;
+        closeRadialOrbit({ replace: true });
+
+        const uniqueTags = function (arr) {
+            const seen = new Set();
+            const out = [];
+            for (let i = 0; i < arr.length; i++) {
+                const v = arr[i];
+                if (!v || seen.has(v)) continue;
+                seen.add(v);
+                out.push(v);
+            }
+            return out;
+        };
+
+        const overlay = H('div', 'ywcc-radial-overlay ywcc-editor-overlay');
+        overlay.setAttribute('role', 'dialog');
+        overlay.setAttribute('aria-label', '文风TAG');
+
+        const card = H('div', 'ywcc-radial-card ywcc-editor-card ywcc-stags-card');
+        const head = H('div', 'ywcc-radial-head');
+        const titleWrap = H('div', 'ywcc-radial-title-wrap');
+        const icoBox = H('span', 'ywcc-radial-ico');
+        icoBox.style.color = 'var(--ywcc-flame-ink)';
+        icoBox.style.background = 'var(--ywcc-flame-soft)';
+        icoBox.appendChild(icon('feather'));
+        const titleCol = H('div', 'ywcc-radial-title-col');
+        titleCol.append(
+            H('strong', 'ywcc-radial-title', '文风TAG'),
+            H('span', 'ywcc-radial-sub', '点选底色 · 拖 ⠿ 调序 · 自动保存')
+        );
+        titleWrap.append(icoBox, titleCol);
+
+        const headActs = H('div', 'ywcc-stags-head-acts');
+        const rawBtn = H('button', 'ywcc-radial-act ywcc-stags-raw-btn', '编辑原文');
+        rawBtn.type = 'button';
+        const closeBtn = iconButton('close', '关闭文风TAG', 'ywcc-radial-close');
+        headActs.append(rawBtn, closeBtn);
+        head.append(titleWrap, headActs);
+        card.appendChild(head);
+
+        const fixedSec = H('div', 'ywcc-stags-sec');
+        fixedSec.appendChild(H('div', 'ywcc-stags-sec-title', '固定底色'));
+        const fixedList = H('div', 'ywcc-stags-chips ywcc-stags-fixed');
+        fixedSec.appendChild(fixedList);
+        card.appendChild(fixedSec);
+
+        const poolSec = H('div', 'ywcc-stags-sec');
+        poolSec.appendChild(H('div', 'ywcc-stags-sec-title', '灵感 TAG 池'));
+        const filter = H('input', 'ywcc-stags-input');
+        filter.type = 'search';
+        filter.placeholder = '查找 TAG';
+        filter.setAttribute('aria-label', '查找 TAG');
+        const poolList = H('div', 'ywcc-stags-chips ywcc-stags-pool');
+        poolSec.append(filter, poolList);
+        card.appendChild(poolSec);
+
+        const form = H('form', 'ywcc-stags-form');
+        const addInput = H('input', 'ywcc-stags-input');
+        addInput.type = 'search';
+        addInput.placeholder = '新增 TAG（不带 # 或空格）';
+        addInput.setAttribute('aria-label', '新增 TAG');
+        const addBtn = H('button', 'ywcc-wc-save ywcc-stags-add-btn', '添加');
+        addBtn.type = 'submit';
+        form.append(addInput, addBtn);
+        card.appendChild(form);
+
+        const foot = H('div', 'ywcc-stags-foot');
+        const statusEl = H('span', 'ywcc-stags-status', '');
+        statusEl.setAttribute('role', 'status');
+        const retryBtn = H('button', 'ywcc-radial-act', '重试保存');
+        retryBtn.type = 'button';
+        retryBtn.hidden = true;
+        foot.append(statusEl, retryBtn);
+        card.appendChild(foot);
+
+        const fixed = new Set(parsed.fixed);
+        const pool = new Set(parsed.pool);
+        const remembered = typeof deps.getStyleTagOrder === 'function' ? deps.getStyleTagOrder(item.id) : null;
+        let order = Array.isArray(remembered)
+            ? uniqueTags(remembered.filter(function (tag) { return tag && normalizeStyleTag(tag) === tag; }))
+            : [];
+        const selectedOrder = function () { return order.filter(function (tag) { return fixed.has(tag); }); };
+        if (selectedOrder().join('\n') !== parsed.fixed.join('\n')) order = parsed.fixed.slice();
+
+        const choices = new Map();
+        let saved = parsed.content;
+        let saving = false;
+        let blocked = false;
+        let closed = false;
+        let drag = null;
+
+        function setStatus(message, retryable) {
+            statusEl.textContent = message || '';
+            retryBtn.hidden = !retryable;
+        }
+
+        async function flush() {
+            if (saving || closed || blocked) return;
+            if (typeof deps.savePromptItem !== 'function') {
+                setStatus('保存失败：未连接保存接口', false);
+                return;
+            }
+            saving = true;
+            closeBtn.disabled = true;
+            rawBtn.disabled = true;
+            try {
+                while (!closed) {
+                    const nextOrder = order.slice();
+                    const additions = [];
+                    pool.forEach(function (t) { if (parsed.pool.indexOf(t) < 0) additions.push(t); });
+                    const removals = parsed.pool.filter(function (t) { return !pool.has(t); });
+                    const next = replaceStyleTags(parsed, selectedOrder(), additions, removals);
+                    if (next === saved) break;
+                    setStatus('保存中…', false);
+                    const res = await deps.savePromptItem(item.id, next, saved);
+                    if (!res || res.ok !== true) {
+                        const msg = (res && res.message) || '酒馆没有确认保存';
+                        if (/变化|冲突|已切换|重新打开|mismatch|conflict/i.test(msg)) {
+                            blocked = true;
+                            setStatus('当前预设或条目已变化，请关闭后重新打开核对。', false);
+                            return;
+                        }
+                        throw new Error(msg);
+                    }
+                    saved = next;
+                    item.content = next;
+                    item.expectedContent = next;
+                    try { deps.setStyleTagOrder?.(item.id, nextOrder); } catch (e) {}
+                    if (!closed) setStatus('已保存', false);
+                }
+            } catch (err) {
+                if (!closed) setStatus('保存失败：' + (messageOf(err) || '请重试'), true);
+            } finally {
+                saving = false;
+                closeBtn.disabled = false;
+                rawBtn.disabled = false;
+            }
+        }
+
+        function moveFixed(tag, target, shouldFocus) {
+            if (blocked || !target || tag === target || !fixed.has(tag) || !fixed.has(target)) return;
+            const current = selectedOrder();
+            const index = current.indexOf(target);
+            const fromIdx = current.indexOf(tag);
+            if (index < 0 || fromIdx < 0) return;
+            current.splice(fromIdx, 1);
+            current.splice(index, 0, tag);
+            let k = 0;
+            order = order.map(function (entry) { return fixed.has(entry) ? current[k++] : entry; });
+            renderFixed();
+            if (shouldFocus && fixedList.children[index] && fixedList.children[index].firstElementChild) {
+                try { fixedList.children[index].firstElementChild.focus({ preventScroll: true }); } catch (e) {}
+            }
+            void flush();
+        }
+
+        function renderFixed() {
+            fixedList.replaceChildren();
+            const list = selectedOrder();
+            for (let i = 0; i < list.length; i++) {
+                const tag = list[i];
+                const itemEl = H('div', 'ywcc-stags-fixed-item');
+                itemEl.dataset.styleFixed = tag;
+                const handle = H('button', 'ywcc-stags-handle', '⠿');
+                handle.type = 'button';
+                handle.title = '拖动排序，也可用方向键';
+                handle.setAttribute('aria-label', '移动固定底色 ' + tag);
+                handle.addEventListener('pointerdown', function (ev) {
+                    if (blocked || drag || ev.button !== 0) return;
+                    try { handle.setPointerCapture(ev.pointerId); } catch (e) {}
+                    drag = { tag: tag, id: ev.pointerId, x: ev.clientX, y: ev.clientY, target: null };
+                });
+                handle.addEventListener('keydown', function (ev) {
+                    const delta = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[ev.key];
+                    if (!delta) return;
+                    ev.preventDefault();
+                    const cur = selectedOrder();
+                    moveFixed(tag, cur[cur.indexOf(tag) + delta], true);
+                });
+                const chip = H('button', 'ywcc-stags-chip is-fixed', '#' + tag + ' ×');
+                chip.type = 'button';
+                chip.setAttribute('aria-label', '移除固定底色 ' + tag);
+                chip.setAttribute('aria-pressed', 'true');
+                chip.addEventListener('click', function () {
+                    toggleTag(tag);
+                    try { choices.get(tag)?.chip?.focus({ preventScroll: true }); } catch (e) {}
+                });
+                itemEl.append(handle, chip);
+                fixedList.appendChild(itemEl);
+            }
+            if (!fixed.size) {
+                fixedList.appendChild(H('span', 'ywcc-stags-empty', '未选固定底色'));
+            }
+        }
+
+        fixedList.addEventListener('pointermove', function (ev) {
+            if (!drag || drag.id !== ev.pointerId) return;
+            if (Math.hypot(ev.clientX - drag.x, ev.clientY - drag.y) < 5 && !drag.target) return;
+            const hit = doc.elementFromPoint(ev.clientX, ev.clientY)?.closest?.('[data-style-fixed]');
+            const target = hit && fixedList.contains(hit) && hit.dataset.styleFixed !== drag.tag ? hit : null;
+            if (target === drag.target) return;
+            drag.target?.classList.remove('is-drop');
+            target?.classList.add('is-drop');
+            drag.target = target;
+        });
+        const endDrag = function (ev) {
+            if (!drag || drag.id !== ev.pointerId) return;
+            const cur = drag;
+            drag = null;
+            cur.target?.classList.remove('is-drop');
+            if (ev.type === 'pointerup' && cur.target) {
+                moveFixed(cur.tag, cur.target.dataset.styleFixed, true);
+            }
+        };
+        ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(function (type) {
+            fixedList.addEventListener(type, endDrag);
+        });
+
+        function toggleTag(tag) {
+            if (blocked) return;
+            if (fixed.has(tag)) fixed.delete(tag);
+            else {
+                fixed.add(tag);
+                if (order.indexOf(tag) < 0) order.push(tag);
+            }
+            const rec = choices.get(tag);
+            if (rec && rec.chip) {
+                const on = fixed.has(tag);
+                rec.chip.setAttribute('aria-pressed', String(on));
+                rec.chip.classList.toggle('is-on', on);
+            }
+            renderFixed();
+            void flush();
+        }
+
+        function addChoice(tag) {
+            const optEl = H('div', 'ywcc-stags-option');
+            const on = fixed.has(tag);
+            const chip = H('button', 'ywcc-stags-chip' + (on ? ' is-on' : ''), '#' + tag);
+            chip.type = 'button';
+            chip.setAttribute('aria-pressed', String(on));
+            chip.addEventListener('click', function () { toggleTag(tag); });
+            optEl.appendChild(chip);
+            if (pool.has(tag) && !ORIGINAL_TAGS.has(tag)) {
+                const rm = H('button', 'ywcc-stags-remove', '×');
+                rm.type = 'button';
+                rm.title = '删除自定义 TAG';
+                rm.setAttribute('aria-label', '删除自定义 TAG ' + tag);
+                rm.addEventListener('click', function () {
+                    if (blocked) return;
+                    fixed.delete(tag);
+                    pool.delete(tag);
+                    order = order.filter(function (entry) { return entry !== tag; });
+                    choices.delete(tag);
+                    optEl.remove();
+                    renderFixed();
+                    void flush();
+                });
+                optEl.appendChild(rm);
+            }
+            choices.set(tag, { item: optEl, chip: chip });
+            poolList.appendChild(optEl);
+        }
+
+        const allTags = uniqueTags([].concat(parsed.fixed, ORIGINAL_FIXED_TAGS, parsed.pool));
+        for (let i = 0; i < allTags.length; i++) addChoice(allTags[i]);
+        renderFixed();
+
+        function applyFilter() {
+            const query = filter.value.trim().replace(/^#/, '').toLocaleLowerCase();
+            choices.forEach(function (rec, tag) {
+                rec.item.hidden = query ? tag.toLocaleLowerCase().indexOf(query) < 0 : false;
+            });
+        }
+        filter.addEventListener('input', applyFilter);
+
+        form.addEventListener('submit', function (ev) {
+            ev.preventDefault();
+            if (blocked) return;
+            const tag = normalizeStyleTag(addInput.value);
+            if (!tag) {
+                setStatus('请输入一个不带空格或分隔符的 TAG。', !retryBtn.hidden);
+                return;
+            }
+            if (pool.has(tag)) {
+                setStatus('TAG 池里已有这一项。', !retryBtn.hidden);
+                return;
+            }
+            pool.add(tag);
+            const prevRec = choices.get(tag);
+            if (prevRec && prevRec.item) prevRec.item.remove();
+            addChoice(tag);
+            addInput.value = '';
+            filter.value = '';
+            applyFilter();
+            try { choices.get(tag)?.item?.scrollIntoView?.({ block: 'nearest' }); } catch (e) {}
+            void flush();
+        });
+
+        retryBtn.addEventListener('click', function () { void flush(); });
+
+        const tryClose = function () {
+            if (saving) {
+                setStatus('正在保存，请稍候…', false);
+                return;
+            }
+            closeRadialOrbit();
+        };
+        overlay.addEventListener('click', function (ev) {
+            if (ev.target === overlay) tryClose();
+        });
+        closeBtn.addEventListener('click', tryClose);
+        rawBtn.addEventListener('click', function () {
+            if (saving) {
+                setStatus('正在保存，请稍候…', false);
+                return;
+            }
+            openPromptEditorModal(title, ids, { forceRaw: true });
+        });
+        overlay.__ywccOnClose = function () { closed = true; };
+
+        overlay.appendChild(card);
+        state.panel.appendChild(overlay);
+        state.radialOverlay = overlay;
+        syncBackGuardDepth({ allowPush: true });
+        try { filter.focus({ preventScroll: true }); } catch (e) {}
+        return true;
+    }
+
+    function openPromptEditorModal(title, ids, opts) {
         if (!state.panel) return;
         const list = typeof deps.readPromptItems === 'function' ? deps.readPromptItems(ids) : [];
         if (!list.length) {
             if (typeof deps.openOrbitEditor === 'function') deps.openOrbitEditor(title, ids);
             else flash('未能读取该条目正文。');
             return;
+        }
+        const canStyleTags = list.length === 1 && !!readStyleTags(list[0].content);
+        if (!opts?.forceRaw && canStyleTags) {
+            if (openStyleTagsModal(title, list[0], ids)) return;
         }
         closeRadialOrbit({ replace: true });
         const overlay = H('div', 'ywcc-radial-overlay ywcc-editor-overlay');
@@ -2822,9 +3186,24 @@ export function createControlCenter(options) {
         titleCol.append(H('strong', 'ywcc-radial-title', title));
         if (list.length > 1) titleCol.append(H('span', 'ywcc-radial-sub', '共 ' + list.length + ' 条'));
         titleWrap.append(icoBox, titleCol);
+        const headActs = H('div', 'ywcc-stags-head-acts');
         const closeBtn = iconButton('close', '关闭正文编辑', 'ywcc-radial-close');
         closeBtn.addEventListener('click', closeRadialOrbit);
-        head.append(titleWrap, closeBtn);
+        if (canStyleTags) {
+            const tagsBtn = H('button', 'ywcc-radial-act ywcc-stags-raw-btn', '文风TAG');
+            tagsBtn.type = 'button';
+            tagsBtn.addEventListener('click', function () {
+                if (area.value !== list[0].content) {
+                    flash('正文有未保存改动，请先保存后再切回文风TAG');
+                    return;
+                }
+                openStyleTagsModal(title, list[0], ids);
+            });
+            headActs.append(tagsBtn, closeBtn);
+        } else {
+            headActs.appendChild(closeBtn);
+        }
+        head.append(titleWrap, headActs);
         card.appendChild(head);
 
         let curIdx = 0;
@@ -3055,7 +3434,7 @@ export function createControlCenter(options) {
     }
 
     function orbitSignatureOf(hubs, topIds) {
-        return (state.orbitExtraOpen ? '1' : '0') + '|' + topIds.join(',') + '|' + getOrbitOrder().join(',') + '|' + hubs.map(function (h) {
+        return (state.orbitExtraOpen ? '1' : '0') + '|' + (getOrbitMoreExpanded() ? '1' : '0') + '|' + getOrbitCompactLimit() + '|' + topIds.join(',') + '|' + getOrbitOrder().join(',') + '|' + hubs.map(function (h) {
             const sIco = h.activeScheme ? ((h.activeScheme.icon || '') + ':' + (h.activeScheme.iconData || '').slice(0, 24)) : '';
             return h.key + ':' + h.activeValue + ':' + h.activeLabel + ':' + sIco + ':' + (h.isScheme ? (h.schemes || []).length : (h.options || []).length);
         }).join(';');
@@ -3066,6 +3445,9 @@ export function createControlCenter(options) {
         const el = state.radialOverlay;
         state.radialOverlay = null;
         if (el.parentNode) el.parentNode.removeChild(el);
+        if (typeof el.__ywccOnClose === 'function') {
+            try { el.__ywccOnClose(); } catch (e) {}
+        }
         const skipHistory = !!(opts && typeof opts === 'object' && (opts.replace || opts.fromPopstate));
         if (!skipHistory && state.open) syncBackGuardDepth({ allowPush: false });
     }
@@ -3377,27 +3759,220 @@ export function createControlCenter(options) {
 
         if (state.orbitExtraOpen) {
             const bar = H('div', 'ywcc-edit-toolbar');
-            bar.appendChild(H('span', 'ywcc-edit-hint', '按住 ⋮⋮ 拖动调位置 · 点 ★ 收藏置顶'));
+            bar.appendChild(H('span', 'ywcc-edit-hint', '按住 ⋮⋮ 拖动调序 · 拖虚线设默认显示数 · 点 ★ 收藏'));
             const rst = H('button', 'ywcc-edit-mini-btn', '恢复默认');
             rst.type = 'button';
             rst.addEventListener('click', function () {
                 setCcPref('orbitTopVer', 2);
                 setCcPref('orbitTop', DEFAULT_ORBIT_TOP.slice());
                 setCcPref('orbitOrder', ORBIT_ORDER.slice());
+                setOrbitCompactLimit(4);
+                setOrbitMoreExpanded(false);
                 state.orbitSig = '';
                 renderHomeOrbit();
-                flash('常用快切已恢复默认排序');
+                flash('常用快切已恢复默认排序与显示数');
             });
             bar.appendChild(rst);
             host.appendChild(bar);
         }
 
         if (topHubs.length) {
+            const compactLimit = getOrbitCompactLimit();
+            const orbitExpanded = getOrbitMoreExpanded();
+            const canFoldTop = !state.orbitExtraOpen && topHubs.length > compactLimit;
+            const shownTop = (canFoldTop && !orbitExpanded) ? topHubs.slice(0, compactLimit) : topHubs;
             const topGrid = H('div', 'ywcc-orbit-grid');
-            topHubs.forEach(function (hub) {
-                topGrid.appendChild(buildOrbitTile(hub, true, state.orbitExtraOpen));
+            const topItemEls = [];
+            shownTop.forEach(function (hub) {
+                const el = buildOrbitTile(hub, true, state.orbitExtraOpen);
+                topItemEls.push(el);
+                topGrid.appendChild(el);
             });
             host.appendChild(topGrid);
+
+            if (state.orbitExtraOpen && topHubs.length > 1) {
+                const totalTop = topHubs.length;
+                let curLimit = Math.max(1, Math.min(compactLimit, totalTop));
+
+                const foldLine = H('div', 'ywcc-orbit-fold-line');
+                foldLine.dataset.ywccOrbitFoldLimit = String(curLimit);
+                const dashL = H('span', 'ywcc-orbit-fold-dash');
+                const pill = H('div', 'ywcc-orbit-fold-pill');
+                const decBtn = H('button', 'ywcc-orbit-fold-step', '−');
+                decBtn.type = 'button';
+                decBtn.dataset.ywccNodrag = '1';
+                decBtn.title = '减少默认显示数量';
+                decBtn.setAttribute('aria-label', '减少默认显示数量');
+                const gripBtn = H('button', 'ywcc-orbit-fold-grip');
+                gripBtn.type = 'button';
+                gripBtn.title = '拖动此虚线调整收起时默认显示的快切数量（支持方向键）';
+                const gripLbl = H('span', 'ywcc-orbit-fold-lbl', '');
+                gripBtn.append(H('span', 'ywcc-orbit-fold-dots', '⠿'), gripLbl);
+                const incBtn = H('button', 'ywcc-orbit-fold-step', '+');
+                incBtn.type = 'button';
+                incBtn.dataset.ywccNodrag = '1';
+                incBtn.title = '增加默认显示数量';
+                incBtn.setAttribute('aria-label', '增加默认显示数量');
+                pill.append(decBtn, gripBtn, incBtn);
+                const dashR = H('span', 'ywcc-orbit-fold-dash');
+                foldLine.append(dashL, pill, dashR);
+
+                const applyFoldVisual = function (n) {
+                    const clamped = Math.max(1, Math.min(totalTop, n));
+                    curLimit = clamped;
+                    foldLine.dataset.ywccOrbitFoldLimit = String(clamped);
+                    topGrid.insertBefore(foldLine, topItemEls[clamped] || null);
+                    topItemEls.forEach(function (el, idx) {
+                        el.classList.toggle('is-below-fold', idx >= clamped);
+                    });
+                    const isAll = clamped >= totalTop;
+                    gripLbl.textContent = isAll
+                        ? ('默认全显(' + totalTop + ') · 上拖折叠')
+                        : ('默认显示前 ' + clamped + ' 个 · 拖动调线');
+                    gripBtn.setAttribute('aria-label', isAll
+                        ? ('当前默认全部显示 ' + totalTop + ' 个常用快切，拖动或按方向键可调整')
+                        : ('当前收起时默认显示前 ' + clamped + ' 个常用快切，拖动或按方向键可调整'));
+                    decBtn.disabled = clamped <= 1;
+                    incBtn.disabled = clamped >= totalTop;
+                };
+
+                const commitLimit = function (next) {
+                    const clamped = Math.max(1, Math.min(totalTop, next));
+                    const prevSaved = getOrbitCompactLimit();
+                    applyFoldVisual(clamped);
+                    setOrbitCompactLimit(clamped);
+                    if (clamped < totalTop) setOrbitMoreExpanded(false);
+                    state.orbitSig = orbitSignatureOf(hubs, topIds);
+                    if (clamped !== prevSaved) {
+                        flash(clamped >= totalTop
+                            ? ('已设为默认全部显示（' + totalTop + ' 个）')
+                            : ('收起时默认显示前 ' + clamped + ' 个快切'));
+                    }
+                };
+
+                decBtn.addEventListener('click', function (ev) {
+                    ev.stopPropagation();
+                    commitLimit(curLimit - 1);
+                });
+                incBtn.addEventListener('click', function (ev) {
+                    ev.stopPropagation();
+                    commitLimit(curLimit + 1);
+                });
+                gripBtn.addEventListener('keydown', function (ev) {
+                    if (ev.key === 'ArrowUp' || ev.key === 'ArrowLeft') {
+                        ev.preventDefault();
+                        commitLimit(curLimit - 1);
+                    } else if (ev.key === 'ArrowDown' || ev.key === 'ArrowRight') {
+                        ev.preventDefault();
+                        commitLimit(curLimit + 1);
+                    }
+                });
+
+                const startLineDrag = function (ev) {
+                    if (ev.button !== undefined && ev.button !== 0) return;
+                    if (ev.target && ev.target.closest && ev.target.closest('.ywcc-orbit-fold-step')) return;
+                    ev.preventDefault();
+                    ev.stopPropagation();
+
+                    const startLimit = curLimit;
+                    const lineRect = foldLine.getBoundingClientRect();
+                    const lineSpace = Math.max(0, lineRect.height + 6);
+                    // Normalize item rects as if the divider had zero height so dragging never jitters.
+                    const normItems = topItemEls.map(function (el, idx) {
+                        const r = el.getBoundingClientRect();
+                        const shiftY = idx >= startLimit ? lineSpace : 0;
+                        return {
+                            idx: idx,
+                            left: r.left,
+                            right: r.right,
+                            top: r.top - shiftY,
+                            bottom: r.bottom - shiftY,
+                            midX: (r.left + r.right) / 2,
+                            midY: (r.top + r.bottom) / 2 - shiftY
+                        };
+                    });
+                    const rows = [];
+                    normItems.forEach(function (it) {
+                        const last = rows[rows.length - 1];
+                        if (last && Math.abs(it.top - last.top) <= 14) {
+                            last.items.push(it);
+                            last.top = Math.min(last.top, it.top);
+                            last.bottom = Math.max(last.bottom, it.bottom);
+                            last.midY = (last.top + last.bottom) / 2;
+                            last.endCount = it.idx + 1;
+                        } else {
+                            rows.push({
+                                top: it.top,
+                                bottom: it.bottom,
+                                midY: it.midY,
+                                startIdx: it.idx,
+                                endCount: it.idx + 1,
+                                items: [it]
+                            });
+                        }
+                    });
+
+                    const computeTarget = function (clientX, clientY) {
+                        if (rows.length === 1) {
+                            // Wide single-row layout: horizontal drag picks exact cutoff 1..N
+                            const row = rows[0];
+                            let count = 1;
+                            for (let i = 0; i < row.items.length; i++) {
+                                if (clientX >= row.items[i].midX) count = i + 1;
+                            }
+                            return Math.max(1, Math.min(totalTop, count));
+                        }
+                        // Multi-row layout: dragging across rows snaps cleanly to row boundaries (e.g. 2, 4, 6)
+                        if (clientY < rows[0].top + 6) {
+                            // Dragged to very top edge: allow 1 if pointer is clearly on first item, else first row end
+                            return (rows[0].items.length > 1 && clientX < rows[0].items[0].right) ? 1 : rows[0].endCount;
+                        }
+                        for (let r = 0; r < rows.length - 1; r++) {
+                            if (clientY < rows[r + 1].midY) {
+                                return rows[r].endCount;
+                            }
+                        }
+                        return totalTop;
+                    };
+
+                    foldLine.classList.add('is-dragging');
+                    const onMove = function (mv) {
+                        mv.preventDefault();
+                        const next = computeTarget(mv.clientX, mv.clientY);
+                        if (next !== curLimit) applyFoldVisual(next);
+                    };
+                    const finish = function (commit) {
+                        win.removeEventListener('pointermove', onMove, true);
+                        win.removeEventListener('pointerup', onUp, true);
+                        win.removeEventListener('pointercancel', onCancel, true);
+                        foldLine.classList.remove('is-dragging');
+                        if (commit) commitLimit(curLimit);
+                        else applyFoldVisual(startLimit);
+                    };
+                    const onUp = function () { finish(true); };
+                    const onCancel = function () { finish(false); };
+                    win.addEventListener('pointermove', onMove, true);
+                    win.addEventListener('pointerup', onUp, true);
+                    win.addEventListener('pointercancel', onCancel, true);
+                };
+                foldLine.addEventListener('pointerdown', startLineDrag);
+                applyFoldVisual(curLimit);
+            }
+
+            if (canFoldTop) {
+                const moreBtn = H('button', 'ywcc-tbox-more-btn ywcc-orbit-more-btn' + (orbitExpanded ? ' is-open' : ''));
+                moreBtn.type = 'button';
+                moreBtn.setAttribute('aria-expanded', orbitExpanded ? 'true' : 'false');
+                moreBtn.setAttribute('aria-label', orbitExpanded ? '收起其余常用快切' : ('展开其余 ' + (topHubs.length - compactLimit) + ' 项常用快切'));
+                moreBtn.title = orbitExpanded ? '收起其余常用快切' : ('展开其余 ' + (topHubs.length - compactLimit) + ' 项常用快切');
+                moreBtn.appendChild(icon('chev', 'ywcc-tbox-more-chev'));
+                moreBtn.addEventListener('click', function () {
+                    setOrbitMoreExpanded(!orbitExpanded);
+                    state.orbitSig = '';
+                    renderHomeOrbit();
+                });
+                host.appendChild(moreBtn);
+            }
             if (state.orbitExtraOpen && topHubs.length > 1) {
                 bindDragReorder(
                     topGrid,
@@ -3507,9 +4082,10 @@ export function createControlCenter(options) {
         } else {
             const foldLimit = toolboxCompactLimit();
             state.toolboxCompactLimit = foldLimit;
+            const toolboxExpanded = getToolboxExpanded();
             const canFold = !editing && list.length > foldLimit;
-            const shown = (canFold && !state.toolboxExpanded) ? list.slice(0, foldLimit) : list;
-            const grid = H('div', 'ywcc-tbox-grid' + (canFold && !state.toolboxExpanded ? ' is-compact' : '') + (editing ? ' is-editing' : ''));
+            const shown = (canFold && !toolboxExpanded) ? list.slice(0, foldLimit) : list;
+            const grid = H('div', 'ywcc-tbox-grid' + (canFold && !toolboxExpanded ? ' is-compact' : '') + (editing ? ' is-editing' : ''));
             shown.forEach(function (mod) {
                 const meta = moduleDisplayMeta(mod);
                 const isHidden = hidden.has(mod.id);
@@ -3559,14 +4135,14 @@ export function createControlCenter(options) {
                 );
             }
             if (canFold) {
-                const moreBtn = H('button', 'ywcc-tbox-more-btn' + (state.toolboxExpanded ? ' is-open' : ''));
+                const moreBtn = H('button', 'ywcc-tbox-more-btn' + (toolboxExpanded ? ' is-open' : ''));
                 moreBtn.type = 'button';
-                moreBtn.setAttribute('aria-expanded', state.toolboxExpanded ? 'true' : 'false');
-                moreBtn.setAttribute('aria-label', state.toolboxExpanded ? '收起其余工具' : ('展开其余 ' + (list.length - foldLimit) + ' 项工具'));
-                moreBtn.title = state.toolboxExpanded ? '收起其余工具' : ('展开其余 ' + (list.length - foldLimit) + ' 项工具');
+                moreBtn.setAttribute('aria-expanded', toolboxExpanded ? 'true' : 'false');
+                moreBtn.setAttribute('aria-label', toolboxExpanded ? '收起其余工具' : ('展开其余 ' + (list.length - foldLimit) + ' 项工具'));
+                moreBtn.title = toolboxExpanded ? '收起其余工具' : ('展开其余 ' + (list.length - foldLimit) + ' 项工具');
                 moreBtn.appendChild(icon('chev', 'ywcc-tbox-more-chev'));
                 moreBtn.addEventListener('click', function () {
-                    state.toolboxExpanded = !state.toolboxExpanded;
+                    setToolboxExpanded(!toolboxExpanded);
                     renderHomeToolbox();
                 });
                 host.appendChild(moreBtn);
@@ -3912,6 +4488,18 @@ export function createControlCenter(options) {
             pickBtn.addEventListener('click', function (ev) {
                 ev.stopPropagation();
                 openTalkFloorsModal();
+            });
+            card.append(pickBtn);
+        } else if (item.isStyleTags && item.ids && item.ids.length) {
+            left.title = '点击打开「文风TAG」手操修改界面';
+            const pickBtn = H('button', 'ywcc-talk-pick');
+            pickBtn.type = 'button';
+            pickBtn.title = '打开文风TAG手操设置';
+            pickBtn.setAttribute('aria-label', '打开文风TAG手操设置');
+            pickBtn.appendChild(icon('chev', 'ywcc-talk-pick-ico'));
+            pickBtn.addEventListener('click', function (ev) {
+                ev.stopPropagation();
+                openPromptEditorModal(cleanLabel, item.ids);
             });
             card.append(pickBtn);
         }
@@ -4719,6 +5307,16 @@ export function createControlCenter(options) {
             const g1 = toggleItems.filter(function (it) { return /破限|道歉|防截断|User输入|重置文风/.test(String(it.label || '')); });
             const g1Set = new Set(g1);
             const g2 = toggleItems.filter(function (it) { return !g1Set.has(it); });
+            /* 追加一份「文风TAG」到核心工具最下面（与写作要求页联动同一条目） */
+            let styleTagItem = null;
+            (catalog.sections || []).some(function (sec) {
+                const found = (sec.items || []).find(function (it) { return it && it.isStyleTags; });
+                if (found) { styleTagItem = found; return true; }
+                return false;
+            });
+            if (styleTagItem && !g1.some(function (it) { return it.key === styleTagItem.key || it.isStyleTags; })) {
+                g1.push(Object.assign({}, styleTagItem, { label: '✍文风TAG' }));
+            }
             const summonIdx = g2.findIndex(function (x) { return /召唤/.test(String(x.label || '')); });
             const talkIdx = g2.findIndex(function (x) { return x.kind === 'talkFloors'; });
             if (summonIdx >= 0 && talkIdx >= 0 && talkIdx !== summonIdx + 1) {
@@ -5939,7 +6537,7 @@ export function createControlCenter(options) {
     function onViewportChange() {
         if (!state.open || state.drag) return;
         syncViewport();
-        if (state.page === 'home' && !state.toolboxExpanded && !state.toolboxEditOpen && state.toolboxCompactLimit !== toolboxCompactLimit()) {
+        if (state.page === 'home' && !getToolboxExpanded() && !state.toolboxEditOpen && state.toolboxCompactLimit !== toolboxCompactLimit()) {
             renderHomeToolbox();
         }
         applyPanelPosition();
